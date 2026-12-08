@@ -1,0 +1,16 @@
+# 立项文档、本地配置和密钥不进仓库
+*.docx
+.env
+.env.*
+*.key
+*.token
+.config/
+.codex*/
+.claude/
+.DS_Store
+
+# 构建产物
+_build/
+target/
+.mooncakes/
+node_modules/
