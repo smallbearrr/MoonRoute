@@ -9,6 +9,10 @@
 .claude/
 .DS_Store
 
+# 文档最后统一写，在此之前不入库
+*.md
+/docs/
+
 # 构建产物
 _build/
 target/
