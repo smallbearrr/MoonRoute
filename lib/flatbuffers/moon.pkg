@@ -1,0 +1,14 @@
+import {
+  "moonbitlang/core/encoding/utf8",
+}
+
+rule(
+  name: "embed-fixture",
+  command: ":embed -i $input -o $output --name flatbuffer_fixture --text",
+)
+
+dev_build(
+  rule: "embed-fixture",
+  input: "testdata/fixture.txt",
+  output: "fixture_embedded_test.mbt",
+)
