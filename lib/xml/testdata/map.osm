@@ -1,0 +1,14 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm generator='sample' version='0.6'>
+  <node id='1' lat='1.25' lon='2.5' changeset='5'>
+    <tag k='name' v='Harbor'/>
+  </node>
+  <way id='2'>
+    <nd ref='1' lon='2.5' lat='1.25'/>
+    <tag k='highway' v='service'/>
+  </way>
+  <relation id='3'>
+    <member type='way' ref='2' role='outer'/>
+    <tag k='type' v='multipolygon'/>
+  </relation>
+</osm>

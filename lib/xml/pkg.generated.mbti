@@ -1,0 +1,36 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/xml"
+
+// Values
+pub fn parse_all(BytesView, Handler) -> Unit raise
+
+// Errors
+pub suberror XmlError {
+  XmlError(String, line~ : Int32, column~ : Int32)
+}
+pub fn XmlError::to_string(Self) -> String
+
+// Types and methods
+pub(all) struct Attribute {
+  name : String
+  value : String
+}
+
+pub(all) struct Handler {
+  start_element : (String, Array[Attribute]) -> Unit raise
+  end_element : (String) -> Unit raise
+  character_data : (String) -> Unit raise
+}
+
+pub struct Parser {
+  // private fields
+}
+pub fn Parser::column(Self) -> Int32
+pub fn Parser::feed(Self, BytesView) -> Unit raise
+pub fn Parser::finish(Self) -> Unit raise XmlError
+pub fn Parser::line(Self) -> Int32
+pub fn Parser::new(Handler) -> Self
+
+// Type aliases
+
+// Traits
