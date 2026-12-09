@@ -1,0 +1,258 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/base"
+
+import {
+  "moonbitlang/core/ref",
+}
+
+// Values
+pub const BUFFER : Double = 128.0
+
+pub const EXTENT : Double = 4096.0
+
+pub const VERSION : String = "v26.11.0"
+
+pub const VERSION_MAJOR : Int32 = 26
+
+pub const VERSION_MINOR : Int32 = 11
+
+pub const VERSION_PATCH : Int32 = 0
+
+pub const VERSION_PRERELEASE_BUILD : String = ""
+
+pub fn[T, FromTag, ToTag] alias_cast(Alias[T, FromTag]) -> Alias[T, ToTag]
+
+pub fn apply_tuple((UInt64, UInt64)) -> UInt64
+
+pub fn assertion(Bool, String) -> Unit
+
+pub fn escape_json_string(String, StringBuilder) -> Unit
+
+pub fn filtered_irange(Int32, Int32, (Int32) -> Bool) -> FilteredRange
+
+pub fn[T] for_each_indexed(ArrayView[T], (Int32, T) -> Unit) -> Unit
+
+pub fn[T] for_each_pair(ArrayView[T], (T, T) -> Unit) -> Unit
+
+pub fn[T, K : Eq] for_each_range(ArrayView[(K, T)], (Int32, Int32) -> Unit) -> Unit
+
+pub fn[T, Tag] from_alias(Alias[T, Tag]) -> T
+
+pub fn[T] group_by(ArrayView[T], (T) -> Bool, (Int32, Int32) -> Unit) -> Unit
+
+pub fn[T : Hash, Tag] hash(Alias[T, Tag]) -> Int32
+
+pub fn hash_combine(@ref.Ref[UInt64], UInt64) -> Unit
+
+pub fn hash_range(ArrayView[UInt64]) -> UInt64
+
+pub fn hash_val(UInt64, UInt64) -> UInt64
+
+pub fn irange(Int32, Int32) -> IntegerRange
+
+pub fn[T] make_function_input_iterator(() -> T) -> FunctionInputIterator[T]
+
+pub fn[T] make_function_output_iterator((T) -> Unit) -> FunctionOutputIterator[T]
+
+pub fn[T] make_permutation_iterator(ArrayView[T], ArrayView[Int32], Int32) -> PermutationIterator[T]
+
+pub fn msb(UInt64) -> Int32
+
+pub fn requires_json_string_escaping(String) -> Bool
+
+pub fn runtime_format(String) -> RuntimeFormatString
+
+pub fn source_ref(String, Int32) -> String
+
+pub fn[T] static_assert_iter_category(T) -> Unit
+
+pub fn[T] static_assert_iter_value(T, T) -> Unit
+
+pub fn[T, Tag] to_alias(T) -> Alias[T, Tag]
+
+pub fn uri_decode(String) -> String
+
+pub fn uri_decode_in_place(@ref.Ref[String]) -> Int32
+
+pub fn validate(String) -> String
+
+// Errors
+pub(all) suberror RuntimeError {
+  RuntimeError(ErrorCode, String)
+}
+
+// Types and methods
+pub(all) struct Alias[T, Tag] {
+  __value : T
+  _tag : Tag?
+}
+pub fn[Tag] Alias::div_double(Self[Double, Tag], Double) -> Self[Double, Tag]
+pub fn[Tag] Alias::mul_double(Self[Double, Tag], Double) -> Self[Double, Tag]
+pub fn[T, Tag] Alias::value(Self[T, Tag]) -> T
+pub impl[T : Add, Tag] Add for Alias[T, Tag]
+pub impl[T : BitAnd, Tag] BitAnd for Alias[T, Tag]
+pub impl[T : BitOr, Tag] BitOr for Alias[T, Tag]
+pub impl[T : Compare, Tag] Compare for Alias[T, Tag]
+pub impl[T : Div, Tag] Div for Alias[T, Tag]
+pub impl[T : Compare + Eq, Tag] Eq for Alias[T, Tag]
+pub impl[T : Hash, Tag] Hash for Alias[T, Tag]
+pub impl[T : Mul, Tag] Mul for Alias[T, Tag]
+pub impl[T : Neg, Tag] Neg for Alias[T, Tag]
+pub impl[T : Sub, Tag] Sub for Alias[T, Tag]
+
+pub struct EngineConfig {
+}
+
+pub struct EngineInterface {
+}
+
+pub(all) enum ErrorCode {
+  InvalidFingerprint
+  IncompatibleFileVersion
+  FileOpenError
+  FileReadError
+  FileWriteError
+  FileIOError
+  UnexpectedEndOfFile
+  IncompatibleDataset
+  UnknownAlgorithm
+  UnknownFeatureDataset
+}
+pub fn ErrorCode::value(Self) -> Int32
+
+pub(all) enum FeatureDataset {
+  ROUTE_STEPS
+  ROUTE_GEOMETRY
+}
+
+pub struct FileReader {
+}
+
+pub struct FileWriter {
+}
+
+pub struct FilteredIntegerIterator {
+  value : Int32
+  end_value : Int32
+  accepts : (Int32) -> Bool
+}
+pub fn FilteredIntegerIterator::current(Self) -> Int32
+pub fn FilteredIntegerIterator::is_end(Self) -> Bool
+pub fn FilteredIntegerIterator::next(Self) -> Self
+
+pub struct FilteredRange {
+  first : Int32
+  last : Int32
+  accepts : (Int32) -> Bool
+}
+pub fn FilteredRange::begin(Self) -> FilteredIntegerIterator
+pub fn FilteredRange::collect(Self) -> Array[Int32]
+pub fn FilteredRange::end(Self) -> FilteredIntegerIterator
+
+pub struct FunctionInputIterator[T] {
+  read : () -> T
+}
+pub fn[T] FunctionInputIterator::next(Self[T]) -> Self[T]
+pub fn[T] FunctionInputIterator::value(Self[T]) -> T
+
+pub struct FunctionOutputIterator[T] {
+  write : (T) -> Unit
+}
+pub fn[T] FunctionOutputIterator::assign(Self[T], T) -> Unit
+pub fn[T] FunctionOutputIterator::next(Self[T]) -> Self[T]
+
+pub struct FunctionRef[A, R] {
+  invoke : (A) -> R
+}
+pub fn[A, R] FunctionRef::call(Self[A, R], A) -> R
+pub fn[A, R] FunctionRef::new((A) -> R) -> Self[A, R]
+
+pub struct IntegerIterator {
+  value : Int32
+}
+pub fn IntegerIterator::advance(Self, Int32) -> Self
+pub fn IntegerIterator::distance(Self, Self) -> Int32
+pub fn IntegerIterator::next(Self) -> Self
+pub fn IntegerIterator::previous(Self) -> Self
+pub fn IntegerIterator::value(Self) -> Int32
+
+pub struct IntegerRange {
+  first : Int32
+  last : Int32
+}
+pub fn IntegerRange::back(Self) -> Int32
+pub fn IntegerRange::begin(Self) -> IntegerIterator
+pub fn IntegerRange::end(Self) -> IntegerIterator
+pub fn IntegerRange::front(Self) -> Int32
+pub fn IntegerRange::size(Self) -> Int32
+pub fn IntegerRange::to_array(Self) -> Array[Int32]
+
+pub struct MatchParameters {
+}
+
+pub struct NearestParameters {
+}
+
+pub struct Object {
+}
+
+pub(all) enum Ownership {
+  Container
+  View
+  External
+}
+
+pub struct PermutationIterator[T] {
+  values : ArrayView[T]
+  indices : ArrayView[Int32]
+  position : Int32
+}
+pub fn[T] PermutationIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] PermutationIterator::next(Self[T]) -> Self[T]
+pub fn[T] PermutationIterator::previous(Self[T]) -> Self[T]
+pub fn[T] PermutationIterator::value(Self[T]) -> T
+
+pub struct RouteParameters {
+}
+
+pub struct RuntimeFormatString {
+  value : String
+}
+
+pub(all) enum Status {
+  Ok
+  Error
+}
+
+pub struct TableParameters {
+}
+
+pub struct TarFileReader {
+}
+
+pub struct TarFileWriter {
+}
+
+pub struct TileParameters {
+}
+
+pub struct TripParameters {
+}
+
+// Type aliases
+
+// Traits
+pub(open) trait HasDataAndTargetMember : HasDataMember + HasTargetMember {
+}
+
+pub(open) trait HasDataMember {
+  fn data(Self) -> Unit
+}
+
+pub(open) trait HasFirstEdgeMember {
+  fn first_edge(Self) -> Unit
+}
+
+pub(open) trait HasTargetMember {
+  fn target(Self) -> Unit
+}
