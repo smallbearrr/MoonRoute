@@ -1,0 +1,1 @@
+input:1: <goto l> at line 1 jumps into the scope of local 'x'
