@@ -3,4 +3,5 @@ supported_targets = "native"
 import {
   "moonbitlang/core/bench",
   "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
 }
