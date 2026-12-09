@@ -1,0 +1,7 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/ref",
+  "moonbitlang/core/string",
+  "smallbearrr/moonroute/src/engine_api",
+}
