@@ -1,0 +1,54 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/tar"
+
+// Values
+pub fn encode_entry_header(String, Int64) -> Bytes raise TarError
+
+pub fn read_index(Int64, (Int64, Int32) -> Bytes raise) -> TarIndex raise
+
+// Errors
+pub suberror TarError {
+  TarError(TarErrorKind, String)
+}
+pub fn TarError::to_string(Self) -> String
+
+// Types and methods
+pub(all) struct TarEntry {
+  name : String
+  size : Int64
+  data_offset : Int64
+}
+
+pub(all) enum TarErrorKind {
+  Truncated
+  Corrupt
+  Unsupported
+  InvalidArgument
+}
+
+pub struct TarIndex {
+  entries_ : Array[TarEntry]
+  by_name : Map[String, TarEntry]
+  end_ : Int64
+}
+pub fn TarIndex::end_of_archive(Self) -> Int64
+pub fn TarIndex::entries(Self) -> Array[TarEntry]
+pub fn TarIndex::find(Self, String) -> TarEntry?
+
+pub struct TarWriter {
+  sink_ : (BytesView) -> Unit raise
+  mut written_ : Int64
+  mut active_ : Bool
+  mut finished_ : Bool
+  mut remaining_ : Int64
+}
+pub fn TarWriter::begin_entry(Self, String, Int64) -> Unit raise
+pub fn TarWriter::bytes_written(Self) -> Int64
+pub fn TarWriter::end_entry(Self) -> Unit raise
+pub fn TarWriter::finish(Self) -> Unit raise
+pub fn TarWriter::new((BytesView) -> Unit raise) -> Self
+pub fn TarWriter::write(Self, BytesView) -> Unit raise
+
+// Type aliases
+
+// Traits

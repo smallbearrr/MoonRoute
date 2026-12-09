@@ -1,0 +1,15 @@
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+}
+
+rule(
+  name: "embed-sample",
+  command: "moon tool embed -i $input -o $output --name sample_tar --binary",
+)
+
+dev_build(
+  rule: "embed-sample",
+  input: "testdata/tar_test.tar",
+  output: "sample_tar_test.mbt",
+)
