@@ -1,0 +1,55 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/geo"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn angle_between(Double, Double) -> Double
+
+pub fn angular_deviation(Double, Double) -> Double
+
+pub fn check_in_bounds(Int32, Int32, Int32) -> Bool
+
+pub fn restrict_angle_to_valid_range(Double) -> Double
+
+pub fn reverse(Double) -> Double
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Approach {
+  CURB
+  UNRESTRICTED
+  OPPOSITE
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Bearing {
+  bearing : Int16
+  range : Int16
+}
+pub fn Bearing::is_valid(Self) -> Bool
+
+pub struct CheapRuler {
+  ky : Double
+  kx : Double
+}
+pub fn CheapRuler::bearing(Self, Point, Point) -> Double
+pub fn CheapRuler::distance(Self, Point, Point) -> Double
+pub fn CheapRuler::new(Double) -> Self
+pub fn CheapRuler::square_distance(Self, Point, Point) -> Double
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+}
+pub fn Point::new(Double, Double) -> Self
+
+// Type aliases
+pub type CoordinateType = Double
+
+// Traits
