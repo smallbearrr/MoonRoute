@@ -1,1 +1,7 @@
+import {
+  "smallbearrr/moonroute/src/base",
+  "moonbitlang/core/int",
+  "moonbitlang/core/json",
+}
+
 supported_targets = "native"
