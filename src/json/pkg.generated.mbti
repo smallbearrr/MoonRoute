@@ -1,11 +1,24 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "smallbearrr/moonroute/src/json"
 
+import {
+  "moonbitlang/core/ref",
+}
+
 // Values
+pub fn compare(Value, Value, @ref.Ref[String]) -> Bool
 
 // Errors
 
 // Types and methods
+pub struct Comparator {
+  reason : @ref.Ref[String]
+  lhs_path : String
+  rhs_path : String
+}
+pub fn Comparator::compare(Self, Value, Value) -> Bool
+pub fn Comparator::new(@ref.Ref[String], String, String) -> Self
+
 pub(all) struct False {
 }
 
