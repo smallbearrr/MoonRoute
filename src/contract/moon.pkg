@@ -1,0 +1,8 @@
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/platform",
+}
+
+supported_targets = "native"
