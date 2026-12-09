@@ -1,0 +1,90 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/flatbuffers"
+
+// Values
+pub fn root_table(BytesView) -> Table raise ReadError
+
+// Errors
+pub suberror ReadError {
+  ReadError(String)
+}
+
+// Types and methods
+pub struct Builder {
+  mut data : Array[Byte]
+  mut fields : Array[FieldValue]
+  mut vtables : Array[VtableEntry]
+  mut object_start : Int32
+  mut min_align : Int32
+  mut force : Bool
+  mut finished : Bool
+}
+pub fn Builder::add_bool(Self, Int32, Bool, Bool) -> Unit
+pub fn Builder::add_f32(Self, Int32, Float, Float) -> Unit
+pub fn Builder::add_f64(Self, Int32, Double, Double) -> Unit
+pub fn Builder::add_i16(Self, Int32, Int16, Int16) -> Unit
+pub fn Builder::add_offset(Self, Int32, Offset) -> Unit
+pub fn Builder::add_struct(Self, Int32, BytesView, Int32) -> Unit
+pub fn Builder::add_u16(Self, Int32, UInt16, UInt16) -> Unit
+pub fn Builder::add_u32(Self, Int32, UInt32, UInt32) -> Unit
+pub fn Builder::add_u64(Self, Int32, UInt64, UInt64) -> Unit
+pub fn Builder::add_u8(Self, Int32, Byte, Byte) -> Unit
+pub fn Builder::create_string(Self, String) -> Offset
+pub fn Builder::create_vector_bool(Self, Array[Bool]) -> Offset
+pub fn Builder::create_vector_f32(Self, Array[Float]) -> Offset
+pub fn Builder::create_vector_f64(Self, Array[Double]) -> Offset
+pub fn Builder::create_vector_i16(Self, Array[Int16]) -> Offset
+pub fn Builder::create_vector_offsets(Self, Array[Offset]) -> Offset
+pub fn Builder::create_vector_structs(Self, Int32, Int32, Int32, (Int32, FixedArray[Byte], Int32) -> Unit) -> Offset
+pub fn Builder::create_vector_u16(Self, Array[UInt16]) -> Offset
+pub fn Builder::create_vector_u32(Self, Array[UInt32]) -> Offset
+pub fn Builder::create_vector_u64(Self, Array[UInt64]) -> Offset
+pub fn Builder::create_vector_u8(Self, Array[Byte]) -> Offset
+pub fn Builder::end_table(Self) -> Offset
+pub fn Builder::finish(Self, Offset) -> Unit
+pub fn Builder::finished_bytes(Self) -> Bytes
+pub fn Builder::finished_size(Self) -> Int32
+pub fn Builder::force_defaults(Self, Bool) -> Unit
+pub fn Builder::new(initial_size? : Int32) -> Self
+pub fn Builder::reset(Self) -> Unit
+pub fn Builder::start_table(Self) -> Unit
+
+type FieldValue
+
+pub(all) struct Offset {
+  pos : UInt32
+}
+
+pub struct Table {
+  data : BytesView
+  at : Int32
+}
+pub fn Table::get_bool(Self, Int32, Bool) -> Bool
+pub fn Table::get_f32(Self, Int32, Float) -> Float
+pub fn Table::get_f64(Self, Int32, Double) -> Double
+pub fn Table::get_i16(Self, Int32, Int16) -> Int16
+pub fn Table::get_string(Self, Int32) -> String?
+pub fn Table::get_struct_bytes(Self, Int32, Int32) -> Bytes?
+pub fn Table::get_table(Self, Int32) -> Self?
+pub fn Table::get_u16(Self, Int32, UInt16) -> UInt16
+pub fn Table::get_u32(Self, Int32, UInt32) -> UInt32
+pub fn Table::get_u64(Self, Int32, UInt64) -> UInt64
+pub fn Table::get_u8(Self, Int32, Byte) -> Byte
+pub fn Table::vector_bool(Self, Int32) -> Array[Bool]
+pub fn Table::vector_f32(Self, Int32) -> Array[Float]
+pub fn Table::vector_f64(Self, Int32) -> Array[Double]
+pub fn Table::vector_i16(Self, Int32) -> Array[Int16]
+pub fn Table::vector_len(Self, Int32) -> Int32
+pub fn Table::vector_strings(Self, Int32) -> Array[String]
+pub fn Table::vector_struct_bytes(Self, Int32, Int32) -> Array[Bytes]
+pub fn Table::vector_tables(Self, Int32) -> Array[Self]
+pub fn Table::vector_u16(Self, Int32) -> Array[UInt16]
+pub fn Table::vector_u32(Self, Int32) -> Array[UInt32]
+pub fn Table::vector_u64(Self, Int32) -> Array[UInt64]
+pub fn Table::vector_u8(Self, Int32) -> Array[Byte]
+
+type VtableEntry
+
+// Type aliases
+
+// Traits

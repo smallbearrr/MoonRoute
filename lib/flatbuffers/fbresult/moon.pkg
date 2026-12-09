@@ -1,0 +1,3 @@
+import {
+  "smallbearrr/moonroute/lib/flatbuffers",
+}

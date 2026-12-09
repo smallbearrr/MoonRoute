@@ -1,0 +1,226 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/flatbuffers/fbresult"
+
+import {
+  "smallbearrr/moonroute/lib/flatbuffers",
+}
+
+// Values
+pub fn create_error_direct(@flatbuffers.Builder, String, String) -> @flatbuffers.Offset
+
+pub fn create_lane_direct(@flatbuffers.Builder, Array[Turn], Bool) -> @flatbuffers.Offset
+
+pub fn create_metadata_direct(@flatbuffers.Builder, Array[String]) -> @flatbuffers.Offset
+
+pub fn create_position_vector(@flatbuffers.Builder, Array[Position]) -> @flatbuffers.Offset
+
+pub fn finish_fbresult(@flatbuffers.Builder, @flatbuffers.Offset) -> Unit
+
+// Errors
+
+// Types and methods
+pub struct AnnotationBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn AnnotationBuilder::add_datasources(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_distance(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_duration(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_metadata(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_nodes(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_speed(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::add_weight(Self, @flatbuffers.Offset) -> Unit
+pub fn AnnotationBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn AnnotationBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct ErrorBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn ErrorBuilder::add_code(Self, @flatbuffers.Offset) -> Unit
+pub fn ErrorBuilder::add_message(Self, @flatbuffers.Offset) -> Unit
+pub fn ErrorBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn ErrorBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct FBResultBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn FBResultBuilder::add_code(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::add_data_version(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::add_error(Self, Bool) -> Unit
+pub fn FBResultBuilder::add_routes(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::add_table(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::add_waypoints(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::add_waypoints_grouped(Self, @flatbuffers.Offset) -> Unit
+pub fn FBResultBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn FBResultBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct IntersectionBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn IntersectionBuilder::add_bearings(Self, @flatbuffers.Offset) -> Unit
+pub fn IntersectionBuilder::add_classes(Self, @flatbuffers.Offset) -> Unit
+pub fn IntersectionBuilder::add_entry(Self, @flatbuffers.Offset) -> Unit
+pub fn IntersectionBuilder::add_in_bearing(Self, UInt32) -> Unit
+pub fn IntersectionBuilder::add_lanes(Self, @flatbuffers.Offset) -> Unit
+pub fn IntersectionBuilder::add_location(Self, Position) -> Unit
+pub fn IntersectionBuilder::add_out_bearing(Self, UInt32) -> Unit
+pub fn IntersectionBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn IntersectionBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct LaneBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn LaneBuilder::add_indications(Self, @flatbuffers.Offset) -> Unit
+pub fn LaneBuilder::add_valid(Self, Bool) -> Unit
+pub fn LaneBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn LaneBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct LegBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn LegBuilder::add_annotations(Self, @flatbuffers.Offset) -> Unit
+pub fn LegBuilder::add_coordinates(Self, @flatbuffers.Offset) -> Unit
+pub fn LegBuilder::add_distance(Self, Double) -> Unit
+pub fn LegBuilder::add_duration(Self, Double) -> Unit
+pub fn LegBuilder::add_polyline(Self, @flatbuffers.Offset) -> Unit
+pub fn LegBuilder::add_steps(Self, @flatbuffers.Offset) -> Unit
+pub fn LegBuilder::add_summary(Self, @flatbuffers.Offset) -> Unit
+pub fn LegBuilder::add_weight(Self, Double) -> Unit
+pub fn LegBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn LegBuilder::new(@flatbuffers.Builder) -> Self
+
+pub(all) enum ManeuverType {
+  Turn
+  NewName
+  Depart
+  Arrive
+  Merge
+  OnRamp
+  OffRamp
+  Fork
+  EndOfRoad
+  Continue
+  Roundabout
+  Rotary
+  RoundaboutTurn
+  Notification
+  ExitRoundabout
+  ExitRotary
+}
+
+pub struct MetadataBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn MetadataBuilder::add_datasource_names(Self, @flatbuffers.Offset) -> Unit
+pub fn MetadataBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn MetadataBuilder::new(@flatbuffers.Builder) -> Self
+
+pub(all) struct Position {
+  longitude : Float
+  latitude : Float
+}
+
+pub struct RouteObjectBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn RouteObjectBuilder::add_confidence(Self, Float) -> Unit
+pub fn RouteObjectBuilder::add_coordinates(Self, @flatbuffers.Offset) -> Unit
+pub fn RouteObjectBuilder::add_distance(Self, Float) -> Unit
+pub fn RouteObjectBuilder::add_duration(Self, Float) -> Unit
+pub fn RouteObjectBuilder::add_legs(Self, @flatbuffers.Offset) -> Unit
+pub fn RouteObjectBuilder::add_polyline(Self, @flatbuffers.Offset) -> Unit
+pub fn RouteObjectBuilder::add_weight(Self, Float) -> Unit
+pub fn RouteObjectBuilder::add_weight_name(Self, @flatbuffers.Offset) -> Unit
+pub fn RouteObjectBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn RouteObjectBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct StepBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn StepBuilder::add_coordinates(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_destinations(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_distance(Self, Float) -> Unit
+pub fn StepBuilder::add_driving_side(Self, Bool) -> Unit
+pub fn StepBuilder::add_duration(Self, Float) -> Unit
+pub fn StepBuilder::add_exits(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_intersections(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_maneuver(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_mode(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_name(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_polyline(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_pronunciation(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_ref(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_rotary_name(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_rotary_pronunciation(Self, @flatbuffers.Offset) -> Unit
+pub fn StepBuilder::add_weight(Self, Float) -> Unit
+pub fn StepBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn StepBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct StepManeuverBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn StepManeuverBuilder::add_bearing_after(Self, UInt16) -> Unit
+pub fn StepManeuverBuilder::add_bearing_before(Self, UInt16) -> Unit
+pub fn StepManeuverBuilder::add_exit(Self, Byte) -> Unit
+pub fn StepManeuverBuilder::add_location(Self, Position) -> Unit
+pub fn StepManeuverBuilder::add_modifier(Self, Turn) -> Unit
+pub fn StepManeuverBuilder::add_type(Self, ManeuverType) -> Unit
+pub fn StepManeuverBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn StepManeuverBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct TableResultBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn TableResultBuilder::add_cols(Self, UInt16) -> Unit
+pub fn TableResultBuilder::add_destinations(Self, @flatbuffers.Offset) -> Unit
+pub fn TableResultBuilder::add_distances(Self, @flatbuffers.Offset) -> Unit
+pub fn TableResultBuilder::add_durations(Self, @flatbuffers.Offset) -> Unit
+pub fn TableResultBuilder::add_fallback_speed_cells(Self, @flatbuffers.Offset) -> Unit
+pub fn TableResultBuilder::add_rows(Self, UInt16) -> Unit
+pub fn TableResultBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn TableResultBuilder::new(@flatbuffers.Builder) -> Self
+
+pub(all) enum Turn {
+  None
+  UTurn
+  SharpRight
+  Right
+  SlightRight
+  Straight
+  SlightLeft
+  Left
+  SharpLeft
+}
+
+pub(all) struct Uint64Pair {
+  first : UInt64
+  second : UInt64
+}
+
+pub struct WaypointBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn WaypointBuilder::add_alternatives_count(Self, UInt32) -> Unit
+pub fn WaypointBuilder::add_distance(Self, Float) -> Unit
+pub fn WaypointBuilder::add_hint(Self, @flatbuffers.Offset) -> Unit
+pub fn WaypointBuilder::add_location(Self, Position) -> Unit
+pub fn WaypointBuilder::add_matchings_index(Self, UInt32) -> Unit
+pub fn WaypointBuilder::add_name(Self, @flatbuffers.Offset) -> Unit
+pub fn WaypointBuilder::add_nodes(Self, Uint64Pair) -> Unit
+pub fn WaypointBuilder::add_trips_index(Self, UInt32) -> Unit
+pub fn WaypointBuilder::add_waypoint_index(Self, UInt32) -> Unit
+pub fn WaypointBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn WaypointBuilder::new(@flatbuffers.Builder) -> Self
+
+pub struct WaypointGroupBuilder {
+  fb : @flatbuffers.Builder
+}
+pub fn WaypointGroupBuilder::add_error(Self, @flatbuffers.Offset) -> Unit
+pub fn WaypointGroupBuilder::add_matched(Self, Bool) -> Unit
+pub fn WaypointGroupBuilder::add_waypoints(Self, @flatbuffers.Offset) -> Unit
+pub fn WaypointGroupBuilder::finish(Self) -> @flatbuffers.Offset
+pub fn WaypointGroupBuilder::new(@flatbuffers.Builder) -> Self
+
+// Type aliases
+pub using @flatbuffers {type Offset}
+
+// Traits
