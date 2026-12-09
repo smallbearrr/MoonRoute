@@ -8,7 +8,39 @@ import {
 // Values
 pub const BUFFER : Double = 128.0
 
+pub const EMPTY_STRINGVIEWID : UInt32 = 0
+
 pub const EXTENT : Double = 4096.0
+
+pub const INVALID_CELL_ID : UInt32 = 4294967295
+
+pub const INVALID_COMPONENTID : UInt32 = 0
+
+pub const INVALID_INDEX : UInt64 = 18446744073709551615
+
+pub const INVALID_LANEID : Byte = 255
+
+pub const INVALID_LANE_DATAID : UInt16 = 65535
+
+pub const INVALID_LANE_DESCRIPTIONID : UInt16 = 65535
+
+pub const INVALID_LEVEL_ID : Byte = 255
+
+pub const INVALID_STRINGVIEWID : UInt32 = 4294967295
+
+pub const SEGMENT_DURATION_BITS : Int32 = 22
+
+pub const SEGMENT_WEIGHT_BITS : Int32 = 22
+
+pub const SPECIAL_EDGEID : UInt32 = 4294967295
+
+pub const SPECIAL_GEOMETRYID : UInt32 = 2147483647
+
+pub const SPECIAL_NODEID : UInt32 = 4294967295
+
+pub const SPECIAL_RESTRICTIONID : UInt64 = 18446744073709551615
+
+pub const SPECIAL_SEGMENTID : UInt32 = 2147483647
 
 pub const VERSION : String = "v26.11.0"
 
@@ -26,7 +58,11 @@ pub fn apply_tuple((UInt64, UInt64)) -> UInt64
 
 pub fn assertion(Bool, String) -> Unit
 
+pub let error_descriptions : ReadOnlyArray[String]
+
 pub fn escape_json_string(String, StringBuilder) -> Unit
+
+pub fn exception(String) -> Exception
 
 pub fn filtered_irange(Int32, Int32, (Int32) -> Bool) -> FilteredRange
 
@@ -38,6 +74,10 @@ pub fn[T, K : Eq] for_each_range(ArrayView[(K, T)], (Int32, Int32) -> Unit) -> U
 
 pub fn[T, Tag] from_alias(Alias[T, Tag]) -> T
 
+pub fn get_instance() -> LogPolicy
+
+pub fn get_levels() -> String
+
 pub fn[T] group_by(ArrayView[T], (T) -> Bool, (Int32, Int32) -> Unit) -> Unit
 
 pub fn[T : Hash, Tag] hash(Alias[T, Tag]) -> Int32
@@ -48,7 +88,25 @@ pub fn hash_range(ArrayView[UInt64]) -> UInt64
 
 pub fn hash_val(UInt64, UInt64) -> UInt64
 
+pub fn[T] inplace_permutation(Array[T], ArrayView[Int32]) -> Unit
+
+pub let invalid_edge_distance : Alias[Float, EdgeDistanceTag]
+
+pub let invalid_edge_duration : Alias[Int32, EdgeDurationTag]
+
+pub let invalid_edge_weight : Alias[Int32, EdgeWeightTag]
+
+pub let invalid_fallback_speed : Alias[Float, EdgeDistanceTag]
+
+pub let invalid_segment_duration : Alias[UInt32, SegmentDurationTag]
+
+pub let invalid_segment_weight : Alias[UInt32, SegmentWeightTag]
+
+pub let invalid_turn_penalty : Alias[Int16, TurnPenaltyTag]
+
 pub fn irange(Int32, Int32) -> IntegerRange
+
+pub fn[T : BitRangeData] make_bit_range(T) -> BitRange
 
 pub fn[T] make_function_input_iterator(() -> T) -> FunctionInputIterator[T]
 
@@ -56,13 +114,41 @@ pub fn[T] make_function_output_iterator((T) -> Unit) -> FunctionOutputIterator[T
 
 pub fn[T] make_permutation_iterator(ArrayView[T], ArrayView[Int32], Int32) -> PermutationIterator[T]
 
+pub let max_osm_nodeid : Alias[UInt64, OsmNodeTag]
+
+pub let max_osm_wayid : Alias[UInt64, OsmWayTag]
+
+pub let max_segment_duration : Alias[UInt32, SegmentDurationTag]
+
+pub let max_segment_weight : Alias[UInt32, SegmentWeightTag]
+
+pub let maximal_edge_distance : Alias[Float, EdgeDistanceTag]
+
+pub let maximal_edge_duration : Alias[Int32, EdgeDurationTag]
+
+pub let maximal_edge_weight : Alias[Int32, EdgeWeightTag]
+
+pub let maximal_turn_penalty : Alias[Int16, TurnPenaltyTag]
+
+pub let min_osm_nodeid : Alias[UInt64, OsmNodeTag]
+
+pub let min_osm_wayid : Alias[UInt64, OsmWayTag]
+
 pub fn msb(UInt64) -> Int32
 
+pub fn ordering_to_permutation(ArrayView[Int32]) -> Array[Int32]
+
 pub fn requires_json_string_escaping(String) -> Bool
+
+pub fn runtime_error(String, ErrorCode, String, String?) -> RuntimeError
 
 pub fn runtime_format(String) -> RuntimeFormatString
 
 pub fn source_ref(String, Int32) -> String
+
+pub let special_osm_nodeid : Alias[UInt64, OsmNodeTag]
+
+pub let special_osm_wayid : Alias[UInt64, OsmWayTag]
 
 pub fn[T] static_assert_iter_category(T) -> Unit
 
@@ -76,10 +162,17 @@ pub fn uri_decode_in_place(@ref.Ref[String]) -> Int32
 
 pub fn validate(String) -> String
 
+pub fn what(Exception) -> String
+
 // Errors
+pub(all) suberror Exception {
+  Exception(String)
+}
+
 pub(all) suberror RuntimeError {
   RuntimeError(ErrorCode, String)
 }
+pub fn RuntimeError::get_code(Self) -> ErrorCode
 
 // Types and methods
 pub(all) struct Alias[T, Tag] {
@@ -99,6 +192,51 @@ pub impl[T : Hash, Tag] Hash for Alias[T, Tag]
 pub impl[T : Mul, Tag] Mul for Alias[T, Tag]
 pub impl[T : Neg, Tag] Neg for Alias[T, Tag]
 pub impl[T : Sub, Tag] Sub for Alias[T, Tag]
+
+pub(all) struct BitIterator {
+  mut value : UInt64
+}
+pub fn BitIterator::is_end(Self) -> Bool
+pub fn BitIterator::next(Self) -> Self
+pub fn BitIterator::value(Self) -> Int32
+
+pub(all) struct BitRange {
+  value : UInt64
+}
+pub fn BitRange::begin(Self) -> BitIterator
+pub fn BitRange::difference_type(Self) -> Int32
+pub fn BitRange::empty(Self) -> Bool
+pub fn BitRange::end(Self) -> BitIterator
+pub fn BitRange::front(Self) -> Int32
+pub fn BitRange::iterator_category(Self) -> String
+pub fn BitRange::reference(Self) -> Int32
+pub fn BitRange::size(Self) -> Int32
+pub fn BitRange::value_type(Self) -> Int32
+
+pub(all) struct ComponentID {
+  id : UInt32
+  is_tiny : Bool
+}
+
+pub(all) struct DisabledDatasetException {
+  message : String
+  dataset : String
+}
+pub fn DisabledDatasetException::dataset(Self) -> String
+pub fn DisabledDatasetException::new(String) -> Self
+pub fn DisabledDatasetException::what(Self) -> String
+
+pub struct DuplicatedNodeTag {
+}
+
+pub struct EdgeDistanceTag {
+}
+
+pub struct EdgeDurationTag {
+}
+
+pub struct EdgeWeightTag {
+}
 
 pub struct EngineConfig {
 }
@@ -167,6 +305,13 @@ pub struct FunctionRef[A, R] {
 pub fn[A, R] FunctionRef::call(Self[A, R], A) -> R
 pub fn[A, R] FunctionRef::new((A) -> R) -> Self[A, R]
 
+pub(all) struct GeometryID {
+  id : UInt32
+  forward : Bool
+}
+pub fn GeometryID::default() -> Self
+pub fn GeometryID::new(UInt32, Bool) -> Self
+
 pub struct IntegerIterator {
   value : Int32
 }
@@ -187,6 +332,39 @@ pub fn IntegerRange::front(Self) -> Int32
 pub fn IntegerRange::size(Self) -> Int32
 pub fn IntegerRange::to_array(Self) -> Array[Int32]
 
+pub(all) struct Log {
+  level : LogLevel
+  mut buffer : String
+  unbuffered : Bool
+  prefix : String
+  mut finished : Bool
+}
+pub fn Log::content(Self) -> String
+pub fn Log::flush(Self) -> Unit
+pub fn Log::get_mutex(Self) -> Unit
+pub fn Log::new(LogLevel) -> Self
+pub fn Log::write(Self, String) -> Self
+
+#derive(Compare, Eq)
+pub(all) enum LogLevel {
+  LogNone
+  LogError
+  LogWarning
+  LogInfo
+  LogDebug
+}
+
+pub(all) struct LogPolicy {
+  mut mute : Bool
+  mut level : LogLevel
+}
+pub fn LogPolicy::get_level(Self) -> LogLevel
+pub fn LogPolicy::is_mute(Self) -> Bool
+pub fn LogPolicy::mute(Self) -> Unit
+pub fn LogPolicy::set_level(Self, LogLevel) -> Unit
+pub fn LogPolicy::set_level_name(Self, String) -> Unit
+pub fn LogPolicy::unmute(Self) -> Unit
+
 pub struct MatchParameters {
 }
 
@@ -194,6 +372,12 @@ pub struct NearestParameters {
 }
 
 pub struct Object {
+}
+
+pub struct OsmNodeTag {
+}
+
+pub struct OsmWayTag {
 }
 
 pub(all) enum Ownership {
@@ -219,6 +403,18 @@ pub struct RuntimeFormatString {
   value : String
 }
 
+pub struct SegmentDurationTag {
+}
+
+pub(all) struct SegmentID {
+  id : UInt32
+  enabled : Bool
+}
+pub fn SegmentID::new(UInt32, Bool) -> Self
+
+pub struct SegmentWeightTag {
+}
+
 pub(all) enum Status {
   Ok
   Error
@@ -236,12 +432,94 @@ pub struct TarFileWriter {
 pub struct TileParameters {
 }
 
+pub(all) struct TimedHistogram {
+  time_bin_size : Int32
+  index_bin_size : Int32
+  mut offsets : Array[Int32]
+  mut counters : Array[UInt32]
+}
+pub fn TimedHistogram::count(Self, Int32) -> Unit
+pub fn TimedHistogram::dump_csv(Self) -> String
+pub fn TimedHistogram::new(Int32, Int32) -> Self
+
 pub struct TripParameters {
 }
 
+pub struct TurnPenaltyTag {
+}
+
+pub(all) struct UnbufferedLog {
+  log : Log
+}
+pub fn UnbufferedLog::UnbufferedLog(LogLevel) -> Self
+pub fn UnbufferedLog::flush(Self) -> Unit
+pub fn UnbufferedLog::new(LogLevel) -> Self
+pub fn UnbufferedLog::write(Self, String) -> Self
+
 // Type aliases
+pub type AnnotationID = UInt32
+
+pub type BearingClassID = UInt32
+
+pub type BisectionID = UInt32
+
+pub type CellID = UInt32
+
+pub type DatasourceID = Byte
+
+pub type DiscreteBearing = UInt16
+
+pub type DuplicatedNodeID = UInt64
+
+pub type EdgeDistance = Alias[Float, EdgeDistanceTag]
+
+pub type EdgeDuration = Alias[Int32, EdgeDurationTag]
+
+pub type EdgeID = UInt32
+
+pub type EdgeWeight = Alias[Int32, EdgeWeightTag]
+
+pub type EntryClassID = UInt16
+
+pub type LaneDataID = UInt16
+
+pub type LaneDescriptionID = UInt16
+
+pub type LaneID = Byte
+
+pub type LevelID = Byte
+
+pub type Manip = String
+
+pub type NodeID = UInt32
+
+pub type OSMNodeID = Alias[UInt64, OsmNodeTag]
+
+pub type OSMWayID = Alias[UInt64, OsmWayTag]
+
+pub type PackedGeometryID = UInt32
+
+pub type PartitionID = UInt64
+
+pub type RestrictionID = UInt64
+
+pub type SegmentDuration = Alias[UInt32, SegmentDurationTag]
+
+pub type SegmentWeight = Alias[UInt32, SegmentWeightTag]
+
+pub type StringViewID = UInt32
+
+pub type TurnPenalty = Alias[Int16, TurnPenaltyTag]
 
 // Traits
+pub(open) trait BitRangeData {
+  fn to_bit_range_value(Self) -> UInt64
+}
+pub impl BitRangeData for Byte
+pub impl BitRangeData for UInt32
+pub impl BitRangeData for UInt16
+pub impl BitRangeData for UInt64
+
 pub(open) trait HasDataAndTargetMember : HasDataMember + HasTargetMember {
 }
 
