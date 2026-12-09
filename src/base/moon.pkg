@@ -1,3 +1,9 @@
 import {
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/int",
+  "moonbitlang/core/int16",
+  "moonbitlang/core/ref",
+  "moonbitlang/core/uint",
+  "moonbitlang/core/uint64",
 }
