@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/double",
   "moonbitlang/core/math",
   "moonbitlang/core/uint64",
+  "smallbearrr/moonroute/src/engine_types",
 }
 
 supported_targets = "native"
