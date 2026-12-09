@@ -1,0 +1,1 @@
+local x <close> = f(); x = 2

@@ -1,0 +1,1 @@
+do local x goto l1; local y ::l1:: print(y) end

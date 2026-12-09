@@ -1,0 +1,1 @@
+input:4: too many upvalues (limit is 255) in function at line 4 near '='
