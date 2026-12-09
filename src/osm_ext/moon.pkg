@@ -1,0 +1,8 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/sorted_map",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/platform",
+}
