@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="test map">
+  <bounds minlat="-2" minlon="-3" maxlat="3" maxlon="4"/>
+  <node id="-1" lat="-1.25000005" lon="2.1234567" version="3" visible="false" user="Ada" uid="8" changeset="99" timestamp="2020-01-02T03:04:05Z">
+    <tag k="name" v="A &amp; B"/>
+    <tag k="name" v="second"/>
+  </node>
+  <way id="8">
+    <nd ref="-1" lon="2.12345675" lat="-1.25"/>
+    <nd ref="2"/>
+    <tag k="highway" v="residential"/>
+  </way>
+  <relation id="9">
+    <member type="way" ref="8" role="from"/>
+    <member type="node" ref="-1"/>
+    <tag k="type" v="restriction"/>
+  </relation>
+</osm>
