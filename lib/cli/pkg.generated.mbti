@@ -1,0 +1,104 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/cli"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn invalid_argument() -> Unit raise InvalidArgument
+
+pub fn notify(VariablesMap, OptionsDescription) -> Unit raise CliError
+
+pub fn parse_command_line(Array[String], OptionsDescription, positional? : PositionalOptions, VariablesMap) -> Unit raise
+
+// Errors
+pub suberror CliError {
+  CliError(ErrorKind, String, String, String)
+}
+pub fn CliError::to_string(Self) -> String
+
+pub(all) suberror InvalidArgument {
+  InvalidArgument
+}
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorKind {
+  UnknownOption
+  AmbiguousOption
+  MissingArgument
+  UnexpectedArgument
+  InvalidValue
+  MultipleOccurrences
+  MultipleValues
+  AtLeastOneValue
+  TooManyPositional
+  RequiredOption
+  ExplicitValueExpected
+}
+
+pub struct OptionsDescription {
+  // private fields
+}
+pub fn OptionsDescription::add_flag(Self, String, String) -> Self
+pub fn OptionsDescription::add_group(Self, Self) -> Self
+pub fn OptionsDescription::add_option(Self, String, ValueSpec, String) -> Self
+pub fn OptionsDescription::format_help(Self, width? : Int32) -> String
+pub fn OptionsDescription::new(caption? : String) -> Self
+
+pub struct PositionalOptions {
+  // private fields
+}
+pub fn PositionalOptions::add(Self, String, Int32) -> Self
+pub fn PositionalOptions::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Value {
+  Str(String)
+  Int(Int64)
+  UInt(UInt64)
+  Double(Double)
+  Bool(Bool)
+  List(Array[Value])
+}
+pub fn Value::as_bool(Self) -> Bool
+pub fn Value::as_double(Self) -> Double
+pub fn Value::as_int(Self) -> Int64
+pub fn Value::as_list(Self) -> Array[Self]
+pub fn Value::as_string(Self) -> String
+pub fn Value::as_uint(Self) -> UInt64
+
+type ValueSpec
+pub fn ValueSpec::bool() -> Self
+pub fn ValueSpec::bool_switch() -> Self
+pub fn ValueSpec::composing(Self) -> Self
+pub fn ValueSpec::custom((String) -> Value raise) -> Self
+pub fn ValueSpec::default_value(Self, Value, display? : String) -> Self
+pub fn ValueSpec::double() -> Self
+pub fn ValueSpec::double_with_unlimited(Double) -> Self
+pub fn ValueSpec::enum_value(Array[String]) -> Self
+pub fn ValueSpec::implicit_value(Self, Value) -> Self
+pub fn ValueSpec::int() -> Self
+pub fn ValueSpec::int64() -> Self
+pub fn ValueSpec::list_of(Self) -> Self
+pub fn ValueSpec::multitoken(Self) -> Self
+pub fn ValueSpec::path() -> Self
+pub fn ValueSpec::required(Self) -> Self
+pub fn ValueSpec::short() -> Self
+pub fn ValueSpec::string() -> Self
+pub fn ValueSpec::uint() -> Self
+pub fn ValueSpec::uint64() -> Self
+
+pub struct VariablesMap {
+  // private fields
+}
+pub fn VariablesMap::contains(Self, String) -> Bool
+pub fn VariablesMap::count(Self, String) -> Int32
+pub fn VariablesMap::defaulted(Self, String) -> Bool
+pub fn VariablesMap::get(Self, String) -> Value?
+pub fn VariablesMap::new() -> Self
+
+// Type aliases
+
+// Traits
