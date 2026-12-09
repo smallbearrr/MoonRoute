@@ -1,0 +1,7 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/math",
+  "smallbearrr/moonroute/lib/flatbuffers",
+  "smallbearrr/moonroute/src/json",
+}
