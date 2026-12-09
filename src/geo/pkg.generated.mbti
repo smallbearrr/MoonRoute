@@ -6,9 +6,15 @@ import {
 }
 
 // Values
+pub const SCALING_FACTOR : Double = 83441.75356421889
+
 pub fn angle_between(Double, Double) -> Double
 
 pub fn angular_deviation(Double, Double) -> Double
+
+pub fn atan2_lookup(Double, Double) -> Double
+
+pub let atan_table : ReadOnlyArray[UInt16]
 
 pub fn check_in_bounds(Int32, Int32, Int32) -> Bool
 
