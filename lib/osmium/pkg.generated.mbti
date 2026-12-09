@@ -51,6 +51,21 @@ pub(all) struct AreaRing {
   inners : Array[Array[NodeRef]]
 }
 
+pub struct Assembler {
+  // private fields
+}
+pub fn Assembler::assemble_relation(Self, Relation, Array[Way], Buffer) -> Bool raise InvalidLocation
+pub fn Assembler::assemble_way(Self, Way, Buffer) -> Bool raise InvalidLocation
+pub fn Assembler::new(AssemblerConfig) -> Self
+
+pub(all) struct AssemblerConfig {
+  mut debug_level : Int32
+  mut ignore_invalid_locations : Bool
+  mut create_empty_areas : Bool
+  mut keep_type_tag : Bool
+}
+pub fn AssemblerConfig::new() -> Self
+
 pub(all) struct Box {
   mut bottom_left : Location
   mut top_right : Location
@@ -171,6 +186,10 @@ pub fn LocationIndex::get_noexcept(Self, Int64) -> Location
 pub fn LocationIndex::new() -> Self
 pub fn LocationIndex::set(Self, Int64, Location) -> Unit
 
+pub struct MembersDatabase {
+  // private fields
+}
+
 pub(all) struct Node {
   id : Int64
   version : UInt32
@@ -222,6 +241,10 @@ pub(all) struct Relation {
 }
 pub impl OsmObject for Relation
 
+pub struct RelationHandle {
+  // private fields
+}
+
 pub(all) struct RelationMember {
   mut ref : Int64
   member_type : ItemType
@@ -229,6 +252,26 @@ pub(all) struct RelationMember {
 }
 pub fn RelationMember::new(ref~ : Int64, member_type~ : ItemType, role? : String) -> Self
 pub fn RelationMember::set_ref(Self, Int64) -> Unit
+
+pub struct RelationsDatabase {
+  // private fields
+}
+
+pub struct RelationsHandler[M] {
+  // private fields
+}
+pub impl[M : RelationsManagerHooks] Handler for RelationsHandler[M]
+
+pub struct RelationsManager[M] {
+  // private fields
+}
+pub fn[M] RelationsManager::add_relation(Self[M], Relation) -> RelationHandle
+pub fn[M] RelationsManager::buffer(Self[M]) -> Buffer
+pub fn[M] RelationsManager::get_member_way(Self[M], Int64) -> Way?
+pub fn[M] RelationsManager::handler(Self[M]) -> RelationsHandler[M]
+pub fn[M : RelationsManagerHooks] RelationsManager::new(M) -> Self[M]
+pub fn[M] RelationsManager::prepare_for_lookup(Self[M]) -> Unit
+pub fn[M] RelationsManager::track_member(Self[M], RelationHandle, ItemType, Int64, Int32) -> Unit
 
 pub(all) struct Tag {
   key : String
@@ -293,6 +336,11 @@ pub(open) trait OsmObject {
   fn item_type(Self) -> ItemType
   fn version(Self) -> UInt32
   fn tags(Self) -> TagList
+}
+
+pub(open) trait RelationsManagerHooks {
+  fn complete_relation(Self, Relation) -> Unit raise
+  fn after_way(Self, Way) -> Unit raise
 }
 
 pub(open) trait TagFilter {
