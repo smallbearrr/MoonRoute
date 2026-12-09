@@ -1,5 +1,15 @@
 supported_targets = "native"
 
+import {
+  "moonbitlang/core/encoding/utf8",
+  "smallbearrr/moonroute/src/base",
+}
+
 options(
-  "native-stub": [ "isatty_stub.c", "platform_info.c", "meminfo_stub.c" ],
+  "native-stub": [
+    "isatty_stub.c",
+    "platform_info.c",
+    "meminfo_stub.c",
+    "fileio_stub.c",
+  ],
 )
