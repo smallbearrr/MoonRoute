@@ -18,3 +18,10 @@ _build/
 target/
 .mooncakes/
 node_modules/
+/_build/
+/target/
+/.mooncakes/
+/node_modules/
+/features/generated/
+/test/logs/
+/test/cache/

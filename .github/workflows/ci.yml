@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Verify MoonBit version
+        run: moon version | grep -F '0.1.20261207'
+      - run: moon fmt --check
+      - run: moon check --target native
+      - run: moon test --target native
+      - name: Verify generated interfaces
+        run: |
+          moon info
+          git diff --exit-code -- '*.mbti'
+
+  wasm-gc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Verify MoonBit version
+        run: moon version | grep -F '0.1.20261207'
+      - run: moon fmt --check
+      - run: moon check --target wasm-gc
+      - run: moon test --target wasm-gc
+      - name: Verify generated interfaces
+        run: |
+          moon info
+          git diff --exit-code -- '*.mbti'
+
+  features-support:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - name: Install FlatBuffers compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/flatc.zip" https://github.com/google/flatbuffers/releases/download/v25.9.23/Linux.flatc.binary.g++-13.zip
+          echo "de0c6ad114a5a686ecf64322528c602c7d4512446a93f290f54f00ee5abea487  $RUNNER_TEMP/flatc.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/flatc.zip" -d "$RUNNER_TEMP/flatc"
+          chmod +x "$RUNNER_TEMP/flatc/flatc"
+      - name: Generate and verify JavaScript bindings
+        run: |
+          FLATC="$RUNNER_TEMP/flatc/flatc" bash scripts/regenerate_fbresult_js.sh
+          test -s features/generated/fbresult.js
+      - name: Verify clean working tree
+        run: test -z "$(git status --porcelain)"
