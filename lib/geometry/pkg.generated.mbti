@@ -1,0 +1,81 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/geometry"
+
+import {
+  "moonbitlang/core/builtin",
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn clip_linestring(Box, Array[Point]) -> Array[Array[Point]]
+
+pub fn[P : Point2] comparable_distance(CoordSys, P, P) -> Double
+
+pub fn[P : Point2] distance(CoordSys, P, P) -> Double
+
+pub fn[P : Point2] envelope(Array[P]) -> Box
+
+pub fn[P : Point2] equals(P, P) -> Bool
+
+pub fn mercator_forward(Double, Double) -> Point
+
+pub fn within_box(Point, Box) -> Bool
+
+pub fn[P : Point2] within_polygon(CoordSys, P, Polygon[P]) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Box {
+  min_corner : Point
+  max_corner : Point
+}
+pub fn Box::covers(Self, Point) -> Bool
+pub fn Box::extend_box(Self, Self) -> Self
+pub fn Box::intersects(Self, Self) -> Bool
+pub fn Box::new(Point, Point) -> Self
+
+pub(all) enum CoordSys {
+  Cartesian
+  SphericalDegree
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+}
+pub impl Point2 for Point
+
+pub(all) struct Polygon[P] {
+  outer : Array[P]
+  inners : Array[Array[P]]
+}
+
+pub struct RTree[V] {
+  // private fields
+}
+pub fn[V] RTree::build(Array[(Box, V)]) -> Self[V]
+pub fn[V] RTree::len(Self[V]) -> Int32
+pub fn[V] RTree::query_covering_point(Self[V], Point) -> Array[V]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Segment {
+  first : Point
+  second : Point
+}
+
+type TreeNode
+
+// Type aliases
+pub type Linestring = Array[Point]
+
+pub using @builtin {type Array as Ring}
+
+// Traits
+pub(open) trait Point2 {
+  fn x(Self) -> Double
+  fn y(Self) -> Double
+  fn with_xy(Self, Double, Double) -> Self
+}
