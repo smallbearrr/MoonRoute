@@ -1,0 +1,100 @@
+import {
+  "smallbearrr/moonroute/lib/inflate",
+  "smallbearrr/moonroute/lib/xml",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/string",
+}
+
+rule(
+  name: "map-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name sample_map --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "map-fixture",
+  input: "testdata/map.osm",
+  output: "map_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-header-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_header --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-header-fixture",
+  input: "testdata/header.osm.pbf",
+  output: "header_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-node-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_node --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-node-fixture",
+  input: "testdata/node.osm.pbf",
+  output: "node_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-dense-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_dense --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-dense-fixture",
+  input: "testdata/dense.osm.pbf",
+  output: "dense_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-way-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_way --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-way-fixture",
+  input: "testdata/way.osm.pbf",
+  output: "way_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-relation-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_relation --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-relation-fixture",
+  input: "testdata/relation.osm.pbf",
+  output: "relation_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-offset-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_offset --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-offset-fixture",
+  input: "testdata/offset.osm.pbf",
+  output: "offset_fixture_test.mbt",
+)
+
+rule(
+  name: "pbf-multiple-fixture",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name pbf_multiple --binary && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
+)
+
+dev_build(
+  rule: "pbf-multiple-fixture",
+  input: "testdata/multiple.osm.pbf",
+  output: "multiple_fixture_test.mbt",
+)
+
+import {
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+} for "test"

@@ -1,0 +1,300 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/osmium"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn[H : Handler] apply(Buffer, H) -> Unit raise
+
+pub fn detect_format(String, BytesView) -> Format raise OsmError
+
+pub fn[F : TagFilter] match_any_of(TagList, F) -> Bool
+
+pub fn[F : TagFilter] match_none_of(TagList, F) -> Bool
+
+// Errors
+pub suberror InvalidLocation {
+  InvalidLocation(String)
+}
+
+pub suberror NotFound {
+  NotFound(String)
+}
+
+pub suberror OsmError {
+  OsmError(String)
+}
+
+// Types and methods
+pub(all) struct Area {
+  id : Int64
+  version : UInt32
+  visible : Bool
+  timestamp : Int64
+  uid : Int32
+  changeset : Int64
+  user : String
+  tags : TagList
+  rings : Array[AreaRing]
+}
+pub fn Area::from_way(Self) -> Bool
+pub fn Area::inner_rings(Self, Int32) -> Array[Array[NodeRef]]
+pub fn Area::num_rings(Self) -> (Int32, Int32)
+pub fn Area::orig_id(Self) -> Int64
+pub fn Area::outer_rings(Self) -> Array[Array[NodeRef]]
+pub impl OsmObject for Area
+
+pub(all) struct AreaRing {
+  outer : Array[NodeRef]
+  inners : Array[Array[NodeRef]]
+}
+
+pub(all) struct Box {
+  mut bottom_left : Location
+  mut top_right : Location
+}
+pub fn Box::contains(Self, Location) -> Bool
+pub fn Box::extend_box(Self, Self) -> Unit
+pub fn Box::extend_location(Self, Location) -> Unit
+pub fn Box::new() -> Self
+pub fn Box::valid(Self) -> Bool
+
+pub struct Buffer {
+  // private fields
+}
+pub fn Buffer::add_area(Self, id~ : Int64, rings~ : Array[AreaRing], tags? : Array[(String, String)], version? : UInt32, user? : String, visible? : Bool, timestamp? : Int64, uid? : Int32, changeset? : Int64) -> Int32
+pub fn Buffer::add_node(Self, id~ : Int64, version? : UInt32, location? : Location, tags? : Array[(String, String)], user? : String, visible? : Bool, timestamp? : Int64, uid? : Int32, changeset? : Int64) -> Int32
+pub fn Buffer::add_relation(Self, id~ : Int64, members~ : Array[RelationMember], tags? : Array[(String, String)], version? : UInt32, user? : String, visible? : Bool, timestamp? : Int64, uid? : Int32, changeset? : Int64) -> Int32
+pub fn Buffer::add_way(Self, id~ : Int64, nodes~ : Array[NodeRef], tags? : Array[(String, String)], version? : UInt32, user? : String, visible? : Bool, timestamp? : Int64, uid? : Int32, changeset? : Int64) -> Int32
+pub fn Buffer::areas(Self) -> Array[Area]
+pub fn Buffer::get(Self, Int32) -> Item
+pub fn Buffer::iter(Self) -> Iter[Item]
+pub fn Buffer::len(Self) -> Int32
+pub fn Buffer::new() -> Self
+pub fn Buffer::nodes(Self) -> Array[Node]
+pub fn Buffer::push(Self, Item) -> Int32
+pub fn Buffer::relations(Self) -> Array[Relation]
+pub fn Buffer::ways(Self) -> Array[Way]
+
+pub struct BytesSource {
+  // private fields
+}
+pub fn BytesSource::new(Bytes) -> Self
+pub impl ByteSource for BytesSource
+
+pub(all) struct EntityBits {
+  bits : Int32
+}
+pub fn EntityBits::all() -> Self
+pub fn EntityBits::area() -> Self
+pub fn EntityBits::contains(Self, ItemType) -> Bool
+pub fn EntityBits::node() -> Self
+pub fn EntityBits::nothing() -> Self
+pub fn EntityBits::relation() -> Self
+pub fn EntityBits::union(Self, Self) -> Self
+pub fn EntityBits::way() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Format {
+  Xml
+  Pbf
+}
+
+pub struct Header {
+  // private fields
+}
+pub fn Header::box(Self) -> Box
+pub fn Header::get(Self, String, default? : String) -> String
+
+pub(all) enum Item {
+  Node(Node)
+  Way(Way)
+  Relation(Relation)
+  Area(Area)
+}
+pub fn Item::id(Self) -> Int64
+pub fn Item::item_type(Self) -> ItemType
+pub fn Item::tags(Self) -> TagList
+pub fn Item::version(Self) -> UInt32
+pub impl OsmObject for Item
+
+pub(all) enum ItemType {
+  Undefined
+  Node
+  Way
+  Relation
+  Area
+  Changeset
+}
+
+pub struct KeyFilter {
+  // private fields
+}
+pub fn KeyFilter::add(Self, Bool, String) -> Unit
+pub fn KeyFilter::filter_tags(Self, TagList) -> Array[Tag]
+pub fn KeyFilter::matches(Self, Tag) -> Bool
+pub fn KeyFilter::new(Bool) -> Self
+pub impl TagFilter for KeyFilter
+
+pub struct KeyValueFilter {
+  // private fields
+}
+pub fn KeyValueFilter::add(Self, Bool, String, String) -> Unit
+pub fn KeyValueFilter::matches(Self, Tag) -> Bool
+pub fn KeyValueFilter::new(Bool) -> Self
+pub impl TagFilter for KeyValueFilter
+
+pub(all) struct Location {
+  mut x : Int32
+  mut y : Int32
+}
+pub fn Location::is_defined(Self) -> Bool
+pub fn Location::lat(Self) -> Double raise InvalidLocation
+pub fn Location::lat_without_check(Self) -> Double
+pub fn Location::lon(Self) -> Double raise InvalidLocation
+pub fn Location::lon_without_check(Self) -> Double
+pub fn Location::new(lon~ : Double, lat~ : Double) -> Self
+pub fn Location::set_lat(Self, Double) -> Unit
+pub fn Location::set_lon(Self, Double) -> Unit
+pub fn Location::undefined() -> Self
+pub fn Location::valid(Self) -> Bool
+pub impl Compare for Location
+pub impl Eq for Location
+
+pub struct LocationIndex {
+  // private fields
+}
+pub fn LocationIndex::get(Self, Int64) -> Location raise NotFound
+pub fn LocationIndex::get_noexcept(Self, Int64) -> Location
+pub fn LocationIndex::new() -> Self
+pub fn LocationIndex::set(Self, Int64, Location) -> Unit
+
+pub(all) struct Node {
+  id : Int64
+  version : UInt32
+  visible : Bool
+  timestamp : Int64
+  uid : Int32
+  changeset : Int64
+  user : String
+  tags : TagList
+  location : Location
+}
+pub impl OsmObject for Node
+
+pub struct NodeLocationsForWays {
+  // private fields
+}
+pub fn NodeLocationsForWays::ignore_errors(Self) -> Unit
+pub fn NodeLocationsForWays::new(LocationIndex) -> Self
+pub impl Handler for NodeLocationsForWays
+
+pub(all) struct NodeRef {
+  mut ref : Int64
+  mut location : Location
+}
+pub fn NodeRef::new(ref~ : Int64, location? : Location) -> Self
+pub fn NodeRef::positive_ref(Self) -> UInt64
+pub fn NodeRef::set_location(Self, Location) -> Unit
+pub impl Compare for NodeRef
+pub impl Eq for NodeRef
+
+pub struct Reader {
+  // private fields
+}
+pub fn Reader::close(Self) -> Unit
+pub fn Reader::header(Self) -> Header
+pub fn Reader::new(&ByteSource, format? : Format, entities? : EntityBits, read_meta? : Bool) -> Self raise
+pub fn Reader::read(Self) -> Buffer? raise
+
+pub(all) struct Relation {
+  id : Int64
+  version : UInt32
+  visible : Bool
+  timestamp : Int64
+  uid : Int32
+  changeset : Int64
+  user : String
+  tags : TagList
+  members : Array[RelationMember]
+}
+pub impl OsmObject for Relation
+
+pub(all) struct RelationMember {
+  mut ref : Int64
+  member_type : ItemType
+  role : String
+}
+pub fn RelationMember::new(ref~ : Int64, member_type~ : ItemType, role? : String) -> Self
+pub fn RelationMember::set_ref(Self, Int64) -> Unit
+
+pub(all) struct Tag {
+  key : String
+  value : String
+}
+
+pub struct TagList {
+  // private fields
+}
+pub fn TagList::get_value_by_key(Self, String) -> String?
+pub fn TagList::get_value_or(Self, String, String) -> String
+pub fn TagList::has_key(Self, String) -> Bool
+pub fn TagList::iter(Self) -> Iter[Tag]
+pub fn TagList::new(values? : Array[Tag]) -> Self
+pub fn TagList::size(Self) -> Int32
+
+pub struct TagMatcher {
+  // private fields
+}
+pub fn TagMatcher::key(String) -> Self
+pub fn TagMatcher::key_value(String, String) -> Self
+
+pub struct TagsFilter {
+  // private fields
+}
+pub fn TagsFilter::add_rule(Self, Bool, TagMatcher) -> Unit
+pub fn TagsFilter::matches(Self, Tag) -> Bool
+pub fn TagsFilter::new(Bool) -> Self
+pub impl TagFilter for TagsFilter
+
+pub(all) struct Way {
+  id : Int64
+  version : UInt32
+  visible : Bool
+  timestamp : Int64
+  uid : Int32
+  changeset : Int64
+  user : String
+  tags : TagList
+  nodes : Array[NodeRef]
+}
+pub fn Way::ends_have_same_id(Self) -> Bool
+pub fn Way::is_closed(Self) -> Bool
+pub impl OsmObject for Way
+
+// Type aliases
+
+// Traits
+pub(open) trait ByteSource {
+  fn read(Self, Int32) -> Bytes? raise
+}
+
+pub(open) trait Handler {
+  fn node(Self, Node) -> Unit raise = _
+  fn way(Self, Way) -> Unit raise = _
+  fn relation(Self, Relation) -> Unit raise = _
+  fn area(Self, Area) -> Unit raise = _
+}
+
+pub(open) trait OsmObject {
+  fn id(Self) -> Int64
+  fn item_type(Self) -> ItemType
+  fn version(Self) -> UInt32
+  fn tags(Self) -> TagList
+}
+
+pub(open) trait TagFilter {
+  fn matches(Self, Tag) -> Bool
+}
