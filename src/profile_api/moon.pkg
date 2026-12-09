@@ -1,6 +1,7 @@
 supported_targets = "native"
 
 import {
+  "smallbearrr/moonroute/lib/osmium",
   "smallbearrr/moonroute/src/model",
   "moonbitlang/core/uint",
 }
