@@ -3,24 +3,135 @@ package "smallbearrr/moonroute/src/geo"
 
 import {
   "moonbitlang/core/debug",
+  "smallbearrr/moonroute/src/base",
 }
 
 // Values
+pub const COORDINATE_PRECISION : Double = 1_000_000.0
+
+pub const DEGREE_TO_PX : Double = 111319.490793
+
+pub const DEGREE_TO_RAD : Double = 0.017453292519943295769236907684886
+
+pub const EARTH_RADIUS : Double = 6371008.771415
+
+pub const EARTH_RADIUS_WGS84 : Double = 6378137.0
+
+pub const EPSG3857_MAX_LATITUDE : Double = 85.051128779806592378
+
+pub const MAXEXTENT : Double = 20037508.3428
+
+pub const MAX_LONGITUDE : Double = 180.0
+
+pub const METERS_PER_DEGREE_LAT : Double = 110567.0
+
+pub const RAD_TO_DEGREE : Double = 57.2957795131
+
 pub const SCALING_FACTOR : Double = 83441.75356421889
+
+pub const TILE_SIZE : Double = 256.0
 
 pub fn angle_between(Double, Double) -> Double
 
 pub fn angular_deviation(Double, Double) -> Double
 
+pub fn are_parallel(ArrayView[Coordinate], ArrayView[Coordinate]) -> Bool
+
 pub fn atan2_lookup(Double, Double) -> Double
 
 pub let atan_table : ReadOnlyArray[UInt16]
 
+pub fn bearing(Coordinate, Coordinate) -> Double
+
+pub fn centroid(Coordinate, Coordinate) -> Coordinate
+
 pub fn check_in_bounds(Int32, Int32, Int32) -> Bool
+
+pub fn circle_center(Coordinate, Coordinate, Coordinate) -> Coordinate?
+
+pub fn circle_radius(Coordinate, Coordinate, Coordinate) -> Double
+
+pub fn clamp_latitude(FloatLatitude) -> FloatLatitude
+
+pub fn clamp_longitude(FloatLongitude) -> FloatLongitude
+
+pub fn compute_angle(Coordinate, Coordinate, Coordinate) -> Double
+
+pub fn compute_area(ArrayView[Coordinate]) -> Double
+
+pub fn deg_to_rad(Double) -> Double
+
+pub fn degree_to_pixel_latitude(FloatLatitude, UInt32) -> Double
+
+pub fn degree_to_pixel_longitude(FloatLongitude, UInt32) -> Double
+
+pub fn difference(Coordinate, Coordinate) -> Coordinate
+
+pub fn find_closest_distance_between_lines(ArrayView[Coordinate], ArrayView[Coordinate]) -> Double
+
+pub fn find_closest_distance_to_coordinates(Coordinate, ArrayView[Coordinate]) -> Double
+
+pub fn find_closest_distance_to_segment(Coordinate, Coordinate, Coordinate) -> Double
+
+pub fn from_wgs84(FloatCoordinate) -> FloatCoordinate
+
+pub fn get_length(ArrayView[Coordinate], (Coordinate, Coordinate) -> Double) -> Double
+
+pub fn great_circle_distance(Coordinate, Coordinate) -> Double
+
+pub fn horner(Double, ArrayView[Double]) -> Double
+
+pub fn interpolate_linear(Double, Coordinate, Coordinate) -> Coordinate
+
+pub fn is_ccw(Coordinate, Coordinate, Coordinate) -> Bool
+
+pub fn lat_to_y(FloatLatitude) -> Double
+
+pub fn lat_to_y_approx(FloatLatitude) -> Double
+
+pub fn least_square_regression(ArrayView[Coordinate]) -> (Coordinate, Coordinate)
+
+pub fn meters_per_lng_degree(FixedLatitude) -> Double
+
+pub fn perpendicular_distance(Coordinate, Coordinate, Coordinate) -> Double
+
+pub fn perpendicular_distance_with_nearest(Coordinate, Coordinate, Coordinate) -> (Double, Coordinate, Double)
+
+pub fn pixel_to_degree(Double, Double, Double) -> (Double, Double)
+
+pub fn project_point_on_segment(FloatCoordinate, FloatCoordinate, FloatCoordinate) -> (Double, FloatCoordinate)
+
+pub fn rad_to_deg(Double) -> Double
 
 pub fn restrict_angle_to_valid_range(Double) -> Double
 
 pub fn reverse(Double) -> Double
+
+pub fn rotate_ccw_around_zero(Coordinate, Double) -> Coordinate
+
+pub fn signed_area(Coordinate, Coordinate, Coordinate) -> Double
+
+pub fn squared_euclidean_distance(Coordinate, Coordinate) -> UInt64
+
+pub fn to_fixed_latitude(FloatLatitude) -> FixedLatitude
+
+pub fn to_fixed_longitude(FloatLongitude) -> FixedLongitude
+
+pub fn to_fixed_unsafe_latitude(UnsafeFloatLatitude) -> FixedLatitude raise @base.Exception
+
+pub fn to_fixed_unsafe_longitude(UnsafeFloatLongitude) -> FixedLongitude raise @base.Exception
+
+pub fn to_floating_latitude(FixedLatitude) -> FloatLatitude
+
+pub fn to_floating_longitude(FixedLongitude) -> FloatLongitude
+
+pub fn to_wgs84(FloatCoordinate) -> FloatCoordinate
+
+pub fn xyz_to_mercator(Int32, Int32, Int32) -> (Double, Double, Double, Double)
+
+pub fn xyz_to_wgs84(Int32, Int32, Int32, mercator_buffer? : Int32) -> (Double, Double, Double, Double)
+
+pub fn y_to_lat(Double) -> FloatLatitude
 
 // Errors
 
@@ -49,11 +160,50 @@ pub fn CheapRuler::new(Double) -> Self
 pub fn CheapRuler::square_distance(Self, Point, Point) -> Double
 
 #derive(Eq, @debug.Debug)
+pub(all) struct Coordinate {
+  lon : FixedLongitude
+  lat : FixedLatitude
+}
+pub fn Coordinate::from_float_coordinate(FloatCoordinate) -> Self
+pub fn Coordinate::from_floating(FloatLongitude, FloatLatitude) -> Self
+pub fn Coordinate::from_unsafe(UnsafeFloatLongitude, UnsafeFloatLatitude) -> Self raise @base.Exception
+pub fn Coordinate::is_valid(Self) -> Bool
+pub fn Coordinate::new(FixedLongitude, FixedLatitude) -> Self
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct FixedLatitude(Int32)
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct FixedLongitude(Int32)
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FloatCoordinate {
+  lon : FloatLongitude
+  lat : FloatLatitude
+}
+pub fn FloatCoordinate::from_coordinate(Coordinate) -> Self
+pub fn FloatCoordinate::from_fixed(FixedLongitude, FixedLatitude) -> Self
+pub fn FloatCoordinate::is_valid(Self) -> Bool
+pub fn FloatCoordinate::new(FloatLongitude, FloatLatitude) -> Self
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct FloatLatitude(Double)
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct FloatLongitude(Double)
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Point {
   x : Double
   y : Double
 }
 pub fn Point::new(Double, Double) -> Self
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct UnsafeFloatLatitude(Double)
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct UnsafeFloatLongitude(Double)
 
 // Type aliases
 pub type CoordinateType = Double
