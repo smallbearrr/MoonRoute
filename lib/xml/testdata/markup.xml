@@ -1,0 +1,4 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!DOCTYPE r [<!ENTITY unused 'ignored'>]>
+<!-- skipped -->
+<r a='one &amp; two'>café<![CDATA[<raw>&text]]>&#33;</r>
