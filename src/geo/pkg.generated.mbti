@@ -19,17 +19,27 @@ pub const EARTH_RADIUS_WGS84 : Double = 6378137.0
 
 pub const EPSG3857_MAX_LATITUDE : Double = 85.051128779806592378
 
+pub const INV_LOG_2 : Double = 1.4426950408889634
+
 pub const MAXEXTENT : Double = 20037508.3428
 
 pub const MAX_LONGITUDE : Double = 180.0
 
+pub const MAX_ZOOM : UInt32 = 18
+
 pub const METERS_PER_DEGREE_LAT : Double = 110567.0
+
+pub const MIN_ZOOM : UInt32 = 1
 
 pub const RAD_TO_DEGREE : Double = 57.2957795131
 
 pub const SCALING_FACTOR : Double = 83441.75356421889
 
 pub const TILE_SIZE : Double = 256.0
+
+pub const VIEWPORT_HEIGHT : Double = 1280.
+
+pub const VIEWPORT_WIDTH : Double = 2048.
 
 pub fn angle_between(Double, Double) -> Double
 
@@ -75,9 +85,15 @@ pub fn find_closest_distance_to_segment(Coordinate, Coordinate, Coordinate) -> D
 
 pub fn from_wgs84(FloatCoordinate) -> FloatCoordinate
 
+pub fn get_fitted_zoom(Coordinate, Coordinate) -> UInt32
+
+pub fn get_hilbert_code(Coordinate) -> UInt64
+
 pub fn get_length(ArrayView[Coordinate], (Coordinate, Coordinate) -> Double) -> Double
 
 pub fn great_circle_distance(Coordinate, Coordinate) -> Double
+
+pub fn hilbert_to_linear(Int32, Int32, UInt32, UInt32) -> UInt64
 
 pub fn horner(Double, ArrayView[Double]) -> Double
 
@@ -124,6 +140,10 @@ pub fn to_fixed_unsafe_longitude(UnsafeFloatLongitude) -> FixedLongitude raise @
 pub fn to_floating_latitude(FixedLatitude) -> FloatLatitude
 
 pub fn to_floating_longitude(FixedLongitude) -> FloatLongitude
+
+pub fn to_osm_link(Coordinate) -> String
+
+pub fn to_osm_link_float(FloatCoordinate) -> String
 
 pub fn to_wgs84(FloatCoordinate) -> FloatCoordinate
 
@@ -198,6 +218,23 @@ pub(all) struct Point {
   y : Double
 }
 pub fn Point::new(Double, Double) -> Self
+
+pub(all) struct RectangleInt2D {
+  mut min_lon : FixedLongitude
+  mut max_lon : FixedLongitude
+  mut min_lat : FixedLatitude
+  mut max_lat : FixedLatitude
+}
+pub fn RectangleInt2D::centroid(Self) -> Coordinate
+pub fn RectangleInt2D::contains(Self, Coordinate) -> Bool
+pub fn RectangleInt2D::default() -> Self
+pub fn RectangleInt2D::expand_meters(Coordinate, Double) -> Self
+pub fn RectangleInt2D::from_floating(FloatLongitude, FloatLongitude, FloatLatitude, FloatLatitude) -> Self
+pub fn RectangleInt2D::get_min_squared_dist(Self, Coordinate) -> UInt64
+pub fn RectangleInt2D::intersects(Self, Self) -> Bool
+pub fn RectangleInt2D::is_valid(Self) -> Bool
+pub fn RectangleInt2D::merge_bounding_boxes(Self, Self) -> Unit
+pub fn RectangleInt2D::new(FixedLongitude, FixedLongitude, FixedLatitude, FixedLatitude) -> Self
 
 #derive(Compare, Eq, @debug.Debug)
 pub(all) struct UnsafeFloatLatitude(Double)
