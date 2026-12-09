@@ -1,4 +1,4 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/engine/bearing.hpp
+// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/osrm/bearing.hpp
 //
 // Copyright (c) 2017, Project OSRM contributors
 // All rights reserved.
