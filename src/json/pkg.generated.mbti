@@ -1,0 +1,47 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/json"
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct False {
+}
+
+pub(all) struct JsonArray {
+  mut values : Array[Value]
+}
+
+pub(all) struct JsonString {
+  mut value : String
+}
+
+pub(all) struct Null {
+}
+
+pub(all) struct Number {
+  mut value : Double
+}
+
+pub(all) struct Object {
+  mut values : Map[String, Value]
+}
+
+pub(all) struct True {
+}
+
+pub(all) enum Value {
+  String(JsonString)
+  Number(Number)
+  Object(Object)
+  Array(JsonArray)
+  True(True)
+  False(False)
+  Null(Null)
+}
+pub fn Value::deep_copy(Self) -> Self
+
+// Type aliases
+
+// Traits
