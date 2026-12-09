@@ -2,11 +2,20 @@
 package "smallbearrr/moonroute/src/json"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/ref",
 }
 
 // Values
+pub fn clamp_float(Double) -> Double
+
+pub fn clamp_float32(Float) -> Float
+
 pub fn compare(Value, Value, @ref.Ref[String]) -> Bool
+
+pub fn render(&Logger, Object) -> Unit
+
+pub fn render_bytes(@buffer.Buffer, Object) -> Unit
 
 // Errors
 
@@ -40,6 +49,13 @@ pub(all) struct Number {
 pub(all) struct Object {
   mut values : Map[String, Value]
 }
+
+pub struct Renderer {
+  // private fields
+}
+pub fn Renderer::new(&Logger) -> Self
+pub fn Renderer::new_bytes(@buffer.Buffer) -> Self
+pub fn Renderer::render(Self, Value) -> Unit
 
 pub(all) struct True {
 }

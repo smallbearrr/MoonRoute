@@ -1,4 +1,9 @@
 import {
+  "smallbearrr/moonroute/src/base",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/builtin",
+  "moonbitlang/core/double",
+  "moonbitlang/core/float",
   "moonbitlang/core/math",
 }
