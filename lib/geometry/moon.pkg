@@ -1,0 +1,18 @@
+import {
+  "moonbitlang/core/math",
+}
+
+import {
+  "moonbitlang/core/string",
+} for "test"
+
+rule(
+  name: "embed-crossing-points",
+  command: "moon tool embed -i $input -o $output --name dateline_points --text && sed -i '1c// MoonRoute infrastructure, no OSRM source.' $output",
+)
+
+dev_build(
+  rule: "embed-crossing-points",
+  input: "testdata/dateline-points.txt",
+  output: "dateline_points_test.mbt",
+)
