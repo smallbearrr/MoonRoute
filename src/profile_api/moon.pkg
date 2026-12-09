@@ -1,7 +1,13 @@
 supported_targets = "native"
 
 import {
+  "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/model",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/uint",
 }
