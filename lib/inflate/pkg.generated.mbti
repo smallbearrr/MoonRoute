@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/inflate"
+
+// Values
+pub fn adler32(UInt32, BytesView) -> UInt32
+
+pub fn crc32(UInt32, BytesView) -> UInt32
+
+pub fn crc32_combine(UInt32, UInt32, Int64) -> UInt32
+
+pub fn gzip_decompress(BytesView, max_output? : Int32) -> Bytes raise InflateError
+
+pub fn inflate(BytesView, max_output? : Int32) -> Bytes raise InflateError
+
+pub fn zlib_decompress(BytesView, max_output? : Int32) -> Bytes raise InflateError
+
+// Errors
+pub suberror InflateError {
+  InflateError(String)
+}
+pub fn InflateError::to_string(Self) -> String
+
+// Types and methods
+
+// Type aliases
+
+// Traits
