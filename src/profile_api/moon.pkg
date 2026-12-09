@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/lib/osmium",
@@ -11,3 +9,5 @@ import {
   "moonbitlang/core/json",
   "moonbitlang/core/uint",
 }
+
+supported_targets = "native"
