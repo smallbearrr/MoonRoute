@@ -1,6 +1,7 @@
 supported_targets = "native"
 
 import {
+  "moonbitlang/core/double",
   "moonbitlang/core/math",
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/src/area_core",
