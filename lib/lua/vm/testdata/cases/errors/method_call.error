@@ -1,0 +1,1 @@
+method_call.lua:1: attempt to call a nil value (method 'nomethod')

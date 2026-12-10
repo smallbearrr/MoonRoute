@@ -1,0 +1,9 @@
+import {
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/math",
+  "moonbitlang/core/ref",
+  "moonbitlang/core/string",
+  "smallbearrr/moonroute/lib/lua/syntax",
+}

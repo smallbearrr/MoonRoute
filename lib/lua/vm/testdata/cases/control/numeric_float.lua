@@ -1,0 +1,1 @@
+for i=0.5,1.5,0.5 do print(i) end

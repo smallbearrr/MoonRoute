@@ -1,0 +1,200 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/lua/vm"
+
+import {
+  "moonbitlang/core/buffer",
+  "smallbearrr/moonroute/lib/lua/syntax",
+}
+
+// Values
+pub fn arg_error(State, Int32, String) -> Unit raise LuaError
+
+pub fn check_any(State, Int32) -> Value raise LuaError
+
+pub fn check_int(State, Int32) -> Int64 raise LuaError
+
+pub fn check_number(State, Int32) -> Double raise LuaError
+
+pub fn check_string(State, Int32) -> Bytes raise LuaError
+
+pub fn check_table(State, Int32) -> Table raise LuaError
+
+pub fn format_double(Double, Char, Int32, Bool) -> String
+
+pub fn opt_int(State, Int32, Int64) -> Int64 raise LuaError
+
+pub fn opt_number(State, Int32, Double) -> Double raise LuaError
+
+pub fn opt_string(State, Int32, Bytes) -> Bytes raise LuaError
+
+// Errors
+pub(all) suberror LuaError {
+  LuaError(Value, String)
+}
+pub fn LuaError::message(Self) -> String
+
+// Types and methods
+pub(all) enum ArithOp {
+  Add
+  Subtract
+  Multiply
+  Divide
+  FloorDivide
+  Modulo
+  Power
+  BitAnd
+  BitOr
+  BitXor
+  ShiftLeft
+  ShiftRight
+  Negate
+  BitNot
+}
+
+pub struct CallFrame {
+  chunk : String?
+  name : String?
+  is_method : Bool
+  values : Array[Value]
+  mut line : Int32
+}
+
+pub enum Callable {
+  Native(NativeFunctionRecord)
+  Lua(LuaClosure)
+}
+
+pub struct Cell {
+  mut value : Value
+}
+
+pub struct LuaClosure {
+  id : UInt64
+  proto : @syntax.FuncProto
+  chunk : String
+  environment : Cell
+  upvalues : Array[Cell]
+}
+
+pub struct NativeFunctionRecord {
+  id : UInt64
+  name : String
+  f : (State, Array[Value]) -> Array[Value] raise LuaError
+}
+
+pub struct State {
+  global_table : Table
+  mut output : @buffer.Buffer
+  mut error_output : @buffer.Buffer
+  mut stdout : ((Bytes) -> Unit)?
+  mut stderr : ((Bytes) -> Unit)?
+  mut file_reader : (String) -> Bytes?
+  mut getenv_callback : (String) -> String?
+  mut max_call_depth : Int32
+  mut string_metatable : Table?
+  calls : Array[CallFrame]
+  next_iterator : Value
+  ipairs_iterator : Value
+}
+pub fn State::arith(Self, ArithOp, Value, Value) -> Value raise LuaError
+pub fn State::call(Self, Value, Array[Value]) -> Array[Value] raise LuaError
+pub fn State::concat(Self, Value, Value) -> Value raise LuaError
+pub fn State::do_string(Self, Bytes, String) -> Array[Value] raise LuaError
+pub fn State::equals(Self, Value, Value) -> Bool raise LuaError
+pub fn State::get_global(Self, String) -> Value
+pub fn State::get_metatable(Self, Value) -> Table?
+pub fn State::getenv(Self, String) -> String?
+pub fn State::globals(Self) -> Table
+pub fn State::index(Self, Value, Value) -> Value raise LuaError
+pub fn State::len(Self, Value) -> Value raise LuaError
+pub fn State::less_equal(Self, Value, Value) -> Bool raise LuaError
+pub fn State::less_than(Self, Value, Value) -> Bool raise LuaError
+pub fn State::load(Self, Bytes, String, env? : Table) -> Value raise LuaError
+pub fn State::new() -> Self
+pub fn State::read_file(Self, String) -> Bytes?
+pub fn State::set_file_reader(Self, (String) -> Bytes?) -> Unit
+pub fn State::set_getenv(Self, (String) -> String?) -> Unit
+pub fn State::set_global(Self, String, Value) -> Unit
+pub fn State::set_index(Self, Value, Value, Value) -> Unit raise LuaError
+pub fn State::set_max_call_depth(Self, Int32) -> Unit
+pub fn State::set_stderr(Self, (Bytes) -> Unit) -> Unit
+pub fn State::set_stdout(Self, (Bytes) -> Unit) -> Unit
+pub fn State::set_string_metatable(Self, Table?) -> Unit
+pub fn State::take_stderr(Self) -> Bytes
+pub fn State::take_stdout(Self) -> Bytes
+pub fn State::tonumber(Self, Value) -> Value
+pub fn State::tostring(Self, Value) -> Bytes raise LuaError
+pub fn State::write_stderr(Self, Bytes) -> Unit
+pub fn State::write_stdout(Self, Bytes) -> Unit
+
+pub struct Table {
+  id : UInt64
+  sequence : Array[Value]
+  mut boundary : Int64
+  positions : Map[TableKey, Int32]
+  entries : Array[(Value, Value)]
+  mut metatable : Table?
+}
+pub fn Table::entries_in_order(Self) -> Array[(Value, Value)]
+pub fn Table::get(Self, Value) -> Value
+pub fn Table::get_metatable(Self) -> Self?
+pub fn Table::get_str(Self, String) -> Value
+pub fn Table::len(Self) -> Int64
+pub fn Table::new() -> Self
+pub fn Table::next(Self, Value) -> (Value, Value)? raise LuaError
+pub fn Table::set(Self, Value, Value) -> Unit raise LuaError
+pub fn Table::set_metatable(Self, Self?) -> Unit
+pub fn Table::set_str(Self, String, Value) -> Unit
+
+#derive(Eq, Hash)
+pub enum TableKey {
+  BoolKey(Bool)
+  IntKey(Int64)
+  FloatKey(UInt64)
+  StringKey(Bytes)
+  ObjectKey(UInt64)
+}
+
+pub struct Userdata {
+  id : UInt64
+  type_name : String
+  payload : UInt64
+  metatable : Table?
+}
+pub fn Userdata::get_metatable(Self) -> Table?
+pub fn Userdata::new(String, UInt64, Table?) -> Self
+pub fn Userdata::payload(Self) -> UInt64
+pub fn Userdata::type_name(Self) -> String
+
+pub(all) enum Value {
+  Nil
+  Boolean(Bool)
+  Integer(Int64)
+  Float(Double)
+  String(Bytes)
+  Table(Table)
+  Function(Callable)
+  Userdata(Userdata)
+}
+pub fn Value::as_bool(Self) -> Bool?
+pub fn Value::as_bytes(Self) -> Bytes?
+pub fn Value::as_float(Self) -> Double?
+pub fn Value::as_int(Self) -> Int64?
+pub fn Value::as_string(Self) -> String?
+pub fn Value::as_table(Self) -> Table?
+pub fn Value::as_userdata(Self) -> Userdata?
+pub fn Value::bool(Bool) -> Self
+pub fn Value::bytes(Bytes) -> Self
+pub fn Value::float(Double) -> Self
+pub fn Value::int(Int64) -> Self
+pub fn Value::native(String, (State, Array[Self]) -> Array[Self] raise LuaError) -> Self
+pub fn Value::nil() -> Self
+pub fn Value::raw_equal(Self, Self) -> Bool
+pub fn Value::str(String) -> Self
+pub fn Value::type_name(Self) -> String
+pub fn Value::userdata(Userdata) -> Self
+
+// Type aliases
+pub type NativeFunction = (State, Array[Value]) -> Array[Value] raise LuaError
+
+// Traits

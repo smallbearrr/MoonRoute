@@ -1,0 +1,232 @@
+// Ported from Lua 5.4.7 (MIT): lua/src/ltable.c
+
+///|
+pub struct Table {
+  id : UInt64
+  sequence : Array[Value]
+  mut boundary : Int64
+  positions : Map[TableKey, Int32]
+  entries : Array[(Value, Value)]
+  mut metatable : Table?
+}
+
+///|
+#derive(Eq, Hash)
+pub enum TableKey {
+  BoolKey(Bool)
+  IntKey(Int64)
+  FloatKey(UInt64)
+  StringKey(Bytes)
+  ObjectKey(UInt64)
+}
+
+///|
+fn table_key(value : Value) -> TableKey? {
+  match value {
+    Nil => None
+    Boolean(flag) => Some(BoolKey(flag))
+    Integer(integer) => Some(IntKey(integer))
+    Float(number) =>
+      if number.is_nan() {
+        None
+      } else {
+        Some(FloatKey(number.reinterpret_as_uint64()))
+      }
+    String(bytes) => Some(StringKey(bytes))
+    _ => value.identity().map(fn(id) { ObjectKey(id) })
+  }
+}
+
+///|
+pub fn Table::new() -> Table {
+  Table::with_array_size(0)
+}
+
+///|
+fn Table::with_array_size(size : Int32) -> Table {
+  {
+    id: new_identity(),
+    sequence: Array::make(size, Nil),
+    boundary: 0L,
+    positions: {},
+    entries: [],
+    metatable: None,
+  }
+}
+
+///|
+fn normalize_key(key : Value) -> Value {
+  match key {
+    Float(number) =>
+      match exact_integer(number) {
+        Some(integer) => Integer(integer)
+        None => key
+      }
+    _ => key
+  }
+}
+
+///|
+pub fn Table::get(self : Table, key : Value) -> Value {
+  let key = normalize_key(key)
+  if key is Integer(index) &&
+    index > 0L &&
+    index <= self.sequence.length().to_int64() {
+    return self.sequence[index.to_int() - 1]
+  }
+  match table_key(key) {
+    Some(hash) =>
+      match self.positions.get(hash) {
+        Some(index) => self.entries[index].1
+        None => Nil
+      }
+    None => Nil
+  }
+}
+
+///|
+fn Table::set_hash(
+  self : Table,
+  hash : TableKey,
+  key : Value,
+  value : Value,
+) -> Unit {
+  match self.positions.get(hash) {
+    Some(index) => self.entries[index] = (key, value)
+    None =>
+      if !(value is Nil) {
+        self.positions.set(hash, self.entries.length())
+        self.entries.push((key, value))
+      }
+  }
+}
+
+///|
+pub fn Table::set(
+  self : Table,
+  key : Value,
+  value : Value,
+) -> Unit raise LuaError {
+  let key = normalize_key(key)
+  guard table_key(key) is Some(hash) else {
+    let message = if key is Nil {
+      "table index is nil"
+    } else {
+      "table index is NaN"
+    }
+    raise LuaError(Value::str(message), "")
+  }
+  if key is Integer(index) &&
+    index > 0L &&
+    index <= self.sequence.length().to_int64() + 1L {
+    let at = index.to_int() - 1
+    if self.positions.get(hash) is Some(old) {
+      self.entries[old] = (key, Nil)
+      if !(value is Nil) {
+        self.positions.remove(hash)
+      }
+    }
+    if at < self.sequence.length() {
+      self.sequence[at] = value
+    } else if !(value is Nil) {
+      self.sequence.push(value)
+      while self.positions.get(IntKey(self.sequence.length().to_int64() + 1L))
+            is Some(next) {
+        let (key, value) = self.entries[next]
+        if value is Nil {
+          break
+        }
+        self.entries[next] = (key, Nil)
+        self.positions.remove(IntKey(self.sequence.length().to_int64() + 1L))
+        self.sequence.push(value)
+      }
+    }
+    if value is Nil && index == self.boundary {
+      while self.boundary > 0L &&
+            self.sequence[self.boundary.to_int() - 1] is Nil {
+        self.boundary -= 1L
+      }
+    } else if !(value is Nil) && index > self.boundary {
+      self.boundary = self.sequence.length().to_int64().max(index)
+      while self.sequence[self.boundary.to_int() - 1] is Nil {
+        self.boundary -= 1L
+      }
+    }
+    return
+  }
+  self.set_hash(hash, key, value)
+}
+
+///|
+pub fn Table::get_str(self : Table, key : String) -> Value {
+  self.get(Value::str(key))
+}
+
+///|
+pub fn Table::set_str(self : Table, key : String, value : Value) -> Unit {
+  let bytes = @utf8.encode(key)
+  self.set_hash(StringKey(bytes), String(bytes), value)
+}
+
+///|
+pub fn Table::len(self : Table) -> Int64 {
+  self.boundary
+}
+
+///|
+pub fn Table::next(self : Table, key : Value) -> (Value, Value)? raise LuaError {
+  let normalized = normalize_key(key)
+  let mut array_start = 0
+  let mut hash_start = 0
+  match normalized {
+    Nil => ()
+    Integer(index) if index > 0L && index <= self.sequence.length().to_int64() =>
+      array_start = index.to_int()
+    _ => {
+      array_start = self.sequence.length()
+      match table_key(normalized).bind(fn(hash) { self.positions.get(hash) }) {
+        Some(position) => hash_start = position + 1
+        None => raise LuaError(Value::str("invalid key to 'next'"), "")
+      }
+    }
+  }
+  for at = array_start; at < self.sequence.length(); at = at + 1 {
+    let value = self.sequence[at]
+    if !(value is Nil) {
+      return Some((Integer(at.to_int64() + 1L), value))
+    }
+  }
+  for at = hash_start; at < self.entries.length(); at = at + 1 {
+    let entry = self.entries[at]
+    if !(entry.1 is Nil) {
+      return Some(entry)
+    }
+  }
+  None
+}
+
+///|
+pub fn Table::get_metatable(self : Table) -> Table? {
+  self.metatable
+}
+
+///|
+pub fn Table::set_metatable(self : Table, metatable : Table?) -> Unit {
+  self.metatable = metatable
+}
+
+///|
+pub fn Table::entries_in_order(self : Table) -> Array[(Value, Value)] {
+  let result = []
+  for at, value in self.sequence {
+    if !(value is Nil) {
+      result.push((Integer(at.to_int64() + 1L), value))
+    }
+  }
+  for entry in self.entries {
+    if !(entry.1 is Nil) {
+      result.push(entry)
+    }
+  }
+  result
+}

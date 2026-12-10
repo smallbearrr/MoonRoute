@@ -1,0 +1,6 @@
+false	argument_direct.lua:1: bad argument #1 to 'type' (value expected)
+false	argument_direct.lua:2: bad argument #1 to 'tostring' (value expected)
+false	argument_direct.lua:3: bad argument #1 to 'tonumber' (value expected)
+false	argument_direct.lua:4: bad argument #1 to 'ipairs' (value expected)
+false	argument_direct.lua:5: bad argument #1 to 'setmetatable' (table expected, got number)
+false	argument_direct.lua:6: bad argument #1 to 'select' (index out of range)
