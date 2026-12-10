@@ -1,5 +1,7 @@
 import {
+  "moonbitlang/core/encoding/utf8",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/lib/sys",
 }
 
 supported_targets = "native"

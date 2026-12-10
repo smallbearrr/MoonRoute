@@ -97,7 +97,7 @@ pub fn[Key : Compare, Value] LookupTable::get(
 ) -> Value? {
   let found = for low = 0, high = self.lookup.length(); low < high; {
     let middle = low + (high - low) / 2
-    if self.lookup[middle].0 < key {
+    if key < self.lookup[middle].0 {
       continue middle + 1, high
     } else {
       continue low, middle
