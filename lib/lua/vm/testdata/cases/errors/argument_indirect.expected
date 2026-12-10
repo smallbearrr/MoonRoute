@@ -1,0 +1,6 @@
+false	bad argument #1 to 'type' (value expected)
+false	bad argument #1 to 'tostring' (value expected)
+false	bad argument #1 to 'tonumber' (value expected)
+false	bad argument #1 to 'ipairs' (value expected)
+false	bad argument #1 to 'setmetatable' (table expected, got number)
+false	bad argument #1 to 'select' (index out of range)

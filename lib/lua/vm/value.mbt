@@ -1,0 +1,259 @@
+// MoonRoute infrastructure, no OSRM source.
+
+///|
+pub(all) enum Value {
+  Nil
+  Boolean(Bool)
+  Integer(Int64)
+  Float(Double)
+  String(Bytes)
+  Table(Table)
+  Function(Callable)
+  Userdata(Userdata)
+}
+
+///|
+pub type NativeFunction = (State, Array[Value]) -> Array[Value] raise LuaError
+
+///|
+pub enum Callable {
+  Native(NativeFunctionRecord)
+  Lua(LuaClosure)
+}
+
+///|
+pub struct LuaClosure {
+  id : UInt64
+  proto : @syntax.FuncProto
+  chunk : String
+  environment : Cell
+  upvalues : Array[Cell]
+}
+
+///|
+pub struct Cell {
+  mut value : Value
+}
+
+///|
+/// A host can retain typed objects by storing them in a map keyed by this handle.
+pub struct Userdata {
+  id : UInt64
+  type_name : String
+  payload : UInt64
+  metatable : Table?
+}
+
+///|
+pub(all) suberror LuaError {
+  LuaError(Value, String)
+}
+
+///|
+pub fn LuaError::message(self : LuaError) -> String {
+  match self {
+    LuaError(String(bytes), _) => @utf8.decode_lossy(bytes)
+    LuaError(Integer(number), _) => number.to_string()
+    LuaError(Float(number), _) => number_text(number)
+    LuaError(value, _) => "(error object is a \{value.type_name()} value)"
+  }
+}
+
+///|
+let next_identity : @ref.Ref[UInt64] = { val: 0UL, }
+
+///|
+fn new_identity() -> UInt64 {
+  next_identity.val += 1UL
+  next_identity.val
+}
+
+///|
+pub fn Value::nil() -> Value {
+  Nil
+}
+
+///|
+pub fn Value::bool(value : Bool) -> Value {
+  Boolean(value)
+}
+
+///|
+pub fn Value::int(value : Int64) -> Value {
+  Integer(value)
+}
+
+///|
+pub fn Value::float(value : Double) -> Value {
+  Float(value)
+}
+
+///|
+pub fn Value::str(value : String) -> Value {
+  String(@utf8.encode(value))
+}
+
+///|
+pub fn Value::bytes(value : Bytes) -> Value {
+  String(value)
+}
+
+///|
+pub fn Value::native(name : String, f : NativeFunction) -> Value {
+  Function(Native({ id: new_identity(), name, f, }))
+}
+
+///|
+pub struct NativeFunctionRecord {
+  id : UInt64
+  name : String
+  f : NativeFunction
+}
+
+///|
+fn Value::lua(
+  proto : @syntax.FuncProto,
+  chunk : String,
+  environment : Cell,
+  upvalues : Array[Cell],
+) -> Value {
+  Function(Lua({ id: new_identity(), proto, chunk, environment, upvalues, }))
+}
+
+///|
+pub fn Value::userdata(value : Userdata) -> Value {
+  Userdata(value)
+}
+
+///|
+pub fn Userdata::new(
+  type_name : String,
+  payload : UInt64,
+  metatable : Table?,
+) -> Userdata {
+  { id: new_identity(), type_name, payload, metatable, }
+}
+
+///|
+pub fn Userdata::payload(self : Userdata) -> UInt64 {
+  self.payload
+}
+
+///|
+pub fn Userdata::type_name(self : Userdata) -> String {
+  self.type_name
+}
+
+///|
+pub fn Userdata::get_metatable(self : Userdata) -> Table? {
+  self.metatable
+}
+
+///|
+pub fn Value::type_name(self : Value) -> String {
+  match self {
+    Nil => "nil"
+    Boolean(_) => "boolean"
+    Integer(_) | Float(_) => "number"
+    String(_) => "string"
+    Table(_) => "table"
+    Function(_) => "function"
+    Userdata(_) => "userdata"
+  }
+}
+
+///|
+pub fn Value::as_bool(self : Value) -> Bool? {
+  if self is Boolean(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn Value::as_int(self : Value) -> Int64? {
+  if self is Integer(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn Value::as_float(self : Value) -> Double? {
+  if self is Float(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn Value::as_bytes(self : Value) -> Bytes? {
+  if self is String(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn Value::as_string(self : Value) -> String? {
+  self.as_bytes().map(fn(value) { @utf8.decode_lossy(value) })
+}
+
+///|
+pub fn Value::as_table(self : Value) -> Table? {
+  if self is Table(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+pub fn Value::as_userdata(self : Value) -> Userdata? {
+  if self is Userdata(value) {
+    Some(value)
+  } else {
+    None
+  }
+}
+
+///|
+fn Value::identity(self : Value) -> UInt64? {
+  match self {
+    Table(value) => Some(value.id)
+    Function(Lua(value)) => Some(value.id)
+    Function(Native(value)) => Some(value.id)
+    Userdata(value) => Some(value.id)
+    _ => None
+  }
+}
+
+///|
+pub fn Value::raw_equal(self : Value, other : Value) -> Bool {
+  match (self, other) {
+    (Nil, Nil) => true
+    (Boolean(a), Boolean(b)) => a == b
+    (Integer(a), Integer(b)) => a == b
+    (Float(a), Float(b)) => a == b
+    (Integer(a), Float(b)) | (Float(b), Integer(a)) =>
+      exact_integer(b) == Some(a)
+    (String(a), String(b)) => a == b
+    _ =>
+      match self.identity() {
+        Some(id) => other.identity() == Some(id)
+        None => false
+      }
+  }
+}
+
+///|
+fn truthy(value : Value) -> Bool {
+  match value {
+    Nil | Boolean(false) => false
+    _ => true
+  }
+}

@@ -1,0 +1,1 @@
+concat_boolean.lua:1: attempt to concatenate a boolean value (local 'x')

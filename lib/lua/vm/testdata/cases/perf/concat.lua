@@ -1,0 +1,1 @@
+local s=''; for i=1,10000 do s=s..'x' end; print(#s)

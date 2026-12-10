@@ -1,0 +1,1 @@
+local way={tags={highway='primary'}}; local result={}; if way.tags.highway=='primary' then result.forward_speed=70; result.backward_speed=result.forward_speed end; print(result.forward_speed,result.backward_speed)
