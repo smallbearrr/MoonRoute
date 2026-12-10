@@ -4,6 +4,8 @@ import {
   "moonbitlang/core/buffer",
   "moonbitlang/core/float",
   "moonbitlang/core/int16",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/sorted_map",
   "smallbearrr/moonroute/lib/tar",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
