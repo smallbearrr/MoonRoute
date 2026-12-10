@@ -13,5 +13,6 @@ options(
     "fileio_stub.c",
     "tz_stub.c",
     "stat_stub.c",
+    "shm_stub.c",
   ],
 )
