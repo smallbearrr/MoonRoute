@@ -1,6 +1,7 @@
 import {
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
 }
 
 supported_targets = "native"
