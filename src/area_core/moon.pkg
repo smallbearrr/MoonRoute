@@ -1,16 +1,21 @@
 supported_targets = "native"
 
 import {
+  "moonbitlang/core/math",
   "moonbitlang/core/double",
   "moonbitlang/core/sorted_set",
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/platform",
   "smallbearrr/moonroute/src/osm_ext",
 }
 
 import {
+  "moonbitlang/core/math",
+  "moonbitlang/core/sorted_set",
   "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/lib/osmium",
