@@ -1,5 +1,8 @@
 import {
   "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/src/io",
+  "moonbitlang/core/math",
+  "moonbitlang/core/ref",
   "smallbearrr/moonroute/lib/osmium",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
