@@ -12,5 +12,6 @@ options(
     "meminfo_stub.c",
     "fileio_stub.c",
     "tz_stub.c",
+    "stat_stub.c",
   ],
 )
