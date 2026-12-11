@@ -1,4 +1,4 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): unit_tests/storage/serialization.cpp, include/storage/serialization.hpp
+// Ported from osrm-backend v26.11.0 (BSD-2-Clause): unit_tests/storage/serialization.cpp, include/storage/serialization.hpp, unit_tests/util/serialization.cpp, include/util/serialization.hpp
 
 ///|
 test "unit_tests/storage/serialization.cpp::serialization/pack_test" {
@@ -169,6 +169,184 @@ test "unit_tests/storage/serialization.cpp::serialization/tar_serialize_int_vect
     assert_eq(result, values)
     reader.close()
   }
+}
+
+///|
+test "unit_tests/util/serialization.cpp::serialization/tar_serialize_range_table" {
+  let data : Array[Array[UInt32]] = [
+    [0U, 10U, 24U, 100U, 2U, 100U],
+    [1U, 12U, 15U],
+    [10U, 10U, 10U],
+  ]
+  let path = "serialization_range_table_test.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  for lengths in data {
+    let reference = @ds.RangeTable::new(lengths[:], block_size=16)
+    let writer = TarFileWriter::new(path, GenerateFingerprint)
+    write_range_table(writer, "my_range_table", reference)
+    writer.finish()
+
+    let reader = TarFileReader::new(path, VerifyFingerprint)
+    let result = read_range_table(reader, "my_range_table", block_size=16)
+    for index in 0..<lengths.length() {
+      let expected = reference.get_range(index.to_uint())
+      let actual = result.get_range(index.to_uint())
+      assert_eq(actual.front(), expected.front())
+      assert_eq(actual.back(), expected.back())
+    }
+    reader.close()
+  }
+}
+
+///|
+test "unit_tests/util/serialization.cpp::serialization/tar_serialize_packed_vector" {
+  let data : Array[Array[UInt64]] = [
+    [
+      1597322404UL, 1939964443UL, 2112255763UL, 1432114613UL, 1067854538UL, 352118606UL,
+      1782436840UL, 1909002904UL, 165344818UL,
+    ],
+    [0UL, 1UL, 2UL, 3UL],
+  ]
+  let path = "serialization_packed_vector_test.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  for values in data {
+    let reference : @ds.PackedVector[UInt64] = @ds.PackedVector::from_array(
+      width=33,
+      values[:],
+    )
+    let writer = TarFileWriter::new(path, GenerateFingerprint)
+    write_packed_vector(writer, "my_packed_vector", reference)
+    writer.finish()
+
+    let reader = TarFileReader::new(path, VerifyFingerprint)
+    let result : @ds.PackedVector[UInt64] = read_packed_vector(
+      reader,
+      "my_packed_vector",
+      width=33,
+    )
+    assert_eq(result.size(), reference.size())
+    for index in 0..<reference.size() {
+      assert_eq(result.get(index), reference.get(index))
+    }
+    reader.close()
+  }
+}
+
+///|
+test "unit_tests/util/serialization.cpp::serialization/tar_serialize_variable_indexed_data" {
+  let offset_data : Array[Array[UInt32]] = [
+    [5U, 8U, 8U],
+    [
+      0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U, 16U,
+      17U,
+    ],
+    [0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U, 8U, 9U, 10U, 11U, 12U, 13U, 14U, 15U],
+  ]
+  let char_data : Array[String] = [
+    "HalloFoo", "ABCDEFGHIJKLMNOPQR", "ABCDEFGHIJKLMNOP",
+  ]
+  let path = "serialization_indexed_data_test.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  for sample_index in 0..<offset_data.length() {
+    let offsets = offset_data[sample_index]
+    let bytes = @utf8.encode(char_data[sample_index]).to_array()
+    let indexed = @ds.IndexedData::new(offsets[:], bytes[:])
+    let writer = TarFileWriter::new(path, GenerateFingerprint)
+    write_indexed_data(writer, "my_indexed_data", indexed)
+    writer.finish()
+
+    let reader = TarFileReader::new(path, VerifyFingerprint)
+    let result = read_indexed_data(reader, "my_indexed_data")
+    for index in 0..<(offsets.length() - 1) {
+      assert_eq(indexed.at(index.to_uint()), result.at(index.to_uint()))
+    }
+    reader.close()
+  }
+}
+
+///|
+test "dynamic graph archive preserves node edge slots and native padding" {
+  let graph : @ds.DynamicGraph[UInt64] = @ds.DynamicGraph::from_edges(
+    2U,
+    [
+      @ds.InputEdge::{ source: 1U, target: 0U, data: 0x1122334455667788UL, },
+      @ds.InputEdge::{ source: 0U, target: 1U, data: 0x8877665544332211UL, },
+    ][:],
+  )
+  graph.node_array[0].first_edge = 1
+  graph.node_array[1].first_edge = 0
+  graph.node_array[0].edges = 1
+  graph.node_array[1].edges = 1
+  graph.edge_list[0].target = 0U
+  graph.edge_list[1].target = 1U
+  let path = "serialization_dynamic_graph_test.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let writer = TarFileWriter::new(path, GenerateFingerprint)
+  write_dynamic_graph(
+    writer,
+    "graph",
+    graph,
+    value => encode_test_uint64(value),
+    8,
+  )
+  writer.finish()
+
+  let reader = TarFileReader::new(path, VerifyFingerprint)
+  assert_eq(reader.read_entry_bytes("graph/edge_list").length(), 32)
+  let restored : @ds.DynamicGraph[UInt64] = read_dynamic_graph(
+    reader,
+    "graph",
+    bytes => decode_test_uint64(bytes),
+    8,
+  )
+  assert_eq(restored.begin_edges(0U), 1)
+  assert_eq(restored.begin_edges(1U), 0)
+  assert_eq(restored.get_out_degree(0U), 1)
+  assert_eq(restored.get_out_degree(1U), 1)
+  assert_eq(restored.get_target(1U), 1U)
+  assert_eq(restored.get_target(0U), 0U)
+  assert_eq(restored.get_edge_data(0U), 0x8877665544332211UL)
+  assert_eq(restored.get_edge_data(1U), 0x1122334455667788UL)
+  reader.close()
+}
+
+///|
+fn decode_test_uint64(bytes : BytesView) -> UInt64 {
+  let mut value = 0UL
+  for index, byte in bytes {
+    value = value | (byte.to_uint64() << (index * 8))
+  }
+  value
+}
+
+///|
+fn encode_test_uint64(value : UInt64) -> Array[Byte] {
+  Array::makei(8, index => ((value >> (index * 8)) & 255UL).to_byte())
+}
+
+///|
+test "indexed data view reads into caller-owned buffers" {
+  let path = "serialization_indexed_view_test.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let source = @ds.IndexedData::new([0U, 3U], @utf8.encode("Foo").to_array()[:])
+  let writer = TarFileWriter::new(path, GenerateFingerprint)
+  write_indexed_data(writer, "indexed", source)
+  writer.finish()
+
+  let shared_blocks : Array[@ds.BlockReference] = [
+    { offset: 0U, descriptor: 0U, },
+  ]
+  let shared_values : Array[Byte] = [0, 0, 0, 0]
+  let blocks = @base.VectorView::new(shared_blocks)
+  let values = @base.VectorView::new(shared_values)
+  let reader = TarFileReader::new(path, VerifyFingerprint)
+  let restored = read_indexed_data_view(reader, "indexed", blocks, values)
+  assert_eq(restored.at(0U), @utf8.encode("Foo"))
+  assert_eq(shared_values[0], 3)
+  assert_eq(shared_values[1:], @utf8.encode("Foo").to_array())
+  assert_eq(shared_blocks[0].offset, 0U)
+  assert_eq(shared_blocks[0].descriptor, 1U)
+  reader.close()
 }
 
 ///|
