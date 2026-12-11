@@ -14,5 +14,7 @@ options(
     "tz_stub.c",
     "stat_stub.c",
     "shm_stub.c",
+    "sysv_shm_stub.c",
+    "fsutil_stub.c",
   ],
 )
