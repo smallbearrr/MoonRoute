@@ -22,12 +22,13 @@ pub type SegmentDatasourceVector = Array[@base.DatasourceID]
 pub struct SegmentDataContainerImpl {
   index : Array[UInt32]
   nodes : SegmentNodeVector
-  forward_weights : SegmentWeightVector
-  reverse_weights : SegmentWeightVector
-  forward_durations : SegmentDurationVector
-  reverse_durations : SegmentDurationVector
+  mut forward_weights : SegmentWeightVector
+  mut reverse_weights : SegmentWeightVector
+  mut forward_durations : SegmentDurationVector
+  mut reverse_durations : SegmentDurationVector
   forward_datasources : SegmentDatasourceVector
   reverse_datasources : SegmentDatasourceVector
+  mut archive_view_lengths : (Int32, Int32, Int32, Int32)?
 }
 
 ///|
@@ -82,7 +83,30 @@ pub fn SegmentDataContainerImpl::new(
     reverse_durations,
     forward_datasources,
     reverse_datasources,
+    archive_view_lengths: None,
   }
+}
+
+///|
+fn SegmentDataContainerImpl::archive_lengths(
+  self : SegmentDataContainerImpl,
+) -> (Int32, Int32, Int32, Int32) {
+  self.archive_view_lengths.unwrap_or(
+    (
+      self.index.length(),
+      self.nodes.length(),
+      self.forward_datasources.length(),
+      self.reverse_datasources.length(),
+    ),
+  )
+}
+
+///|
+fn SegmentDataContainerImpl::index_view(
+  self : SegmentDataContainerImpl,
+) -> ArrayView[UInt32] {
+  let (count, _, _, _) = self.archive_lengths()
+  self.index[:count]
 }
 
 ///|
@@ -205,8 +229,8 @@ pub fn SegmentDataContainerImpl::get_forward_geometry(
 ) -> SegmentRange[@base.NodeID] {
   segment_range(
     self.nodes,
-    self.index[id.reinterpret_as_int()],
-    self.index[id.reinterpret_as_int() + 1],
+    self.index_view()[id.reinterpret_as_int()],
+    self.index_view()[id.reinterpret_as_int() + 1],
   )
 }
 
@@ -217,8 +241,8 @@ pub fn SegmentDataContainerImpl::get_reverse_geometry(
 ) -> SegmentRange[@base.NodeID] {
   segment_range(
     self.nodes,
-    self.index[id.reinterpret_as_int()],
-    self.index[id.reinterpret_as_int() + 1],
+    self.index_view()[id.reinterpret_as_int()],
+    self.index_view()[id.reinterpret_as_int() + 1],
     reverse=true,
   )
 }
@@ -230,8 +254,8 @@ pub fn SegmentDataContainerImpl::get_forward_weights(
 ) -> SegmentRange[@base.SegmentWeight] {
   segment_packed_range(
     self.forward_weights,
-    self.index[id.reinterpret_as_int()] + 1U,
-    self.index[id.reinterpret_as_int() + 1],
+    self.index_view()[id.reinterpret_as_int()] + 1U,
+    self.index_view()[id.reinterpret_as_int() + 1],
   )
 }
 
@@ -242,8 +266,8 @@ pub fn SegmentDataContainerImpl::get_reverse_weights(
 ) -> SegmentRange[@base.SegmentWeight] {
   segment_packed_range(
     self.reverse_weights,
-    self.index[id.reinterpret_as_int()],
-    self.index[id.reinterpret_as_int() + 1] - 1U,
+    self.index_view()[id.reinterpret_as_int()],
+    self.index_view()[id.reinterpret_as_int() + 1] - 1U,
     reverse=true,
   )
 }
@@ -255,8 +279,8 @@ pub fn SegmentDataContainerImpl::get_forward_durations(
 ) -> SegmentRange[@base.SegmentDuration] {
   segment_packed_range(
     self.forward_durations,
-    self.index[id.reinterpret_as_int()] + 1U,
-    self.index[id.reinterpret_as_int() + 1],
+    self.index_view()[id.reinterpret_as_int()] + 1U,
+    self.index_view()[id.reinterpret_as_int() + 1],
   )
 }
 
@@ -267,8 +291,8 @@ pub fn SegmentDataContainerImpl::get_reverse_durations(
 ) -> SegmentRange[@base.SegmentDuration] {
   segment_packed_range(
     self.reverse_durations,
-    self.index[id.reinterpret_as_int()],
-    self.index[id.reinterpret_as_int() + 1] - 1U,
+    self.index_view()[id.reinterpret_as_int()],
+    self.index_view()[id.reinterpret_as_int() + 1] - 1U,
     reverse=true,
   )
 }
@@ -280,8 +304,8 @@ pub fn SegmentDataContainerImpl::get_forward_datasources(
 ) -> SegmentRange[@base.DatasourceID] {
   segment_range(
     self.forward_datasources,
-    self.index[id.reinterpret_as_int()] + 1U,
-    self.index[id.reinterpret_as_int() + 1],
+    self.index_view()[id.reinterpret_as_int()] + 1U,
+    self.index_view()[id.reinterpret_as_int() + 1],
   )
 }
 
@@ -292,8 +316,8 @@ pub fn SegmentDataContainerImpl::get_reverse_datasources(
 ) -> SegmentRange[@base.DatasourceID] {
   segment_range(
     self.reverse_datasources,
-    self.index[id.reinterpret_as_int()],
-    self.index[id.reinterpret_as_int() + 1] - 1U,
+    self.index_view()[id.reinterpret_as_int()],
+    self.index_view()[id.reinterpret_as_int() + 1] - 1U,
     reverse=true,
   )
 }
@@ -302,7 +326,7 @@ pub fn SegmentDataContainerImpl::get_reverse_datasources(
 pub fn SegmentDataContainerImpl::get_number_of_geometries(
   self : SegmentDataContainerImpl,
 ) -> Int32 {
-  self.index.length() - 1
+  self.index_view().length() - 1
 }
 
 ///|
@@ -318,8 +342,9 @@ pub fn SegmentDataContainerImpl::write(
   writer : @ds.ArchiveWriter,
   name : String,
 ) -> Unit raise {
-  write_segment_words32(writer, name + "/index", self.index)
-  write_segment_words32(writer, name + "/nodes", self.nodes)
+  let (index_count, node_count, forward_count, reverse_count) = self.archive_lengths()
+  write_segment_words32(writer, name + "/index", self.index[:index_count])
+  write_segment_words32(writer, name + "/nodes", self.nodes[:node_count])
   self.forward_weights.write(writer, name + "/forward_weights")
   self.reverse_weights.write(writer, name + "/reverse_weights")
   self.forward_durations.write(writer, name + "/forward_durations")
@@ -327,12 +352,12 @@ pub fn SegmentDataContainerImpl::write(
   write_segment_bytes(
     writer,
     name + "/forward_data_sources",
-    self.forward_datasources,
+    self.forward_datasources[:forward_count],
   )
   write_segment_bytes(
     writer,
     name + "/reverse_data_sources",
-    self.reverse_datasources,
+    self.reverse_datasources[:reverse_count],
   )
 }
 
@@ -372,6 +397,7 @@ pub fn SegmentDataContainerImpl::read(
       reader,
       name + "/reverse_data_sources",
     ),
+    archive_view_lengths: None,
   }
 }
 
@@ -379,7 +405,7 @@ pub fn SegmentDataContainerImpl::read(
 fn write_segment_words32(
   writer : @ds.ArchiveWriter,
   name : String,
-  values : Array[UInt32],
+  values : ArrayView[UInt32],
 ) -> Unit raise {
   (writer.write_words64)(name + ".meta", [values.length().to_uint64()])
   (writer.write_words32)(name, values)
@@ -398,7 +424,7 @@ fn read_segment_words32(
 fn write_segment_bytes(
   writer : @ds.ArchiveWriter,
   name : String,
-  values : Array[Byte],
+  values : ArrayView[Byte],
 ) -> Unit raise {
   (writer.write_words64)(name + ".meta", [values.length().to_uint64()])
   (writer.write_bytes)(name, Bytes::from_array(values))

@@ -119,13 +119,7 @@ pub fn ProfileProperties::set_weight_name(
   self : ProfileProperties,
   name : String,
 ) -> Unit {
-  self.weight_name = name.substring(
-    end=if name.length() > MAX_WEIGHT_NAME_LENGTH {
-      MAX_WEIGHT_NAME_LENGTH
-    } else {
-      name.length()
-    },
-  )
+  self.weight_name = truncate_profile_name(name, MAX_WEIGHT_NAME_LENGTH)
   self.fallback_to_duration = name == "duration"
 }
 
@@ -162,13 +156,27 @@ pub fn ProfileProperties::set_class_name(
   index : Int32,
   name : String,
 ) -> Unit {
-  self.class_names[index] = name.substring(
-    end=if name.length() > MAX_CLASS_NAME_LENGTH {
-      MAX_CLASS_NAME_LENGTH
-    } else {
-      name.length()
-    },
-  )
+  self.class_names[index] = truncate_profile_name(name, MAX_CLASS_NAME_LENGTH)
+}
+
+///|
+fn truncate_profile_name(name : String, max_bytes : Int32) -> String {
+  let encoded = @utf8.encode(name)
+  read_profile_name_bytes(encoded[:max_bytes.min(encoded.length())])
+}
+
+///|
+fn profile_name_end(bytes : BytesView) -> Int32 {
+  let mut end = 0
+  while end < bytes.length() && bytes[end] != 0 {
+    end += 1
+  }
+  end
+}
+
+///|
+fn read_profile_name_bytes(bytes : BytesView) -> String {
+  @utf8.decode_lossy(bytes[:profile_name_end(bytes)], ignore_bom=true)
 }
 
 ///|
