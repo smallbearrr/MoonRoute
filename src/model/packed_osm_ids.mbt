@@ -33,6 +33,14 @@ pub fn PackedOSMIDs::size(self : PackedOSMIDs) -> Int32 {
 }
 
 ///|
+/// Like `PackedVector::swap`, exchange storage and size in constant time.
+pub fn PackedOSMIDs::swap(self : PackedOSMIDs, other : PackedOSMIDs) -> Unit {
+  let values = self.values
+  self.values = other.values
+  other.values = values
+}
+
+///|
 #alias("_[_]")
 pub fn PackedOSMIDs::get(self : PackedOSMIDs, index : Int32) -> @base.OSMNodeID {
   self.values[index]
