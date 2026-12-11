@@ -836,17 +836,17 @@ fn make_cell_metric(
     raise @base.exception("cell metric exceeds array capacity")
   }
   let length = (last.value_offset + entries).to_int() + 1
-  {
-    weights: @base.VectorView::new(
-      Array::make(length, @base.invalid_edge_weight),
+  CellMetricImpl::new(
+    weights=@base.Vector::new(
+      data=Array::make(length, @base.invalid_edge_weight),
     ),
-    durations: @base.VectorView::new(
-      Array::make(length, @base.maximal_edge_duration),
+    durations=@base.Vector::new(
+      data=Array::make(length, @base.maximal_edge_duration),
     ),
-    distances: @base.VectorView::new(
-      Array::make(length, @base.invalid_edge_distance),
+    distances=@base.Vector::new(
+      data=Array::make(length, @base.invalid_edge_distance),
     ),
-  }
+  )
 }
 
 ///|

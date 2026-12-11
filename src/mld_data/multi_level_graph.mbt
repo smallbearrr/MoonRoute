@@ -8,13 +8,13 @@ pub type EdgeOffset = Byte
 
 ///|
 pub struct MultiLevelGraph[Data] {
-  super_graph : SuperT[Data]
-  node_to_edge_offset : @base.VectorView[EdgeOffset]
-  connectivity_checksum : UInt32
+  mut super_graph : SuperT[Data]
+  mut node_to_edge_offset : @base.VectorView[EdgeOffset]
+  mut connectivity_checksum : UInt32
 }
 
 ///|
-pub type MultiLevelEdgeBasedGraph = CustomizerMultiLevelGraph
+pub type MultiLevelEdgeBasedGraph = MultiLevelGraph[EdgeBasedGraphEdgeData]
 
 ///|
 pub fn[Data] MultiLevelGraph::empty() -> MultiLevelGraph[Data] {
