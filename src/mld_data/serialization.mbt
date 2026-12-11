@@ -2,12 +2,27 @@
 
 ///|
 pub trait CellMetricSerialization {
+  fn empty() -> Self
   fn weights(Self) -> @base.VectorView[@base.EdgeWeight]
   fn durations(Self) -> @base.VectorView[@base.EdgeDuration]
   fn distances(Self) -> @base.VectorView[@base.EdgeDistance]
   fn load_weights(Self, Array[@base.EdgeWeight]) -> Unit raise @base.Exception
   fn load_durations(Self, Array[@base.EdgeDuration]) -> Unit raise @base.Exception
   fn load_distances(Self, Array[@base.EdgeDistance]) -> Unit raise @base.Exception
+}
+
+///|
+pub impl CellMetricSerialization for CellMetricImpl with fn empty() {
+  CellMetricImpl::new()
+}
+
+///|
+pub impl CellMetricSerialization for CellMetricView with fn empty() {
+  CellMetricView::new(
+    @base.VectorView::new([]),
+    @base.VectorView::new([]),
+    @base.VectorView::new([]),
+  )
 }
 
 ///|
