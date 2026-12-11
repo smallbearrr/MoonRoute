@@ -63,21 +63,34 @@ pub fn BaseParameters::new(
   exclude~ : Array[String] = [],
   snapping~ : SnappingType = Default,
 ) -> BaseParameters {
-  {
-    coordinates: coordinates.copy(),
-    hints: hints.map(hint => {
-      hint.map(value => {
-        @engine_datafacade.Hint::new(segment_hints=value.segment_hints.copy())
-      })
-    }),
-    radiuses: radiuses.copy(),
-    bearings: bearings.copy(),
-    approaches: approaches.copy(),
-    exclude: exclude.copy(),
+  BaseParameters::{
+    coordinates,
+    hints,
+    radiuses,
+    bearings,
+    approaches,
+    exclude,
     format: Some(JSON),
     generate_hints,
     skip_waypoints: false,
     snapping,
+  }.copy()
+}
+
+///|
+fn BaseParameters::copy(self : BaseParameters) -> BaseParameters {
+  {
+    ..self,
+    coordinates: self.coordinates.copy(),
+    hints: self.hints.map(hint => {
+      hint.map(value => {
+        @engine_datafacade.Hint::new(segment_hints=value.segment_hints.copy())
+      })
+    }),
+    radiuses: self.radiuses.copy(),
+    bearings: self.bearings.copy(),
+    approaches: self.approaches.copy(),
+    exclude: self.exclude.copy(),
   }
 }
 
