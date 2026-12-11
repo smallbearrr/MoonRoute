@@ -67,16 +67,13 @@ pub fn[T : Base64Bytewise] encode_base64_bytewise(input : T) -> String {
 }
 
 ///|
-pub fn decode_base64(encoded : String) -> Array[Byte] {
+pub fn decode_base64(encoded : String) -> Array[Byte] raise @base.Exception {
   let alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".to_array()
   let input = encoded.to_array()
   let output : Array[Byte] = []
   let mut index = 0
   while index < input.length() {
     let remaining = input.length() - index
-    if remaining == 1 {
-      break
-    }
     let values = [0, 0, 0, 0]
     let mut padding = 0
     let group_size = if remaining < 4 { remaining } else { 4 }
@@ -90,8 +87,14 @@ pub fn decode_base64(encoded : String) -> Array[Byte] {
               alphabet[alphabet_index] != character {
           alphabet_index = alphabet_index + 1
         }
+        if alphabet_index == alphabet.length() {
+          raise @base.exception("invalid base64 character")
+        }
         values[offset] = alphabet_index
       }
+    }
+    if group_size == 1 {
+      break
     }
     output.push(((values[0] << 2) | (values[1] >> 4)).to_byte())
     if group_size > 2 && padding < 2 {
@@ -106,6 +109,8 @@ pub fn decode_base64(encoded : String) -> Array[Byte] {
 }
 
 ///|
-pub fn[T : Base64Bytewise] decode_base64_bytewise(encoded : String) -> T {
+pub fn[T : Base64Bytewise] decode_base64_bytewise(
+  encoded : String,
+) -> T raise @base.Exception {
   T::from_base64_bytes(decode_base64(encoded))
 }
