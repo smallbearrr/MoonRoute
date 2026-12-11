@@ -46,7 +46,7 @@ pub(open) trait BaseDataFacade {
   fn get_uncompressed_forward_datasources(Self, id : @base.PackedGeometryID) -> DatasourceForwardRange
   fn get_uncompressed_reverse_datasources(Self, id : @base.PackedGeometryID) -> DatasourceReverseRange
   fn get_datasource_name(Self, id : @base.DatasourceID) -> String
-  fn get_turn_instruction_for_edge_id(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnInstruction
+  fn get_turn_instruction_for_edge_id(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnInstruction raise @base.DisabledDatasetException
   fn get_travel_mode(Self, edge_based_node_id : @base.NodeID) -> @model.TravelMode
   fn get_class_data(Self, edge_based_node_id : @base.NodeID) -> @model.ClassData
   fn exclude_node(Self, edge_based_node_id : @base.NodeID) -> Bool
@@ -86,25 +86,25 @@ pub(open) trait BaseDataFacade {
     approach : @geo.Approach,
     use_all_edges : Bool,
   ) -> @engine_types.PhantomCandidateAlternatives
-  fn has_lane_data(Self, edge_based_edge_id : @base.EdgeID) -> Bool
-  fn get_lane_data(Self, edge_based_edge_id : @base.EdgeID) -> @model.LaneTupleIdPair
-  fn get_turn_description(Self, lane_description_id : @base.LaneDescriptionID) -> @model.TurnLaneDescription
+  fn has_lane_data(Self, edge_based_edge_id : @base.EdgeID) -> Bool raise @base.DisabledDatasetException
+  fn get_lane_data(Self, edge_based_edge_id : @base.EdgeID) -> @model.LaneTupleIdPair raise @base.DisabledDatasetException
+  fn get_turn_description(Self, lane_description_id : @base.LaneDescriptionID) -> @model.TurnLaneDescription raise @base.DisabledDatasetException
   fn get_name_index(Self, edge_based_node_id : @base.NodeID) -> @base.StringViewID
-  fn get_name_for_id(Self, id : @base.StringViewID) -> String
-  fn get_ref_for_id(Self, id : @base.StringViewID) -> String
-  fn get_pronunciation_for_id(Self, id : @base.StringViewID) -> String
-  fn get_destinations_for_id(Self, id : @base.StringViewID) -> String
-  fn get_exits_for_id(Self, id : @base.StringViewID) -> String
+  fn get_name_for_id(Self, id : @base.StringViewID) -> String raise @base.DisabledDatasetException
+  fn get_ref_for_id(Self, id : @base.StringViewID) -> String raise @base.DisabledDatasetException
+  fn get_pronunciation_for_id(Self, id : @base.StringViewID) -> String raise @base.DisabledDatasetException
+  fn get_destinations_for_id(Self, id : @base.StringViewID) -> String raise @base.DisabledDatasetException
+  fn get_exits_for_id(Self, id : @base.StringViewID) -> String raise @base.DisabledDatasetException
   fn get_continue_straight_default(Self) -> Bool
   fn get_map_matching_max_speed(Self) -> Double
   fn get_max_collapse_distance(Self) -> Double
   fn get_weight_name(Self) -> String
   fn get_weight_precision(Self) -> UInt32
   fn get_weight_multiplier(Self) -> Double
-  fn pre_turn_bearing(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnBearing
-  fn post_turn_bearing(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnBearing
-  fn get_bearing_class(Self, node_based_node_id : @base.NodeID) -> @model.BearingClass
-  fn get_entry_class(Self, edge_based_edge_id : @base.EdgeID) -> @model.EntryClass
+  fn pre_turn_bearing(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnBearing raise @base.DisabledDatasetException
+  fn post_turn_bearing(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnBearing raise @base.DisabledDatasetException
+  fn get_bearing_class(Self, node_based_node_id : @base.NodeID) -> @model.BearingClass raise @base.DisabledDatasetException
+  fn get_entry_class(Self, edge_based_edge_id : @base.EdgeID) -> @model.EntryClass raise @base.DisabledDatasetException
   fn is_left_hand_driving(Self, edge_based_node_id : @base.NodeID) -> Bool
   fn is_segregated(Self, edge_based_node_id : @base.NodeID) -> Bool
   fn get_overrides_that_start_at(Self, edge_based_node_id : @base.NodeID) -> Array[

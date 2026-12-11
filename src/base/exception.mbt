@@ -40,33 +40,32 @@ pub fn what(error : Exception) -> String {
 }
 
 ///|
-pub(all) struct DisabledDatasetException {
-  message : String
-  dataset : String
+pub(all) suberror DisabledDatasetException {
+  DisabledDatasetException(String)
 }
 
 ///|
 pub fn DisabledDatasetException::new(
   dataset : String,
 ) -> DisabledDatasetException {
-  {
-    dataset,
-    message: "DisabledDatasetException: Your query tried to access the disabled dataset \{dataset}. Please check your configuration: https://github.com/Project-OSRM/osrm-backend/wiki/Disabled-Datasets",
-  }
+  DisabledDatasetException::DisabledDatasetException(dataset)
 }
 
 ///|
 pub fn DisabledDatasetException::dataset(
   self : DisabledDatasetException,
 ) -> String {
-  self.dataset
+  match self {
+    DisabledDatasetException::DisabledDatasetException(dataset) => dataset
+  }
 }
 
 ///|
 pub fn DisabledDatasetException::what(
   self : DisabledDatasetException,
 ) -> String {
-  self.message
+  let dataset = self.dataset()
+  "DisabledDatasetException: Your query tried to access the disabled dataset \{dataset}. Please check your configuration: https://github.com/Project-OSRM/osrm-backend/wiki/Disabled-Datasets"
 }
 
 ///|

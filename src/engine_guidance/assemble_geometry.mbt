@@ -25,7 +25,7 @@ fn path_coordinate(
 fn path_turn_instruction(
   facade : &@datafacade.BaseDataFacade,
   point : @engine_types.PathData,
-) -> @model.TurnInstruction {
+) -> @model.TurnInstruction raise @base.DisabledDatasetException {
   match point.turn_edge {
     Some(edge) => facade.get_turn_instruction_for_edge_id(edge)
     None => @model.TurnInstruction::no_turn()
@@ -40,7 +40,7 @@ pub fn assembleGeometry(
   target_node : @engine_types.PhantomNode,
   reversed_source : Bool,
   reversed_target : Bool,
-) -> LegGeometry {
+) -> LegGeometry raise @base.DisabledDatasetException {
   let locations : Array[@geo.Coordinate] = [source_node.location]
   let segment_distances : Array[Double] = []
   let segment_offsets : Array[Int32] = [0]

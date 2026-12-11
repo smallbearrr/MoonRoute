@@ -18,7 +18,7 @@ pub fn NearestAPI::new(
 pub fn NearestAPI::make_waypoints(
   self : NearestAPI,
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @json.JsonArray {
+) -> @json.JsonArray raise {
   self.base.make_waypoints(candidates)
 }
 
@@ -27,7 +27,7 @@ pub fn NearestAPI::make_waypoints_flatbuffers(
   self : NearestAPI,
   builder : @flatbuffers.Builder,
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @flatbuffers.Offset {
+) -> @flatbuffers.Offset raise {
   self.base.make_waypoints_flatbuffers(builder, candidates)
 }
 
@@ -36,7 +36,7 @@ pub fn NearestAPI::make_response(
   self : NearestAPI,
   phantom_nodes : ArrayView[Array[@engine_types.PhantomNodeWithDistance]],
   response : ResultT,
-) -> Unit raise @base.Exception {
+) -> Unit raise {
   // The number of groups is expected to match the input coordinate count.
   match response {
     FlatBufferBuilder(builder) =>
@@ -55,7 +55,7 @@ pub fn NearestAPI::make_response_flatbuffers(
   self : NearestAPI,
   phantom_nodes : ArrayView[Array[@engine_types.PhantomNodeWithDistance]],
   builder : @flatbuffers.Builder,
-) -> Unit {
+) -> Unit raise {
   let timestamp = self.base.facade.get_timestamp()
   let data_version : @flatbuffers.Offset? = if timestamp.is_empty() {
     None
@@ -112,9 +112,9 @@ fn NearestAPI::make_waypoint_vector(
   self : NearestAPI,
   builder : @flatbuffers.Builder,
   nodes : ArrayView[@engine_types.PhantomNodeWithDistance],
-) -> @flatbuffers.Offset {
+) -> @flatbuffers.Offset raise {
   builder.create_vector_offsets(
-    nodes.map(candidate => {
+    nodes.map(fn(candidate) raise {
       let phantom = candidate.phantom_node
       let (first, second) = self.make_nodes(phantom)
       let waypoint = self.base.make_waypoint_flatbuffers(builder, [phantom])
@@ -129,7 +129,7 @@ pub fn NearestAPI::make_response_json(
   self : NearestAPI,
   phantom_nodes : ArrayView[Array[@engine_types.PhantomNodeWithDistance]],
   response : @json.Object,
-) -> Unit {
+) -> Unit raise {
   if !self.parameters.base.skip_waypoints {
     let waypoints = if phantom_nodes.length() == 1 {
       self.make_waypoint_array(phantom_nodes[0])
@@ -157,8 +157,8 @@ pub fn NearestAPI::make_response_json(
 fn NearestAPI::make_waypoint_array(
   self : NearestAPI,
   nodes : ArrayView[@engine_types.PhantomNodeWithDistance],
-) -> @json.JsonArray {
-  let values = nodes.map(candidate => {
+) -> @json.JsonArray raise {
+  let values = nodes.map(fn(candidate) raise {
     let phantom = candidate.phantom_node
     let waypoint = self.base.make_waypoint([phantom])
     let (from_node, to_node) = self.make_nodes(phantom)

@@ -689,6 +689,14 @@ pub struct SearchTreeSegment {
 }
 
 ///|
+/// Returns the segment for the facade's spatial index adapter.
+pub fn SearchTreeSegment::get_data(
+  self : SearchTreeSegment,
+) -> @model.EdgeBasedNodeSegment {
+  self.data
+}
+
+///|
 pub impl @ds.RTreeEdgeData for SearchTreeSegment with fn endpoints(self) {
   (self.data.u, self.data.v)
 }
@@ -769,6 +777,14 @@ pub impl @ds.RTreeEdgeData for SearchTreeSegment with fn from_bytes(bytes) {
 ///|
 pub struct OpenAreaTreeSegment {
   data : @model.AreaPolygonSegment
+}
+
+///|
+/// Returns the area for the facade's spatial index adapter.
+pub fn OpenAreaTreeSegment::get_data(
+  self : OpenAreaTreeSegment,
+) -> @model.AreaPolygonSegment {
+  self.data
 }
 
 ///|
