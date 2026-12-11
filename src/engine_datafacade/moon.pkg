@@ -1,8 +1,15 @@
 supported_targets = "native"
 
 import {
+  "moonbitlang/core/double",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/storage",
 }
