@@ -27,6 +27,12 @@ pub trait PartitionStorage {
 }
 
 ///|
+pub(open) trait PartitionerSerialization {
+  fn read_archive(Self, @io.TarFileReader, String) -> Unit raise
+  fn write_archive(Self, @io.TarFileWriter, String) -> Unit raise
+}
+
+///|
 pub struct MultiLevelPartitionImpl {
   priv mut level_data : LevelData
   priv mut partition : Array[@base.PartitionID]
@@ -575,31 +581,101 @@ fn[A : @io.Bytewise] read_partition_vector(
 }
 
 ///|
-pub fn[T : PartitionStorage] read(
+pub fn[T : PartitionerSerialization] read(
   reader : @io.TarFileReader,
   name : String,
-  mlp : T,
+  value : T,
 ) -> Unit raise {
-  let level_data = decode_level_data(
-    reader.read_entry_bytes(name + "/level_data"),
-  )
-  let partition = read_partition_vector(reader, name + "/partition")
-  let children = read_partition_vector(reader, name + "/cell_to_children")
-  mlp.load(level_data, partition, children)
+  value.read_archive(reader, name)
 }
 
 ///|
-pub fn[T : PartitionStorage] write(
+pub fn[T : PartitionerSerialization] write(
   writer : @io.TarFileWriter,
   name : String,
-  mlp : T,
+  value : T,
 ) -> Unit raise {
-  guard mlp.level_data() is Some(level_data) else {
+  value.write_archive(writer, name)
+}
+
+///|
+pub impl PartitionerSerialization for MultiLevelPartitionImpl with fn read_archive(
+  self,
+  reader,
+  name,
+) {
+  let level_data = decode_level_data(
+    reader.read_entry_bytes(name + "/level_data"),
+  )
+  let partition : Array[@base.PartitionID] = read_partition_vector(
+    reader,
+    name + "/partition",
+  )
+  let children : Array[@base.CellID] = read_partition_vector(
+    reader,
+    name + "/cell_to_children",
+  )
+  PartitionStorage::load(self, level_data, partition, children)
+}
+
+///|
+pub impl PartitionerSerialization for MultiLevelPartitionView with fn read_archive(
+  self,
+  reader,
+  name,
+) {
+  let level_data = decode_level_data(
+    reader.read_entry_bytes(name + "/level_data"),
+  )
+  let partition : Array[@base.PartitionID] = read_partition_vector(
+    reader,
+    name + "/partition",
+  )
+  let children : Array[@base.CellID] = read_partition_vector(
+    reader,
+    name + "/cell_to_children",
+  )
+  PartitionStorage::load(self, level_data, partition, children)
+}
+
+///|
+pub impl PartitionerSerialization for MultiLevelPartitionImpl with fn write_archive(
+  self,
+  writer,
+  name,
+) {
+  guard PartitionStorage::level_data(self) is Some(level_data) else {
     raise @base.exception("partition view has no level data")
   }
   let level_bytes = encode_level_data(level_data)
-  let partition = mlp.partition()
-  let children = mlp.children()
+  let partition = PartitionStorage::partition(self)
+  let children = PartitionStorage::children(self)
+  writer.write_element_count64(name + "/level_data", 1UL)
+  writer.write_bytes_entry(name + "/level_data", level_bytes)
+  writer.write_element_count64(
+    name + "/partition",
+    partition.length().to_uint64(),
+  )
+  writer.write_from(name + "/partition", partition)
+  writer.write_element_count64(
+    name + "/cell_to_children",
+    children.length().to_uint64(),
+  )
+  writer.write_from(name + "/cell_to_children", children)
+}
+
+///|
+pub impl PartitionerSerialization for MultiLevelPartitionView with fn write_archive(
+  self,
+  writer,
+  name,
+) {
+  guard PartitionStorage::level_data(self) is Some(level_data) else {
+    raise @base.exception("partition view has no level data")
+  }
+  let level_bytes = encode_level_data(level_data)
+  let partition = PartitionStorage::partition(self)
+  let children = PartitionStorage::children(self)
   writer.write_element_count64(name + "/level_data", 1UL)
   writer.write_bytes_entry(name + "/level_data", level_bytes)
   writer.write_element_count64(
