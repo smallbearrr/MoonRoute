@@ -1,4 +1,4 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/storage/io.hpp, include/storage/tar.hpp, include/storage/io_config.hpp, src/storage/io_config.cpp
+// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/storage/io.hpp, include/storage/tar.hpp, include/storage/io_config.hpp, src/storage/io_config.cpp, unit_tests/util/io.cpp
 
 ///|
 fn[T : @io.Bytewise + Eq + Debug] buffer_roundtrip(value : T) -> Unit raise {
@@ -42,6 +42,141 @@ test "bytewise scalar and array layouts" {
   } catch {
     @base.RuntimeError::RuntimeError(code, _) =>
       assert_eq(code.value(), @base.UnexpectedEndOfFile.value())
+    error => raise error
+  }
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/io_data" {
+  let path = "test_io.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let values = Array::make(53, 0)
+  for index in 0..<values.length() {
+    values[index] = index
+  }
+  let writer = FileWriter::new(path, GenerateFingerprint)
+  writer.write_element_count64(values.length().to_uint64())
+  writer.write_from(values)
+  writer.close()
+  let reader = FileReader::new(path, VerifyFingerprint)
+  let count = reader.read_element_count64()
+  let decoded : Array[Int32] = reader.read_into(count.to_int())
+  assert_eq(decoded.length(), values.length())
+  assert_eq(decoded, values)
+  reader.close()
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/io_buffered_data" {
+  let values = Array::make(53, 0)
+  for index in 0..<values.length() {
+    values[index] = index
+  }
+  let writer = BufferWriter::new()
+  write_buffer_array(writer, values)
+  let decoded : Array[Int32] = []
+  read_buffer_array(BufferReader::new(writer.get_buffer()), decoded)
+  assert_eq(decoded.length(), values.length())
+  assert_eq(decoded, values)
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/io_nonexistent_file" {
+  let path = "non_existent_test_io.tmp"
+  try {
+    let reader = FileReader::new(path, VerifyFingerprint)
+    reader.close()
+    fail("expected open failure")
+  } catch {
+    @base.RuntimeError::RuntimeError(code, message) => {
+      assert_eq(code.value(), @base.FileOpenError.value())
+      let text = @base.error_descriptions[code.value()] + ": " + message
+      assert_true(text.has_prefix("Problem opening file: " + path))
+    }
+    error => raise error
+  }
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/file_too_small" {
+  let path = "file_too_small_test_io.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let values = Array::make(53, 0)
+  for index in 0..<values.length() {
+    values[index] = index
+  }
+  let writer = FileWriter::new(path, GenerateFingerprint)
+  writer.write_element_count64(values.length().to_uint64())
+  writer.write_from(values)
+  writer.seek(FingerPrint::get_valid().to_bytes().length().to_int64())
+  writer.write_one(100UL)
+  writer.close()
+  try {
+    let reader = FileReader::new(path, VerifyFingerprint)
+    defer reader.close()
+    let count = reader.read_element_count64()
+    let _ : Array[Int32] = reader.read_into(count.to_int())
+    fail("expected short read")
+  } catch {
+    @base.RuntimeError::RuntimeError(code, message) => {
+      assert_eq(code.value(), @base.UnexpectedEndOfFile.value())
+      let text = @base.error_descriptions[code.value()] + ": " + message
+      assert_true(text.has_prefix("Unexpected end of file: " + path))
+    }
+    error => raise error
+  }
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/io_corrupt_fingerprint" {
+  let path = "corrupt_fingerprint_file_test_io.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let values = Array::makei(153, index => index)
+  let writer = FileWriter::new(path, HasNoFingerprint)
+  writer.write_one(0xDEADBEEFCAFEFACEUL)
+  writer.write_element_count64(values.length().to_uint64())
+  writer.write_from(values)
+  writer.close()
+  try {
+    let reader = FileReader::new(path, VerifyFingerprint)
+    reader.close()
+    fail("expected invalid fingerprint")
+  } catch {
+    @base.RuntimeError::RuntimeError(code, message) => {
+      assert_eq(code.value(), @base.InvalidFingerprint.value())
+      let text = @base.error_descriptions[code.value()] + ": " + message
+      assert_true(
+        text.has_prefix("Fingerprint did not match the expected value: " + path),
+      )
+    }
+    error => raise error
+  }
+}
+
+///|
+test "unit_tests/util/io.cpp::osrm_io/io_incompatible_fingerprint" {
+  let path = "incompatible_fingerprint_file_test_io.tmp"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  let values = Array::makei(153, index => index)
+  let writer = FileWriter::new(path, HasNoFingerprint)
+  writer.write_one(FingerPrint::get_valid())
+  writer.write_element_count64(values.length().to_uint64())
+  writer.write_from(values)
+  writer.seek(5L)
+  writer.write_one((@base.VERSION_MAJOR + 1).to_byte())
+  writer.close()
+  try {
+    let reader = FileReader::new(path, VerifyFingerprint)
+    reader.close()
+    fail("expected invalid fingerprint")
+  } catch {
+    @base.RuntimeError::RuntimeError(code, message) => {
+      assert_eq(code.value(), @base.InvalidFingerprint.value())
+      let text = @base.error_descriptions[code.value()] + ": " + message
+      assert_true(
+        text.has_prefix("Fingerprint did not match the expected value: " + path),
+      )
+    }
     error => raise error
   }
 }
