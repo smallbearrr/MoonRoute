@@ -5,4 +5,5 @@ import {
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
+  "moonbitlang/core/encoding/utf8",
 }
