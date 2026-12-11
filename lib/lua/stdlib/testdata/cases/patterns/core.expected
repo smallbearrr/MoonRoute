@@ -1,0 +1,16 @@
+road	42
+ab
+(a(b)c)
+one
+aaaab
+1	6	key	27
+1:a:a1:% 2:b:b2:%	2
+[a]
+[b]
+[]
+[c]
+false	malformed pattern (ends with '%')
+false	malformed pattern (missing ']')
+false	missing '[' after '%f' in pattern
+false	invalid capture index %1
+false	invalid pattern capture

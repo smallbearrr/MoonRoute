@@ -434,3 +434,50 @@ test "error adds the source position before pcall returns it" {
   assert_eq(result[0].raw_equal(Value::bool(false)), true)
   assert_eq(result[1].as_string(), Some("error_case.lua:1: stop"))
 }
+
+///|
+test "qualified native errors use field names for method calls" {
+  let state = State::new()
+  let direct = Value::native("string.char", fn(inner_state, _args) {
+    arg_error(inner_state, 1, "value out of range")
+    []
+  })
+  let method = Value::native("string.rep", fn(inner_state, _args) {
+    arg_error(inner_state, 2, "number expected, got no value")
+    []
+  })
+  let object = Table::new()
+  object.set_str("rep", method)
+  let string_library = Table::new()
+  string_library.set_str("char", direct)
+  state.set_global("string", Value::Table(string_library))
+  state.set_global("object", Value::Table(object))
+  let direct_result = state.do_string(
+    @utf8.encode(
+      "local ok, message = pcall(string.char, 256); return ok, message",
+    ),
+    "native_error.lua",
+  ) catch {
+    _ => []
+  }
+  assert_eq(direct_result[0].raw_equal(Value::bool(false)), true)
+  assert_eq(
+    direct_result[1].as_string(),
+    Some("bad argument #1 to 'string.char' (value out of range)"),
+  )
+  let method_result = state.do_string(
+    @utf8.encode(
+      "local ok, message = pcall(function() return object:rep() end); return ok, message",
+    ),
+    "method_error.lua",
+  ) catch {
+    _ => []
+  }
+  assert_eq(method_result[0].raw_equal(Value::bool(false)), true)
+  assert_eq(
+    method_result[1].as_string(),
+    Some(
+      "[string \"method_error.lua\"]:1: bad argument #1 to 'rep' (number expected, got no value)",
+    ),
+  )
+}

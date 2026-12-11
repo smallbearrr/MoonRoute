@@ -1,0 +1,11 @@
+-42|-42|18446744073709551615|ffffffffffffffff|FFFFFFFFFFFFFFFF|10||000f
+text|ab|1.250000e+00|1.250000E+00|1.250000|1.25|1.25
+0x2.p+0|0x1.8p+0|0x00001p+0|    +2.2
+false	invalid conversion specification: '%100d'
+false	invalid conversion specification: '%.100s'
+false	specifier '%q' cannot have modifiers
+false	invalid conversion '%F' to 'format'
+false	invalid conversion specification: '%#d'
+false	invalid conversion specification: '%+s'
+false	invalid conversion specification: '%05s'
+false	invalid conversion specification: '%#c'
