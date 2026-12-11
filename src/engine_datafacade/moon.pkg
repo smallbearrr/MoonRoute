@@ -1,5 +1,8 @@
 supported_targets = "native"
 
 import {
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/storage",
 }
