@@ -323,7 +323,7 @@ pub fn hint_string(input : BytesView, position : Ref[Int32]) -> String? {
   guard size <= input.length() - start else { return None }
   let end = start + size
   for i in start..<end {
-    if !base64_char(input[i]) {
+    if input[i] == b';' || !base64_char(input[i]) {
       return None
     }
   }
