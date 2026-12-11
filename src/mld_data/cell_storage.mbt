@@ -1073,3 +1073,39 @@ pub fn read_cell_storage_view(
     loaded.level_to_cell_offset,
   )
 }
+
+///|
+pub impl PartitionerSerialization for CellStorageImpl with fn read_archive(
+  self,
+  reader,
+  name,
+) {
+  read_cell_storage(reader, name, self)
+}
+
+///|
+pub impl PartitionerSerialization for CellStorageView with fn read_archive(
+  self,
+  reader,
+  name,
+) {
+  read_cell_storage_view(reader, name, self)
+}
+
+///|
+pub impl PartitionerSerialization for CellStorageImpl with fn write_archive(
+  self,
+  writer,
+  name,
+) {
+  write_cell_storage(writer, name, self)
+}
+
+///|
+pub impl PartitionerSerialization for CellStorageView with fn write_archive(
+  self,
+  writer,
+  name,
+) {
+  write_cell_storage_view(writer, name, self)
+}

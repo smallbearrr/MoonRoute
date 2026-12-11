@@ -14,7 +14,7 @@ pub struct MultiLevelGraph[Data] {
 }
 
 ///|
-pub type MultiLevelEdgeBasedGraph = MultiLevelGraph[EdgeBasedGraphEdgeData]
+pub type MultiLevelEdgeBasedGraph = CustomizerMultiLevelGraph
 
 ///|
 pub fn[Data] MultiLevelGraph::empty() -> MultiLevelGraph[Data] {
@@ -146,6 +146,14 @@ pub fn[Data] MultiLevelGraph::get_target(
   edge : @ds.EdgeIterator,
 ) -> @base.NodeID {
   self.super_graph.get_target(edge)
+}
+
+///|
+pub fn[Data] MultiLevelGraph::get_edge_data(
+  self : MultiLevelGraph[Data],
+  edge : @ds.EdgeIterator,
+) -> Data {
+  self.super_graph.get_edge_data(edge)
 }
 
 ///|
