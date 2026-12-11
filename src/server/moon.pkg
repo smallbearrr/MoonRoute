@@ -5,4 +5,5 @@ import {
   "moonbitlang/core/ref",
   "moonbitlang/core/string",
   "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_main",
 }
