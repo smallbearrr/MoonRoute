@@ -16,7 +16,7 @@ pub type StringTableValueType = @ds.ValueType
 
 ///|
 pub struct StringTable {
-  data : @ds.IndexedData
+  data : @ds.IndexedDataView
 }
 
 ///|
@@ -27,11 +27,16 @@ pub type StringTableImpl = StringTable
 
 ///|
 pub fn StringTable::default() -> StringTable raise @base.Exception {
-  { data: @ds.IndexedData::default(), }
+  { data: @ds.IndexedDataView::default(), }
 }
 
 ///|
 pub fn StringTable::new(data : @ds.IndexedData) -> StringTable {
+  { data: data.view(), }
+}
+
+///|
+pub fn StringTable::from_view(data : @ds.IndexedDataView) -> StringTableView {
   { data, }
 }
 
@@ -104,5 +109,5 @@ pub fn StringTable::read(
   reader : @ds.ArchiveReader,
   name : String,
 ) -> StringTable raise {
-  { data: @ds.IndexedData::read(reader, name), }
+  { data: @ds.IndexedDataView::read(reader, name), }
 }

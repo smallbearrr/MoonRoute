@@ -2,12 +2,13 @@
 
 ///|
 pub struct Datasources {
-  names : Array[String]
+  lengths : Array[UInt32]
+  names : Array[Byte]
 }
 
 ///|
 pub fn Datasources::new() -> Datasources {
-  { names: Array::make(255, ""), }
+  { lengths: Array::make(255, 0U), names: Array::make(255 * 255, 0), }
 }
 
 ///|
@@ -15,7 +16,12 @@ pub fn Datasources::new() -> Datasources {
 ///|
 #alias("GetSourceName")
 pub fn Datasources::get_source_name(self : Datasources, id : Byte) -> String {
-  self.names[id.to_int()]
+  let index = id.to_int()
+  let start = index * 255
+  let name = Bytes::from_array(
+    self.names[start:start + self.lengths[index].reinterpret_as_int()],
+  )
+  @utf8.decode_lossy(name[:], ignore_bom=true)
 }
 
 ///|
@@ -27,5 +33,12 @@ pub fn Datasources::set_source_name(
   id : Byte,
   name : String,
 ) -> Unit {
-  self.names[id.to_int()] = name
+  let index = id.to_int()
+  let encoded = @utf8.encode(name)
+  let count = encoded.length().min(255)
+  self.lengths[index] = count.reinterpret_as_uint()
+  let start = index * 255
+  for offset in 0..<count {
+    self.names[start + offset] = encoded[offset]
+  }
 }

@@ -4,7 +4,8 @@
 pub struct IntersectionBearingsContainer {
   values : Array[@base.DiscreteBearing]
   node_to_class_id : Array[@base.BearingClassID]
-  ranges : @ds.RangeTable
+  mut ranges : @ds.RangeTable
+  mut archive_view_lengths : (Int32, Int32, Int32)?
 }
 
 ///|
@@ -15,7 +16,12 @@ pub type GetBearingClass = (IntersectionBearingsContainer, @base.NodeID) -> Bear
 
 ///|
 pub fn IntersectionBearingsContainer::default() -> IntersectionBearingsContainer raise @base.Exception {
-  { values: [], node_to_class_id: [], ranges: @ds.RangeTable::default(), }
+  {
+    values: [],
+    node_to_class_id: [],
+    ranges: @ds.RangeTable::default(),
+    archive_view_lengths: None,
+  }
 }
 
 ///|
@@ -30,7 +36,12 @@ pub fn IntersectionBearingsContainer::new(
     lengths.push(bearings.length().reinterpret_as_uint())
     values.append(bearings)
   }
-  { values, node_to_class_id, ranges: @ds.RangeTable::new(lengths), }
+  {
+    values,
+    node_to_class_id,
+    ranges: @ds.RangeTable::new(lengths),
+    archive_view_lengths: None,
+  }
 }
 
 ///|
@@ -39,7 +50,20 @@ pub fn IntersectionBearingsContainer::from_arrays(
   node_to_class_id : Array[@base.BearingClassID],
   ranges : @ds.RangeTable,
 ) -> IntersectionBearingsContainer {
-  { values, node_to_class_id, ranges, }
+  { values, node_to_class_id, ranges, archive_view_lengths: None, }
+}
+
+///|
+fn IntersectionBearingsContainer::archive_lengths(
+  self : IntersectionBearingsContainer,
+) -> (Int32, Int32, Int32) {
+  self.archive_view_lengths.unwrap_or(
+    (
+      self.values.length(),
+      self.node_to_class_id.length(),
+      self.ranges.block_offsets.length(),
+    ),
+  )
 }
 
 ///|
@@ -47,11 +71,12 @@ pub fn IntersectionBearingsContainer::get_bearing_class(
   self : IntersectionBearingsContainer,
   node : @base.NodeID,
 ) -> BearingClass {
-  let class_id = self.node_to_class_id[node.reinterpret_as_int()]
+  let (value_count, node_count, _) = self.archive_lengths()
+  let class_id = self.node_to_class_id[:node_count][node.reinterpret_as_int()]
   let range = self.ranges.get_range(class_id)
   let result = BearingClass::new()
   for index in range.iter() {
-    result.add(self.values[index.reinterpret_as_int()])
+    result.add(self.values[:value_count][index.reinterpret_as_int()])
   }
   result
 }
@@ -62,11 +87,12 @@ pub fn IntersectionBearingsContainer::write(
   writer : @ds.ArchiveWriter,
   name : String,
 ) -> Unit raise {
+  let (value_count, node_count, block_count) = self.archive_lengths()
   (writer.write_words64)(name + "/bearing_values.meta", [
-    self.values.length().to_uint64(),
+    value_count.to_uint64(),
   ])
   let bearing_bytes : Array[Byte] = []
-  for value in self.values {
+  for value in self.values[:value_count] {
     bearing_bytes.push((value.to_uint() & 0xffU).to_byte())
     bearing_bytes.push((value.to_uint() >> 8).to_byte())
   }
@@ -75,16 +101,32 @@ pub fn IntersectionBearingsContainer::write(
     Bytes::from_array(bearing_bytes),
   )
   (writer.write_words64)(name + "/node_to_class_id.meta", [
-    self.node_to_class_id.length().to_uint64(),
+    node_count.to_uint64(),
   ])
-  (writer.write_words32)(name + "/node_to_class_id", self.node_to_class_id)
-  self.ranges.write(writer, name + "/class_id_to_ranges")
+  (writer.write_words32)(
+    name + "/node_to_class_id",
+    self.node_to_class_id[:node_count],
+  )
+  let ranges = self.ranges
+  if self.archive_view_lengths is Some(_) {
+    @ds.RangeTable::new_encoded(
+      block_size=ranges.block_size(),
+      ranges.block_offsets[:block_count].to_owned(),
+      ranges.diff_blocks[:block_count].map(block => {
+        block[:ranges.block_size()].to_owned()
+      }),
+      ranges.sum_lengths,
+    ).write(writer, name + "/class_id_to_ranges")
+  } else {
+    ranges.write(writer, name + "/class_id_to_ranges")
+  }
 }
 
 ///|
 pub fn IntersectionBearingsContainer::read(
   reader : @ds.ArchiveReader,
   name : String,
+  block_size~ : Int32 = 16,
 ) -> IntersectionBearingsContainer raise {
   let value_count = (reader.read_words64)(name + "/bearing_values.meta", 1)[0].to_int()
   let bearing_bytes = (reader.read_bytes)(name + "/bearing_values")
@@ -102,6 +144,10 @@ pub fn IntersectionBearingsContainer::read(
     name + "/node_to_class_id",
     node_count,
   )
-  let ranges = @ds.RangeTable::read(reader, name + "/class_id_to_ranges")
-  { values, node_to_class_id, ranges, }
+  let ranges = @ds.RangeTable::read(
+    reader,
+    name + "/class_id_to_ranges",
+    block_size~,
+  )
+  { values, node_to_class_id, ranges, archive_view_lengths: None, }
 }
