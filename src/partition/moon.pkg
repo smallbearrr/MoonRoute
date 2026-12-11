@@ -1,7 +1,10 @@
 import {
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
 }
 
 supported_targets = "native"
