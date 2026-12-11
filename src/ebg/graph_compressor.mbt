@@ -86,7 +86,7 @@ pub fn GraphCompressor::compress(
   graph : @model.NodeBasedDynamicGraph,
   annotations : ArrayView[@model.NodeBasedEdgeAnnotation],
   geometry : @model.CompressedEdgeContainer,
-) -> Unit raise @base.Exception {
+) -> Unit raise {
   let original_nodes = @model.get_number_of_nodes(graph)
   let original_edges = @model.get_number_of_edges(graph)
   let turn_paths = TurnPathCompressor::TurnPathCompressor(
@@ -119,7 +119,7 @@ pub fn GraphCompressor::compress(
     to : @base.NodeID,
     from_edge : EdgeData,
     to_edge : EdgeData,
-  ) -> EdgePenalties raise @base.Exception {
+  ) -> EdgePenalties raise {
     let turn = @profile_api.ExtractionTurn::from_edges(
       from,
       via,

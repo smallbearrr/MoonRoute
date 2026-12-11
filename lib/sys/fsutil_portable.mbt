@@ -51,6 +51,23 @@ fn fs_path_status_impl(path : String) -> Int32 {
 }
 
 ///|
+fn fs_realpath_impl(path : String) -> String raise {
+  let status = fs_path_status(path)
+  if status != 0 {
+    raise @base.exception("cannot resolve path '\{path}' (errno \{(-status)})")
+  }
+  let components : Array[String] = []
+  for component in path.split("/") {
+    if component == ".." {
+      ignore(components.pop())
+    } else if component != "." && component != "" {
+      components.push(component.to_owned())
+    }
+  }
+  "/" + components.join("/")
+}
+
+///|
 fn fs_rmdir_impl(path : String) -> Int32 {
   if vfs_files.contains(path) || vfs_parent_is_file(path) {
     return -20

@@ -32,6 +32,8 @@ pub fn fs_mkdir(String) -> Int32
 
 pub fn fs_path_status(String) -> Int32
 
+pub fn fs_realpath(String) -> String raise
+
 pub fn fs_rmdir(String) -> Int32
 
 pub fn fs_setenv(String, String?) -> Unit raise

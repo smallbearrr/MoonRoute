@@ -44,21 +44,22 @@ pub fn ScriptingEnvironmentState::new() -> ScriptingEnvironmentState {
 ///|
 /// Processes OSM objects by applying profile callbacks.
 pub(open) trait ScriptingEnvironment {
-  fn get_profile_properties(Self) -> @model.ProfileProperties
-  fn get_excludable_classes(Self) -> Array[Array[String]]
-  fn get_class_names(Self) -> Array[String]
-  fn get_name_suffix_list(Self) -> Array[String]
-  fn get_restrictions(Self) -> Array[String]
-  fn get_relations(Self) -> Array[String]
-  fn process_turn(Self, ExtractionTurn) -> Unit
-  fn process_segment(Self, ExtractionSegment) -> Unit
-  fn process_relation(Self, ScriptingResults) -> Unit
+  fn state(Self) -> ScriptingEnvironmentState
+  fn get_profile_properties(Self) -> @model.ProfileProperties raise
+  fn get_excludable_classes(Self) -> Array[Array[String]] raise
+  fn get_class_names(Self) -> Array[String] raise
+  fn get_name_suffix_list(Self) -> Array[String] raise
+  fn get_restrictions(Self) -> Array[String] raise
+  fn get_relations(Self) -> Array[String] raise
+  fn process_turn(Self, ExtractionTurn) -> Unit raise
+  fn process_segment(Self, ExtractionSegment) -> Unit raise
+  fn process_relation(Self, ScriptingResults) -> Unit raise
   fn process_elements(
     Self,
     ScriptingResults,
     RestrictionParser,
     ManeuverOverrideRelationParser,
-  ) -> Unit
+  ) -> Unit raise
   fn has_location_dependent_data(Self) -> Bool
   fn needs_way_locations(Self) -> Bool
   fn observes_nodes_for_driving_side(Self) -> Bool
