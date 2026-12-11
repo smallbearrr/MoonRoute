@@ -64,7 +64,7 @@ pub fn laneTypeToName(type_id : Int32) -> String {
 pub type TurnLaneDescription = Array[Mask]
 
 ///|
-pub type LaneDescriptionMap = Array[TurnLaneDescription]
+pub type LaneDescriptionMap = @ds.ConcurrentIDMap[TurnLaneDescription]
 
 ///|
 #derive(Eq, Debug)
@@ -77,18 +77,23 @@ pub(all) struct TurnLanesIndexedArray {
 pub fn transformTurnLaneMapIntoArrays(
   turn_lane_map : LaneDescriptionMap,
 ) -> TurnLanesIndexedArray {
-  let offsets = Array::make(turn_lane_map.length() + 1, 0U)
-  let mut total = 0U
-  for i = 0; i < turn_lane_map.length(); i = i + 1 {
-    total = total + turn_lane_map[i].length().reinterpret_as_uint()
-    offsets[i + 1] = total
+  let offsets = Array::make(turn_lane_map.data.length() + 1, 0U)
+  for description, id in turn_lane_map.data {
+    offsets[id.reinterpret_as_int() + 1] = description
+      .length()
+      .reinterpret_as_uint()
   }
-  let masks = Array::make(total.to_int(), empty)
-  let mut index = 0
-  for description in turn_lane_map {
-    for mask in description {
-      masks[index] = mask
-      index = index + 1
+  for i = 1; i < offsets.length(); i = i + 1 {
+    offsets[i] += offsets[i - 1]
+  }
+  let masks = Array::make(
+    offsets[offsets.length() - 1].reinterpret_as_int(),
+    empty,
+  )
+  for description, id in turn_lane_map.data {
+    let start = offsets[id.reinterpret_as_int()].reinterpret_as_int()
+    for i, mask in description {
+      masks[start + i] = mask
     }
   }
   { offsets, masks, }
