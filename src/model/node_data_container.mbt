@@ -419,6 +419,39 @@ pub fn EdgeBasedNodeDataContainer::get_node(
 }
 
 ///|
+/// Gives the edge-based graph factory the node resizing access of a friend.
+pub fn EdgeBasedNodeDataContainer::resize_nodes(
+  self : EdgeBasedNodeDataContainer,
+  count : Int32,
+) -> Unit {
+  let nodes = self.data.nodes
+  if count < nodes.length() {
+    nodes.truncate(count)
+  } else {
+    for _ in nodes.length()..<count {
+      nodes.push(default_edge_based_node())
+    }
+  }
+}
+
+///|
+/// Gives the edge-based graph factory friend access to the node metadata.
+pub fn EdgeBasedNodeDataContainer::set_node_metadata(
+  self : EdgeBasedNodeDataContainer,
+  id : Int32,
+  geometry_id : @base.GeometryID,
+  annotation_id : @base.AnnotationID,
+  segregated : Bool,
+) -> Unit {
+  self.data.nodes[id] = {
+    ..self.data.nodes[id],
+    geometry_id,
+    annotation_id,
+    segregated,
+  }
+}
+
+///|
 pub fn EdgeBasedNodeDataExternalContainer::get_node(
   self : EdgeBasedNodeDataExternalContainer,
   node_id : @base.NodeID,
