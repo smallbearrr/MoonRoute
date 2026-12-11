@@ -4,6 +4,7 @@
 pub struct EdgeBasedNodeDataContainerImpl {
   priv mut nodes : Array[EdgeBasedNode]
   priv mut annotation_data : Array[NodeBasedEdgeAnnotation]
+  priv mut view_lengths : (Int32, Int32)?
 }
 
 ///|
@@ -32,6 +33,7 @@ pub fn EdgeBasedNodeDataContainerImpl::new(
       number_of_annotations,
       default_node_annotation(),
     ),
+    view_lengths: None,
   }
 }
 
@@ -40,7 +42,7 @@ pub fn EdgeBasedNodeDataContainerImpl::from_arrays(
   nodes : Array[EdgeBasedNode],
   annotation_data : Array[NodeBasedEdgeAnnotation],
 ) -> EdgeBasedNodeDataContainerImpl {
-  { nodes, annotation_data, }
+  { nodes, annotation_data, view_lengths: None, }
 }
 
 ///|
@@ -74,7 +76,13 @@ pub fn EdgeBasedNodeDataView::new(
   nodes : Array[EdgeBasedNode],
   annotation_data : Array[NodeBasedEdgeAnnotation],
 ) -> EdgeBasedNodeDataView {
-  { data: EdgeBasedNodeDataContainerImpl::from_arrays(nodes, annotation_data), }
+  {
+    data: {
+      nodes,
+      annotation_data,
+      view_lengths: Some((nodes.length(), annotation_data.length())),
+    },
+  }
 }
 
 ///|
@@ -98,7 +106,7 @@ pub fn EdgeBasedNodeDataContainerImpl::get_geometry_id(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> @base.GeometryID {
-  self.nodes[node_id.to_int()].geometry_id
+  self.get_node(node_id).geometry_id
 }
 
 ///|
@@ -106,7 +114,7 @@ pub fn EdgeBasedNodeDataContainerImpl::get_component_id(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> @base.ComponentID {
-  self.nodes[node_id.to_int()].component_id
+  self.get_node(node_id).component_id
 }
 
 ///|
@@ -114,7 +122,7 @@ pub fn EdgeBasedNodeDataContainerImpl::get_travel_mode(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> TravelMode {
-  self.get_annotation(self.nodes[node_id.to_int()].annotation_id).travel_mode
+  self.get_annotation(self.get_node(node_id).annotation_id).travel_mode
 }
 
 ///|
@@ -122,7 +130,7 @@ pub fn EdgeBasedNodeDataContainerImpl::is_left_hand_driving(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> Bool {
-  self.get_annotation(self.nodes[node_id.to_int()].annotation_id).is_left_hand_driving
+  self.get_annotation(self.get_node(node_id).annotation_id).is_left_hand_driving
 }
 
 ///|
@@ -130,7 +138,7 @@ pub fn EdgeBasedNodeDataContainerImpl::is_segregated(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> Bool {
-  self.nodes[node_id.to_int()].segregated
+  self.get_node(node_id).segregated
 }
 
 ///|
@@ -138,7 +146,7 @@ pub fn EdgeBasedNodeDataContainerImpl::get_name_id(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> @base.StringViewID {
-  self.get_annotation(self.nodes[node_id.to_int()].annotation_id).string_view_id
+  self.get_annotation(self.get_node(node_id).annotation_id).string_view_id
 }
 
 ///|
@@ -146,21 +154,32 @@ pub fn EdgeBasedNodeDataContainerImpl::get_class_data(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> ClassData {
-  self.get_annotation(self.nodes[node_id.to_int()].annotation_id).classes
+  self.get_annotation(self.get_node(node_id).annotation_id).classes
+}
+
+///|
+fn EdgeBasedNodeDataContainerImpl::data_lengths(
+  self : EdgeBasedNodeDataContainerImpl,
+) -> (Int32, Int32) {
+  self.view_lengths.unwrap_or(
+    (self.nodes.length(), self.annotation_data.length()),
+  )
 }
 
 ///|
 pub fn EdgeBasedNodeDataContainerImpl::number_of_nodes(
   self : EdgeBasedNodeDataContainerImpl,
 ) -> @base.NodeID {
-  self.nodes.length().to_uint()
+  let (count, _) = self.data_lengths()
+  count.to_uint()
 }
 
 ///|
 pub fn EdgeBasedNodeDataContainerImpl::number_of_annotations(
   self : EdgeBasedNodeDataContainerImpl,
 ) -> @base.AnnotationID {
-  self.annotation_data.length().to_uint()
+  let (_, count) = self.data_lengths()
+  count.to_uint()
 }
 
 ///|
@@ -168,7 +187,8 @@ pub fn EdgeBasedNodeDataContainerImpl::get_node(
   self : EdgeBasedNodeDataContainerImpl,
   node_id : @base.NodeID,
 ) -> EdgeBasedNode {
-  self.nodes[node_id.to_int()]
+  let (count, _) = self.data_lengths()
+  self.nodes[:count][node_id.to_int()]
 }
 
 ///|
@@ -176,7 +196,8 @@ pub fn EdgeBasedNodeDataContainerImpl::get_annotation(
   self : EdgeBasedNodeDataContainerImpl,
   annotation : @base.AnnotationID,
 ) -> NodeBasedEdgeAnnotation {
-  self.annotation_data[annotation.to_int()]
+  let (_, count) = self.data_lengths()
+  self.annotation_data[:count][annotation.to_int()]
 }
 
 ///|
@@ -457,8 +478,16 @@ pub fn EdgeBasedNodeDataContainerImpl::read(
     self.number_of_annotations(),
     self.number_of_nodes(),
   )
-  self.nodes = nodes
-  self.annotation_data = annotations
+  if self.view_lengths is Some((node_count, annotation_count)) {
+    check_archive_view_capacity(nodes.length(), node_count)
+    check_archive_view_capacity(annotations.length(), annotation_count)
+    nodes.blit_to(self.nodes)
+    annotations.blit_to(self.annotation_data)
+    self.view_lengths = Some((nodes.length(), annotations.length()))
+  } else {
+    self.nodes = nodes
+    self.annotation_data = annotations
+  }
 }
 
 ///|
@@ -466,7 +495,8 @@ pub fn EdgeBasedNodeDataContainerImpl::write(
   self : EdgeBasedNodeDataContainerImpl,
   writer : (ArrayView[EdgeBasedNode], ArrayView[NodeBasedEdgeAnnotation]) -> Unit raise,
 ) -> Unit raise {
-  writer(self.nodes[:], self.annotation_data[:])
+  let (node_count, annotation_count) = self.data_lengths()
+  writer(self.nodes[:node_count], self.annotation_data[:annotation_count])
 }
 
 ///|

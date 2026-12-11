@@ -7,3 +7,7 @@ import {
   "smallbearrr/moonroute/src/io",
   "moonbitlang/core/encoding/utf8",
 }
+
+import {
+  "smallbearrr/moonroute/lib/sys",
+} for "test"

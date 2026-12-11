@@ -8,7 +8,7 @@ pub const MAX_PACKED_OSM_NODE_ID : UInt64 = (1UL << PACKED_OSM_ID_BITS) - 1UL
 
 ///|
 pub struct PackedOSMIDs {
-  values : @ds.PackedVector[@base.OSMNodeID]
+  mut values : @ds.PackedVector[@base.OSMNodeID]
 }
 
 ///|
