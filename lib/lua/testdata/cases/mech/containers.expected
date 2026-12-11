@@ -1,0 +1,19 @@
+sequence userdata
+sequence length
+sequence index
+sequence index outside bounds
+sequence index write error
+sequence ipairs
+sequence pairs
+readonly sequence element fields
+vector add
+constructor one argument
+constructor two arguments
+constructor four arguments
+constructor no match
+map get one argument
+map get two arguments
+map get type argument
+map any
+obstacle returned by value
+readonly obstacle

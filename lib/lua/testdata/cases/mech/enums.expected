@@ -1,0 +1,10 @@
+enum table
+enum integer
+enum missing key
+enum existing key is read-only
+enum cannot add a key
+enum raw write is rejected
+enum metatable is protected
+enum pairs
+road class
+other globals

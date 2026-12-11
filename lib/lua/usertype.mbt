@@ -1,0 +1,411 @@
+// MoonRoute infrastructure, no OSRM source.
+
+///|
+priv struct Member[T] {
+  get : (T) -> Value raise LuaError
+  set : ((T, Value) -> Unit raise LuaError)?
+}
+
+///|
+priv struct Sequence[T] {
+  len : (T) -> Int32
+  get : (T, Int32) -> Value raise LuaError
+}
+
+///|
+priv struct StringMap[T] {
+  get : (T, String) -> Value raise LuaError
+  set : (T, String, Value) -> Unit raise LuaError
+}
+
+///|
+priv struct BaseLink[T] {
+  lookup : (String) -> Member[T]?
+  install : (Table, () -> T) -> Unit
+  includes : (Value) -> Bool
+}
+
+///|
+priv struct Extractor[T] {
+  name : String
+  key : Value
+  mut extracted : T?
+}
+
+///|
+priv struct Binding[T] {
+  extractor : Extractor[T]
+  members : Map[String, Member[T]]
+  bases : Array[BaseLink[T]]
+  mut sequence : Sequence[T]?
+  mut string_map : StringMap[T]?
+}
+
+///|
+/// Register bases and container behavior before wrapping objects.
+pub struct UserType[T] {
+  name : String
+  priv vm : @vm.State
+  priv class_table : Table
+  priv binding : Binding[T]
+}
+
+///|
+pub fn[T] UserType::new(state : State, name : String) -> UserType[T] {
+  let class_table = Table::new()
+  state.set_global_value(name, Value::Table(class_table))
+  {
+    vm: state.vm(),
+    name,
+    class_table,
+    binding: {
+      extractor: {
+        name,
+        key: Value::native(name, (_, _) => []),
+        extracted: None,
+      },
+      members: {},
+      bases: [],
+      sequence: None,
+      string_map: None,
+    },
+  }
+}
+
+///|
+pub fn[T, R : ToLua + FromLua] UserType::property(
+  self : UserType[T],
+  name : String,
+  getter : (T) -> R raise LuaError,
+  setter? : (T, R) -> Unit raise LuaError,
+) -> Unit {
+  let read = fn(obj) raise LuaError { ToLua::to_lua(getter(obj)) }
+  let write = setter.map(fn(f) {
+    fn(obj, value) raise LuaError { f(obj, FromLua::from_lua_property(value)) }
+  })
+  self.binding.members.set(name, { get: read, set: write, })
+}
+
+///|
+pub fn[T, R : ToLua] UserType::property_raw(
+  self : UserType[T],
+  name : String,
+  getter : (T) -> R raise LuaError,
+  setter : (T, Value) -> Unit raise LuaError,
+) -> Unit {
+  self.binding.members.set(name, {
+    get: obj => ToLua::to_lua(getter(obj)),
+    set: Some(setter),
+  })
+}
+
+///|
+pub fn[T, R : ToLua] UserType::read_only(
+  self : UserType[T],
+  name : String,
+  getter : (T) -> R raise LuaError,
+) -> Unit {
+  self.binding.members.set(name, {
+    get: obj => ToLua::to_lua(getter(obj)),
+    set: None,
+  })
+}
+
+///|
+pub fn[T] UserType::method(
+  self : UserType[T],
+  name : String,
+  f : (T, Args) -> Array[Value] raise LuaError,
+) -> Unit {
+  let extractor = self.binding.extractor
+  let callable = Value::native(name, (vm, values) => {
+    let receiver = values.get(0).unwrap_or(Value::Nil)
+    let obj = extractor.read(vm, receiver) catch {
+      _ =>
+        raise binding_error(
+          "bad self to '\{name}' (\{extractor.name} expected, use ':' or pass the receiver)",
+        )
+    }
+    f(obj, Args::new(name, values[1:].to_owned()))
+  })
+  self.binding.members.set(name, { get: _ => callable, set: None, })
+}
+
+///|
+pub fn[T] UserType::overload(
+  self : UserType[T],
+  name : String,
+  options : Array[Overload[T, Array[Value]]],
+) -> Unit {
+  self.method(name, (obj, args) => dispatch_overload(name, options, obj, args))
+}
+
+///|
+pub fn[T] UserType::static_fn(
+  self : UserType[T],
+  name : String,
+  f : (Args) -> Array[Value] raise LuaError,
+) -> Unit {
+  let function = Value::native(name, (_, values) => f(Args::new(name, values)))
+  self.class_table.set_str(name, function)
+  self.binding.members.set(name, { get: fn(_) { function }, set: None, })
+}
+
+///|
+pub fn[T] UserType::constructors(
+  self : UserType[T],
+  options : Array[Overload[Unit, T]],
+) -> Unit {
+  let binding = self.binding
+  let name = self.name + ".new"
+  self.class_table.set_str(
+    "new",
+    Value::native(name, (_, values) => {
+      let args = Args::new(name, values)
+      [binding.wrap(dispatch_overload(name, options, (), args))]
+    }),
+  )
+}
+
+///|
+fn[T] Binding::find_member(self : Binding[T], name : String) -> Member[T]? {
+  if self.members.get(name) is Some(entry) {
+    return Some(entry)
+  }
+  for base in self.bases {
+    if (base.lookup)(name) is Some(entry) {
+      return Some(entry)
+    }
+  }
+  None
+}
+
+///|
+fn[T] Binding::includes(self : Binding[T], key : Value) -> Bool {
+  self.extractor.key.raw_equal(key) ||
+  self.bases.any(base => (base.includes)(key))
+}
+
+///|
+/// Resolve the parent from the current child whenever an inherited member is
+/// used or the userdata is unwrapped as the base type.
+pub fn[T, P] UserType::base(
+  self : UserType[T],
+  parent : UserType[P],
+  as_parent : (T) -> P,
+) -> Unit raise LuaError {
+  let base = parent.binding
+  if base.includes(self.binding.extractor.key) {
+    raise binding_error("inheritance cycle for \{self.name}")
+  }
+  self.binding.bases.push({
+    lookup: name => {
+      base
+      .find_member(name)
+      .map(entry => {
+        get: obj => (entry.get)(as_parent(obj)),
+        set: entry.set.map(set => (obj, value) => set(as_parent(obj), value)),
+      })
+    },
+    install: (meta, get_obj) => {
+      base.install_extractors(meta, () => as_parent(get_obj()))
+    },
+    includes: key => base.includes(key),
+  })
+}
+
+///|
+/// get_at receives a zero-based host index. Lua indices start at one.
+pub fn[T, R : ToLua] UserType::sequence(
+  self : UserType[T],
+  len : (T) -> Int32,
+  get_at : (T, Int32) -> R raise LuaError,
+) -> Unit {
+  self.binding.sequence = Some({
+    len,
+    get: (obj, index) => ToLua::to_lua(get_at(obj, index)),
+  })
+}
+
+///|
+pub fn[T, R : ToLua] UserType::string_map(
+  self : UserType[T],
+  get : (T, String) -> R raise LuaError,
+  set : (T, String, Value) -> Unit raise LuaError,
+) -> Unit {
+  self.binding.string_map = Some({
+    get: (obj, key) => ToLua::to_lua(get(obj, key)),
+    set,
+  })
+}
+
+///|
+fn[T] Binding::install_extractors(
+  self : Binding[T],
+  meta : Table,
+  get_obj : () -> T,
+) -> Unit {
+  let extractor = self.extractor
+  if !(meta.get(extractor.key) is Nil) {
+    return
+  }
+  // The private closure owns the reference for the lifetime of the userdata.
+  let read = Value::native(extractor.name, (_, _) => {
+    extractor.extracted = Some(get_obj())
+    []
+  })
+  meta.set(extractor.key, read) catch {
+    _ => abort("function keys are valid")
+  }
+  for base in self.bases {
+    (base.install)(meta, get_obj)
+  }
+}
+
+///|
+fn[T] Extractor::lookup(self : Extractor[T], value : Value) -> Value {
+  match value {
+    Userdata(data) =>
+      data.get_metatable().map(meta => meta.get(self.key)).unwrap_or(Value::Nil)
+    _ => Value::Nil
+  }
+}
+
+///|
+fn[T] Extractor::read(
+  self : Extractor[T],
+  vm : @vm.State,
+  value : Value,
+) -> T raise LuaError {
+  if self.lookup(value) is Function(Native(native)) {
+    // This is a private data access, so it consumes no Lua call frame.
+    ignore((native.f)(vm, []))
+    let obj = self.extracted
+    self.extracted = None
+    if obj is Some(obj) {
+      return obj
+    }
+  }
+  raise expected(value, self.name)
+}
+
+///|
+pub fn[T] UserType::unwrap(
+  self : UserType[T],
+  value : Value,
+) -> T raise LuaError {
+  self.binding.extractor.read(self.vm, value)
+}
+
+///|
+pub fn[T] UserType::parameter(self : UserType[T]) -> Parameter {
+  let extractor = self.binding.extractor
+  Parameter::new(self.name, value => {
+    extractor.lookup(value) is Function(Native(_))
+  })
+}
+
+///|
+fn[T] Binding::read(
+  self : Binding[T],
+  obj : T,
+  key : Value,
+) -> Value raise LuaError {
+  if key.as_string() is Some(name) {
+    if self.find_member(name) is Some(entry) {
+      return (entry.get)(obj)
+    }
+    if self.string_map is Some(mapping) {
+      return (mapping.get)(obj, name)
+    }
+  }
+  if self.sequence is Some(seq) {
+    let index : Result[Int32, LuaError] = Ok(FromLua::from_lua(key)) catch {
+      err => Err(err)
+    }
+    if index is Ok(i) && i >= 1 && i <= (seq.len)(obj) {
+      return (seq.get)(obj, i - 1)
+    }
+  }
+  Value::Nil
+}
+
+///|
+fn[T] Binding::write(
+  self : Binding[T],
+  obj : T,
+  key : Value,
+  value : Value,
+) -> Unit raise LuaError {
+  if key.as_string() is Some(name) {
+    if self.find_member(name) is Some(entry) {
+      guard entry.set is Some(setter) else {
+        raise binding_error("member '\{name}' is read-only")
+      }
+      setter(obj, value)
+      return
+    }
+    if self.string_map is Some(mapping) {
+      (mapping.set)(obj, name, value)
+      return
+    }
+    raise binding_error("unknown member '\{name}' of \{self.extractor.name}")
+  }
+  raise binding_error("invalid member key for \{self.extractor.name}")
+}
+
+///|
+pub fn[T] UserType::wrap(self : UserType[T], obj : T) -> Value {
+  self.binding.wrap(obj)
+}
+
+///|
+fn[T] Binding::wrap(self : Binding[T], obj : T) -> Value {
+  let name = self.extractor.name
+  let meta = Table::new()
+  meta.set_str("__name", Value::str(name))
+  meta.set_str("__metatable", Value::str(name))
+  self.install_extractors(meta, () => obj)
+  meta.set_str(
+    "__index",
+    Value::native(name + ".__index", (_, args) => {
+      [self.read(obj, args.get(1).unwrap_or(Value::Nil))]
+    }),
+  )
+  meta.set_str(
+    "__newindex",
+    Value::native(name + ".__newindex", (_, args) => {
+      self.write(
+        obj,
+        args.get(1).unwrap_or(Value::Nil),
+        args.get(2).unwrap_or(Value::Nil),
+      )
+      []
+    }),
+  )
+  if self.sequence is Some(seq) {
+    meta.set_str(
+      "__len",
+      Value::native(name + ".__len", fn(_, _) {
+        [Value::int((seq.len)(obj).to_int64())]
+      }),
+    )
+    meta.set_str(
+      "__pairs",
+      Value::native(name + ".__pairs", fn(_, _) {
+        let next = Value::native("iterator", (_, args) => {
+          let previous : Int32 = FromLua::from_lua(
+            args.get(1).unwrap_or(Value::Nil),
+          )
+          if previous < 0 || previous >= (seq.len)(obj) {
+            [Value::Nil]
+          } else {
+            [Value::int(previous.to_int64() + 1L), (seq.get)(obj, previous)]
+          }
+        })
+        [next, Value::Nil, Value::int(0L)]
+      }),
+    )
+  }
+  Value::userdata(@vm.Userdata::new(name, 0UL, Some(meta)))
+}

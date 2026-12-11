@@ -1,0 +1,23 @@
+double accepts integer
+double accepts float
+double rejects string
+int returns integer
+int accepts integral float
+int rejects fractional float
+int rejects string
+string properties
+string setter handles nil
+string setter rejects numbers
+boolean uses Lua truthiness
+boolean nil is false
+boolean false is false
+nested property is a reference
+missing mapping key
+mapping assignment
+raw boolean setter
+raw integer setter
+raw setter rejects wrong type
+readonly numeric kinds
+readonly properties reject writes
+nested coordinate double
+readonly coordinate

@@ -1,0 +1,11 @@
+duration digits
+duration minutes
+duration hours
+duration invalid
+duration integer
+lane stub
+access stub
+string list stub
+true tag
+false tag
+bad argument gives function name and type

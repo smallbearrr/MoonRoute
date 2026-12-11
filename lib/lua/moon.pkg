@@ -1,0 +1,9 @@
+import {
+  "smallbearrr/moonroute/lib/lua/vm",
+  "smallbearrr/moonroute/lib/lua/stdlib",
+}
+
+import {
+  "moonbitlang/core/math",
+  "moonbitlang/core/encoding/utf8",
+} for "test"
