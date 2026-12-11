@@ -2,6 +2,12 @@ supported_targets = "native"
 
 import {
   "moonbitlang/core/bench",
+  "moonbitlang/core/buffer",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
 }
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "test"
