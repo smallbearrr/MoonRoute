@@ -1,4 +1,4 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/exception.hpp, src/util/exception.cpp
+// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/osrm/exception.hpp
 // Copyright (c) 2017, Project OSRM contributors
 // All rights reserved.
 //

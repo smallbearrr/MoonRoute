@@ -213,10 +213,31 @@ pub fn BitRange::reference(Self) -> Int32
 pub fn BitRange::size(Self) -> Int32
 pub fn BitRange::value_type(Self) -> Int32
 
+pub struct BoolReference {
+  words : Array[UInt64]
+  bit : Int32
+}
+pub fn BoolReference::get(Self) -> Bool
+pub fn BoolReference::set(Self, Bool) -> Unit
+pub impl Eq for BoolReference
+
 pub(all) struct ComponentID {
   id : UInt32
   is_tiny : Bool
 }
+
+pub struct ConstVectorViewIterator[T] {
+  // private fields
+}
+pub fn[T] ConstVectorViewIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] ConstVectorViewIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T] ConstVectorViewIterator::get(Self[T], Int32) -> T
+pub fn[T] ConstVectorViewIterator::next(Self[T]) -> Self[T]
+pub fn[T] ConstVectorViewIterator::previous(Self[T]) -> Self[T]
+pub fn[T] ConstVectorViewIterator::value(Self[T]) -> T
+pub impl[T] Compare for ConstVectorViewIterator[T]
+pub impl[T] Eq for ConstVectorViewIterator[T]
 
 pub(all) struct DisabledDatasetException {
   message : String
@@ -386,6 +407,32 @@ pub(all) enum Ownership {
   External
 }
 
+pub struct PackedBoolVectorView {
+  // private fields
+}
+pub fn PackedBoolVectorView::at(Self, Int32) -> Bool
+pub fn PackedBoolVectorView::data(Self) -> ArrayView[UInt64]
+pub fn PackedBoolVectorView::empty(Self) -> Bool
+#alias("_[_]")
+pub fn PackedBoolVectorView::get(Self, Int32) -> BoolReference
+pub fn PackedBoolVectorView::new(Array[UInt64], Int32, bit_offset? : Int32) -> Self
+pub fn PackedBoolVectorView::reset(Self, Array[UInt64], Int32, Int32) -> Unit
+pub fn PackedBoolVectorView::reset_length(Self, Int32) -> Unit
+pub fn PackedBoolVectorView::resize(Self, Int32) -> Unit raise Exception
+#alias("_[_]=_")
+pub fn PackedBoolVectorView::set(Self, Int32, Bool) -> Unit
+pub fn PackedBoolVectorView::size(Self) -> Int32
+pub fn PackedBoolVectorView::swap(Self, Self) -> Unit
+
+pub struct Percent {
+  // private fields
+}
+pub fn Percent::new(Log, UInt32, step? : UInt32, is_terminal? : () -> Bool) -> Self
+pub fn Percent::print_addition(Self, UInt32) -> Unit
+pub fn Percent::print_increment(Self) -> Unit
+pub fn Percent::print_status(Self, UInt32) -> Unit
+pub fn Percent::reinit(Self, UInt32, step? : UInt32) -> Unit
+
 pub struct PermutationIterator[T] {
   values : ArrayView[T]
   indices : ArrayView[Int32]
@@ -456,6 +503,79 @@ pub fn UnbufferedLog::flush(Self) -> Unit
 pub fn UnbufferedLog::new(LogLevel) -> Self
 pub fn UnbufferedLog::write(Self, String) -> Self
 
+#alias(InternalOrExternalVector)
+pub struct Vector[T] {
+  // private fields
+}
+pub fn[T] Vector::empty(Self[T]) -> Bool
+#alias("_[_]")
+pub fn[T] Vector::get(Self[T], Int32) -> T
+pub fn[T] Vector::new(data? : Array[T]) -> Self[T]
+pub fn[T] Vector::push(Self[T], T) -> Unit
+#alias("_[_]=_")
+pub fn[T] Vector::set(Self[T], Int32, T) -> Unit
+pub fn[T] Vector::size(Self[T]) -> Int32
+pub fn[T] Vector::view(Self[T]) -> VectorView[T]
+pub impl[T] IsViewOrVector for Vector[T]
+
+pub struct VectorView[T] {
+  // private fields
+}
+pub fn[T] VectorView::at(Self[T], Int32) -> T
+pub fn[T] VectorView::back(Self[T]) -> T
+pub fn[T] VectorView::begin(Self[T]) -> VectorViewIterator[T]
+pub fn[T] VectorView::cbegin(Self[T]) -> ConstVectorViewIterator[T]
+pub fn[T] VectorView::cend(Self[T]) -> ConstVectorViewIterator[T]
+pub fn[T] VectorView::data(Self[T]) -> ArrayView[T]
+pub fn[T] VectorView::empty(Self[T]) -> Bool
+pub fn[T] VectorView::end(Self[T]) -> VectorViewIterator[T]
+pub fn[T] VectorView::front(Self[T]) -> T
+#alias("_[_]")
+pub fn[T] VectorView::get(Self[T], Int32) -> T
+pub fn[T] VectorView::new(Array[T], offset? : Int32, length? : Int32) -> Self[T]
+pub fn[T] VectorView::rbegin(Self[T]) -> VectorViewReverseIterator[T]
+pub fn[T] VectorView::rend(Self[T]) -> VectorViewReverseIterator[T]
+pub fn[T] VectorView::reset(Self[T], Array[T], Int32, Int32) -> Unit
+pub fn[T] VectorView::reset_all(Self[T], Array[T], Int32) -> Unit
+pub fn[T] VectorView::reset_length(Self[T], Int32) -> Unit
+pub fn[T] VectorView::resize(Self[T], Int32) -> Unit raise Exception
+#alias("_[_]=_")
+pub fn[T] VectorView::set(Self[T], Int32, T) -> Unit
+pub fn[T] VectorView::size(Self[T]) -> Int32
+pub fn[T] VectorView::swap(Self[T], Self[T]) -> Unit
+pub impl[T] IsViewOrVector for VectorView[T]
+
+pub struct VectorViewIterator[T] {
+  // private fields
+}
+pub fn[T] VectorViewIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] VectorViewIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T] VectorViewIterator::get(Self[T], Int32) -> T
+pub fn[T] VectorViewIterator::next(Self[T]) -> Self[T]
+pub fn[T] VectorViewIterator::previous(Self[T]) -> Self[T]
+pub fn[T] VectorViewIterator::set(Self[T], T) -> Unit
+#alias("_[_]=_")
+pub fn[T] VectorViewIterator::set_at(Self[T], Int32, T) -> Unit
+pub fn[T] VectorViewIterator::value(Self[T]) -> T
+pub impl[T] Compare for VectorViewIterator[T]
+pub impl[T] Eq for VectorViewIterator[T]
+
+pub struct VectorViewReverseIterator[T] {
+  // private fields
+}
+pub fn[T] VectorViewReverseIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T] VectorViewReverseIterator::get(Self[T], Int32) -> T
+pub fn[T] VectorViewReverseIterator::next(Self[T]) -> Self[T]
+pub fn[T] VectorViewReverseIterator::previous(Self[T]) -> Self[T]
+pub fn[T] VectorViewReverseIterator::set(Self[T], T) -> Unit
+#alias("_[_]=_")
+pub fn[T] VectorViewReverseIterator::set_at(Self[T], Int32, T) -> Unit
+pub fn[T] VectorViewReverseIterator::value(Self[T]) -> T
+pub impl[T] Compare for VectorViewReverseIterator[T]
+pub impl[T] Eq for VectorViewReverseIterator[T]
+
 // Type aliases
 pub type AnnotationID = UInt32
 
@@ -511,6 +631,8 @@ pub type StringViewID = UInt32
 
 pub type TurnPenalty = Alias[Int16, TurnPenaltyTag]
 
+pub type Word = UInt64
+
 // Traits
 pub(open) trait BitRangeData {
   fn to_bit_range_value(Self) -> UInt64
@@ -533,4 +655,7 @@ pub(open) trait HasFirstEdgeMember {
 
 pub(open) trait HasTargetMember {
   fn target(Self) -> Unit
+}
+
+pub trait IsViewOrVector {
 }
