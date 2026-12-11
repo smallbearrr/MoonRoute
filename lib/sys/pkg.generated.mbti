@@ -40,6 +40,8 @@ pub fn fs_setenv(String, String?) -> Unit raise
 
 pub fn fstat_descriptor(Int32) -> (Int64, Bool) raise
 
+pub fn hardware_concurrency() -> UInt32
+
 pub fn is_little_endian() -> Bool?
 
 pub fn is_regular_file(String) -> Bool raise

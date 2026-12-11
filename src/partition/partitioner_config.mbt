@@ -123,3 +123,22 @@ pub fn PartitionerConfig::get_output_path(
     self.base_path + ext
   }
 }
+
+///|
+pub fn PartitionerConfig::list_input_files(self : PartitionerConfig) -> String {
+  self.list_input_files_with_seen(Map([]))
+}
+
+///|
+pub fn PartitionerConfig::list_input_files_with_seen(
+  self : PartitionerConfig,
+  seen : Map[String, Bool],
+) -> String {
+  let io_config = @io.IOConfig::new(
+    [".osrm.fileIndex", ".osrm.ebg_nodes", ".osrm.enw"],
+    [".osrm.hsgr", ".osrm.cnbg"],
+    [],
+  )
+  io_config.use_default_output_names(self.base_path)
+  io_config.list_input_files_with_seen(seen)
+}
