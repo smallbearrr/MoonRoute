@@ -3,4 +3,11 @@ supported_targets = "native"
 import {
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/src/profile_api",
 }
+
+import {
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/osm_ext",
+} for "test"
