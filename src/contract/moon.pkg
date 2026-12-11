@@ -3,6 +3,8 @@ import {
   "smallbearrr/moonroute/src/ch_data",
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/src/updater",
+  "smallbearrr/moonroute/lib/sys",
 }
 
 supported_targets = "native"
