@@ -605,7 +605,7 @@ fn parse_json_indices(
     guard json_uint64(entry) is Some(index) else {
       raise @base.exception("\{name} entries must be non-negative integers")
     }
-    indices.push(if index > 2147483647UL { 2147483647 } else { index.to_int() })
+    indices.push(parameter_index(index))
   }
   indices
 }

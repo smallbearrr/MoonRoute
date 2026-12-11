@@ -12,19 +12,26 @@ pub let tile_rule_def : TileRuleDef = {
 
 ///|
 pub fn tile_rule(input : String) -> @engine_api.TileParameters? {
-  if !input.has_prefix("tile(") || !input.has_suffix(").mvt") {
+  parse_parameters(input)
+}
+
+///|
+fn tile_prefix(
+  input : BytesView,
+  position : Ref[Int32],
+) -> @engine_api.TileParameters? {
+  guard take_literal(input, position, b"tile(") else { return None }
+  guard parse_unsigned(input, position, 0xffffffffU) is Some(x) else {
     return None
   }
-  let coordinates = input[5:input.length() - 5].split(",").to_array()
-  if coordinates.length() != 3 {
+  guard take_byte(input, position, b',') else { return None }
+  guard parse_unsigned(input, position, 0xffffffffU) is Some(y) else {
     return None
   }
-  try {
-    let x = @string.parse_uint(coordinates[0])
-    let y = @string.parse_uint(coordinates[1])
-    let z = @string.parse_uint(coordinates[2])
-    Some({ x, y, z, })
-  } catch {
-    _ => None
+  guard take_byte(input, position, b',') else { return None }
+  guard parse_unsigned(input, position, 0xffffffffU) is Some(z) else {
+    return None
   }
+  guard take_literal(input, position, b").mvt") else { return None }
+  Some({ x, y, z, })
 }
