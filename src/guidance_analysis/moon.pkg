@@ -9,6 +9,8 @@ import {
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/intersection",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/restriction_graph",
 }
 
 import {
