@@ -91,7 +91,7 @@ pub fn assembleSummary(
   route_data : ArrayView[@engine_types.PathData],
   target_node : @engine_types.PhantomNode,
   target_traversed_in_reverse : Bool,
-) -> String {
+) -> String raise @base.DisabledDatasetException {
   let summary = summarize_route(
     facade,
     route_data,

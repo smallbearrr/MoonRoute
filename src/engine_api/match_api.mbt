@@ -152,10 +152,12 @@ pub fn MatchAPI::make_matching_indices(
 pub fn MatchAPI::make_tracepoints_json(
   self : MatchAPI,
   sub_matchings : ArrayView[@map_matching.SubMatching],
-) -> @json.JsonArray {
+) -> @json.JsonArray raise {
   let trace_indices = self.make_matching_indices(sub_matchings)
   let mut was_waypoint_index = 0U
-  let values = Array::makei(self.parameters.route.base.coordinates.length(), index => {
+  let values = Array::makei(self.parameters.route.base.coordinates.length(), fn(
+    index,
+  ) raise {
     let matching_index = trace_indices[index]
     if self.tidy_result.can_be_removed[index] || matching_index.not_matched() {
       @json.Value::Null(@json.Null::{ })
@@ -204,10 +206,12 @@ pub fn MatchAPI::make_tracepoints_flatbuffers(
   self : MatchAPI,
   builder : @flatbuffers.Builder,
   sub_matchings : ArrayView[@map_matching.SubMatching],
-) -> @flatbuffers.Offset {
+) -> @flatbuffers.Offset raise {
   let trace_indices = self.make_matching_indices(sub_matchings)
   let mut was_waypoint_index = 0U
-  let values = Array::makei(self.parameters.route.base.coordinates.length(), index => {
+  let values = Array::makei(self.parameters.route.base.coordinates.length(), fn(
+    index,
+  ) raise {
     let matching_index = trace_indices[index]
     if self.tidy_result.can_be_removed[index] || matching_index.not_matched() {
       @fbresult.WaypointBuilder::new(builder).finish()

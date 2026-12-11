@@ -146,9 +146,11 @@ pub fn TripAPI::make_waypoints_json(
   self : TripAPI,
   sub_trips : ArrayView[Array[@base.NodeID]],
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @json.JsonArray {
+) -> @json.JsonArray raise {
   let indices = self.make_trip_indices(sub_trips)
-  let values = Array::makei(self.parameters.route.base.coordinates.length(), index => {
+  let values = Array::makei(self.parameters.route.base.coordinates.length(), fn(
+    index,
+  ) raise {
     let trip_index = indices[index]
     let waypoint = self.route_api.as_base().make_waypoint(candidates[index])
     waypoint.values.set(
@@ -170,9 +172,11 @@ pub fn TripAPI::make_waypoints_flatbuffers(
   builder : @flatbuffers.Builder,
   sub_trips : ArrayView[Array[@base.NodeID]],
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @flatbuffers.Offset {
+) -> @flatbuffers.Offset raise {
   let indices = self.make_trip_indices(sub_trips)
-  let values = Array::makei(self.parameters.route.base.coordinates.length(), index => {
+  let values = Array::makei(self.parameters.route.base.coordinates.length(), fn(
+    index,
+  ) raise {
     let trip_index = indices[index]
     let waypoint = self.route_api
       .as_base()

@@ -58,7 +58,7 @@ pub fn assembleSteps(
   target_node : @engine_types.PhantomNode,
   source_traversed_in_reverse : Bool,
   target_traversed_in_reverse : Bool,
-) -> Array[RouteStep] {
+) -> Array[RouteStep] raise @base.DisabledDatasetException {
   let weight_multiplier = facade.get_weight_multiplier()
   let source_weight = if source_traversed_in_reverse {
     source_node.reverse_weight

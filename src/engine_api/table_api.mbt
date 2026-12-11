@@ -38,7 +38,7 @@ pub fn TableAPI::make_response(
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   fallback_speed_cells : ArrayView[TableCellRef],
   response : ResultT,
-) -> Unit raise @base.Exception {
+) -> Unit raise {
   match response {
     FlatBufferBuilder(builder) =>
       self.make_response_flatbuffers(
@@ -67,8 +67,8 @@ fn table_axis_size(
 fn[T] map_table_waypoints(
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   indices : ArrayView[Int32],
-  make_waypoint : (@engine_types.PhantomNodeCandidates) -> T,
-) -> Array[T] {
+  make_waypoint : (@engine_types.PhantomNodeCandidates) -> T raise?,
+) -> Array[T] raise? {
   if indices.is_empty() {
     // All coordinates are selected when the index list is empty.
     candidates.map(make_waypoint)
@@ -108,7 +108,7 @@ pub fn TableAPI::make_response_flatbuffers(
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   fallback_speed_cells : ArrayView[TableCellRef],
   builder : @flatbuffers.Builder,
-) -> Unit {
+) -> Unit raise {
   let params = self.parameters
   let rows = table_axis_size(params.sources, candidates.length())
   let cols = table_axis_size(params.destinations, candidates.length())
@@ -122,7 +122,7 @@ pub fn TableAPI::make_response_flatbuffers(
   let (sources, destinations) : (@flatbuffers.Offset?, @flatbuffers.Offset?) = if params.base.skip_waypoints {
     (None, None)
   } else {
-    let make_waypoint = fn(group : @engine_types.PhantomNodeCandidates) {
+    let make_waypoint = fn(group : @engine_types.PhantomNodeCandidates) raise {
       self.base.make_waypoint_flatbuffers(builder, group).finish()
     }
     let sources = builder.create_vector_offsets(
@@ -207,12 +207,12 @@ pub fn TableAPI::make_response_json(
   candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   fallback_speed_cells : ArrayView[TableCellRef],
   response : @json.Object,
-) -> Unit {
+) -> Unit raise {
   let params = self.parameters
   let rows = table_axis_size(params.sources, candidates.length())
   let cols = table_axis_size(params.destinations, candidates.length())
   if !params.base.skip_waypoints {
-    let make_waypoint = fn(group : @engine_types.PhantomNodeCandidates) {
+    let make_waypoint = fn(group : @engine_types.PhantomNodeCandidates) raise {
       @json.Value::Object(self.base.make_waypoint(group))
     }
     let sources = map_table_waypoints(candidates, params.sources, make_waypoint)

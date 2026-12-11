@@ -165,6 +165,13 @@ pub fn validate(String) -> String
 pub fn what(Exception) -> String
 
 // Errors
+pub(all) suberror DisabledDatasetException {
+  DisabledDatasetException(String)
+}
+pub fn DisabledDatasetException::dataset(Self) -> String
+pub fn DisabledDatasetException::new(String) -> Self
+pub fn DisabledDatasetException::what(Self) -> String
+
 pub(all) suberror Exception {
   Exception(String)
 }
@@ -238,14 +245,6 @@ pub fn[T] ConstVectorViewIterator::previous(Self[T]) -> Self[T]
 pub fn[T] ConstVectorViewIterator::value(Self[T]) -> T
 pub impl[T] Compare for ConstVectorViewIterator[T]
 pub impl[T] Eq for ConstVectorViewIterator[T]
-
-pub(all) struct DisabledDatasetException {
-  message : String
-  dataset : String
-}
-pub fn DisabledDatasetException::dataset(Self) -> String
-pub fn DisabledDatasetException::new(String) -> Self
-pub fn DisabledDatasetException::what(Self) -> String
 
 pub struct DuplicatedNodeTag {
 }

@@ -6,7 +6,7 @@ test "table exposes base JSON waypoint generation" {
   ignore(fn(
     table : @engine_api.TableAPI,
     candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-  ) -> @json.JsonArray {
+  ) -> @json.JsonArray raise {
     table.as_base().make_waypoints(candidates)
   })
 }

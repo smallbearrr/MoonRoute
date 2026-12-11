@@ -22,7 +22,7 @@ pub fn BaseAPI::new(
 pub fn BaseAPI::make_waypoints(
   self : BaseAPI,
   waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @json.JsonArray {
+) -> @json.JsonArray raise {
   // The number of candidate groups is expected to match the coordinate count.
   let values = Array::makei(self.parameters.coordinates.length(), _ => {
     @json.Value::String({ value: "", })
@@ -37,9 +37,9 @@ pub fn BaseAPI::make_waypoints(
 /// Collects names in first-seen order after applying the supplied filter.
 pub fn BaseAPI::unique_names(
   candidates : ArrayView[@engine_types.PhantomNode],
-  to_name : (@engine_types.PhantomNode) -> String,
+  to_name : (@engine_types.PhantomNode) -> String raise?,
   keep_name : (String) -> Bool,
-) -> Array[String] {
+) -> Array[String] raise? {
   let names = []
   let seen : Map[String, Unit] = Map([])
   for phantom in candidates {
@@ -56,10 +56,10 @@ pub fn BaseAPI::unique_names(
 fn BaseAPI::waypoint_name(
   self : BaseAPI,
   candidates : ArrayView[@engine_types.PhantomNode],
-) -> String {
+) -> String raise {
   BaseAPI::unique_names(
     candidates,
-    phantom => {
+    fn(phantom) raise {
       let name_index = self.facade.get_name_index(phantom.forward_segment_id.id)
       self.facade.get_name_for_id(name_index)
     },
@@ -85,7 +85,7 @@ fn BaseAPI::waypoint_hint(
 pub fn BaseAPI::make_waypoint(
   self : BaseAPI,
   candidates : ArrayView[@engine_types.PhantomNode],
-) -> @json.Object {
+) -> @json.Object raise {
   let name = self.waypoint_name(candidates)
   let snapped_location = @engine_types.candidatesSnappedLocation(candidates)
   let input_location = @engine_types.candidatesInputLocation(candidates)
@@ -104,7 +104,7 @@ pub fn BaseAPI::make_waypoints_flatbuffers(
   self : BaseAPI,
   builder : @flatbuffers.Builder,
   waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
-) -> @flatbuffers.Offset {
+) -> @flatbuffers.Offset raise {
   // The number of candidate groups is expected to match the coordinate count.
   let waypoints = Array::make(self.parameters.coordinates.length(), @flatbuffers.Offset::{
     pos: 0U,
@@ -123,7 +123,7 @@ pub fn BaseAPI::make_waypoint_flatbuffers(
   self : BaseAPI,
   builder : @flatbuffers.Builder,
   candidates : ArrayView[@engine_types.PhantomNode],
-) -> @fbresult.WaypointBuilder {
+) -> @fbresult.WaypointBuilder raise {
   let snapped_location = @engine_types.candidatesSnappedLocation(candidates)
   let input_location = @engine_types.candidatesInputLocation(candidates)
   let location : @fbresult.Position = {
