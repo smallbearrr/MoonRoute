@@ -134,8 +134,10 @@ pub struct Table {
   positions : Map[TableKey, Int32]
   entries : Array[(Value, Value)]
   mut metatable : Table?
+  // private fields
 }
 pub fn Table::entries_in_order(Self) -> Array[(Value, Value)]
+pub fn Table::freeze(Self, String) -> Unit
 pub fn Table::get(Self, Value) -> Value
 pub fn Table::get_metatable(Self) -> Self?
 pub fn Table::get_str(Self, String) -> Value

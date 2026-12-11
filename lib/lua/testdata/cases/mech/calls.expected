@@ -1,0 +1,8 @@
+userdata equality
+userdata tostring
+raster datum
+raster static dot call
+raster interpolate
+host method errors caught by Lua
+global properties
+profile max weight

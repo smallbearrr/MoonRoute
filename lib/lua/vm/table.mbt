@@ -8,6 +8,7 @@ pub struct Table {
   positions : Map[TableKey, Int32]
   entries : Array[(Value, Value)]
   mut metatable : Table?
+  priv mut frozen_name : String?
 }
 
 ///|
@@ -51,6 +52,7 @@ fn Table::with_array_size(size : Int32) -> Table {
     positions: {},
     entries: [],
     metatable: None,
+    frozen_name: None,
   }
 }
 
@@ -107,6 +109,9 @@ pub fn Table::set(
   key : Value,
   value : Value,
 ) -> Unit raise LuaError {
+  if self.frozen_name is Some(name) {
+    raise LuaError(Value::str("\{name} is read-only"), "")
+  }
   let key = normalize_key(key)
   guard table_key(key) is Some(hash) else {
     let message = if key is Nil {
@@ -164,6 +169,9 @@ pub fn Table::get_str(self : Table, key : String) -> Value {
 
 ///|
 pub fn Table::set_str(self : Table, key : String, value : Value) -> Unit {
+  if self.frozen_name is Some(_) {
+    return
+  }
   let bytes = @utf8.encode(key)
   self.set_hash(StringKey(bytes), String(bytes), value)
 }
@@ -212,7 +220,23 @@ pub fn Table::get_metatable(self : Table) -> Table? {
 
 ///|
 pub fn Table::set_metatable(self : Table, metatable : Table?) -> Unit {
-  self.metatable = metatable
+  if self.frozen_name is None {
+    self.metatable = metatable
+  }
+}
+
+///|
+/// Seal a host table after initialization. Script writes through both ordinary
+/// assignment and rawset raise an error. Host setters with no error result
+/// leave a frozen table intact.
+pub fn Table::freeze(self : Table, name : String) -> Unit {
+  if self.frozen_name is Some(_) {
+    return
+  }
+  let meta = Table::new()
+  meta.set_str("__metatable", Boolean(false))
+  self.metatable = Some(meta)
+  self.frozen_name = Some(name)
 }
 
 ///|

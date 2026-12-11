@@ -1,0 +1,38 @@
+local function check(name, condition)
+  assert(condition, name)
+  print(name)
+end
+local turn = new_turn({roads_on_the_right={{speed=36},{speed=50}},roads_on_the_left={{speed=12}}})
+local right = turn.roads_on_the_right
+check("sequence userdata", type(right) == "userdata")
+check("sequence length", #right == 2 and #turn.roads_on_the_left == 1)
+check("sequence index", right[1].speed == 36 and right[2.0].speed == 50)
+check("sequence index outside bounds", right[0] == nil and right[3] == nil and right[1.5] == nil and right["1"] == nil)
+check("sequence index write error", not pcall(function() right[1] = 42 end))
+local sum = 0
+for i, leg in ipairs(right) do sum = sum+i*leg.speed end
+check("sequence ipairs", sum == 136)
+sum = 0
+for i, leg in pairs(right) do sum = sum+i*leg.speed end
+check("sequence pairs", sum == 136)
+check("readonly sequence element fields", not pcall(function() right[1].speed = 1 end))
+local labels = vector.new()
+labels:Add("one")
+labels:Add("two")
+check("vector add", #labels == 2 and labels[1] == "one" and labels[2] == "two")
+local a = Obstacle.new(obstacle_type.stop)
+local b = Obstacle.new(obstacle_type.give_way,obstacle_direction.forward)
+local c = Obstacle.new(obstacle_type.gate,obstacle_direction.both,2,3.5)
+check("constructor one argument", a.type == obstacle_type.stop and a.direction == obstacle_direction.none)
+check("constructor two arguments", b.type == obstacle_type.give_way and b.direction == obstacle_direction.forward)
+check("constructor four arguments", tostring(c.duration) == "2.0" and c.weight == 3.5)
+check("constructor no match", not pcall(Obstacle.new, obstacle_type.gate, obstacle_direction.both, 2))
+local node = new_node({_id=42})
+obstacle_map:add(node,a)
+obstacle_map:add(node,c)
+check("map get one argument", #obstacle_map:get(42) == 2)
+check("map get two arguments", #obstacle_map:get(41,42) == 2)
+check("map get type argument", obstacle_map:get(41,42,obstacle_type.gate)[1].type == obstacle_type.gate)
+check("map any", obstacle_map:any(42) and obstacle_map:any(41,42) and not obstacle_map:any(41,42,obstacle_type.give_way))
+check("obstacle returned by value", obstacle_map:get(42)[1] ~= a)
+check("readonly obstacle", not pcall(function() a.duration = 5 end))

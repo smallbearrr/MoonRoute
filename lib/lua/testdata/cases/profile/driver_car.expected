@@ -1,0 +1,403 @@
+way	1
+forward_speed=90.0 backward_speed=90.0 forward_rate=25.0 backward_rate=25.0 duration=-1.0 weight=-1.0 name=A ref=M1 forward_ref=M1 backward_ref=M1 pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=true link_class=false may_be_ignored=false road_priority_class=0 num_lanes=3
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+way	2
+forward_speed=45.0 backward_speed=45.0 forward_rate=6.25 backward_rate=6.25 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=true link_class=true may_be_ignored=false road_priority_class=1 num_lanes=1
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+way	3
+forward_speed=85.0 backward_speed=85.0 forward_rate=23.6111 backward_rate=23.6111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=true link_class=false may_be_ignored=false road_priority_class=2 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	4
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	5
+forward_speed=55.0 backward_speed=55.0 forward_rate=15.2778 backward_rate=15.2778 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=6 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	6
+forward_speed=40.0 backward_speed=40.0 forward_rate=11.1111 backward_rate=11.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=8 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	7
+forward_speed=25.0 backward_speed=25.0 forward_rate=6.94444 backward_rate=6.94444 duration=-1.0 weight=-1.0 name=Home ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=10 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	8
+forward_speed=15.0 backward_speed=15.0 forward_rate=2.08333 backward_rate=2.08333 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=12 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	9
+forward_speed=15.0 backward_speed=15.0 forward_rate=2.08333 backward_rate=2.08333 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=12 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	10
+forward_speed=25.0 backward_speed=25.0 forward_rate=6.94444 backward_rate=6.94444 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=15 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	11
+forward_speed=10.0 backward_speed=10.0 forward_rate=2.77778 backward_rate=2.77778 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=11 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	12
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	13
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	14
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	15
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	16
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	17
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=true backward_restricted=true is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=true motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=true motorway=nil
+way	18
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=true backward_restricted=true is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=true motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=true motorway=nil
+way	19
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	20
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	21
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	22
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	23
+forward_speed=90.0 backward_speed=90.0 forward_rate=25.0 backward_rate=25.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=true link_class=false may_be_ignored=false road_priority_class=0 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=true
+way	24
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=true circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	25
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=true is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	26
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	27
+forward_speed=5.0 backward_speed=5.0 forward_rate=1.38889 backward_rate=1.38889 duration=60.0 weight=60.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=4 backward_mode=4 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=false forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+way	28
+forward_speed=5.0 backward_speed=5.0 forward_rate=1.38889 backward_rate=1.38889 duration=150.0 weight=150.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=4 backward_mode=4 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=false forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+way	29
+forward_speed=5.0 backward_speed=5.0 forward_rate=1.38889 backward_rate=1.38889 duration=3723.0 weight=3723.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=4 backward_mode=4 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=false forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+way	30
+forward_speed=5.0 backward_speed=5.0 forward_rate=1.38889 backward_rate=1.38889 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=4 backward_mode=4 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=false forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=true road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=true restricted=nil motorway=nil
+way	31
+forward_speed=40.0 backward_speed=40.0 forward_rate=11.1111 backward_rate=11.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	32
+forward_speed=32.18 backward_speed=32.18 forward_rate=8.93889 backward_rate=8.93889 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	33
+forward_speed=112.0 backward_speed=112.0 forward_rate=31.1111 backward_rate=31.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	34
+forward_speed=40.0 backward_speed=40.0 forward_rate=11.1111 backward_rate=11.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	35
+forward_speed=24.0 backward_speed=32.0 forward_rate=6.66667 backward_rate=8.88889 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	36
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=4
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	37
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward=left|through turn_lanes_backward=left|through forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=2
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	38
+forward_speed=40.0 backward_speed=40.0 forward_rate=11.1111 backward_rate=11.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	39
+forward_speed=40.0 backward_speed=40.0 forward_rate=11.1111 backward_rate=11.1111 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	40
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=true tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=true tunnel=nil ferry=nil restricted=nil motorway=nil
+way	41
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=true ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=true ferry=nil restricted=nil motorway=nil
+way	42
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	43
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=31 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	44
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations=Center exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	45
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	46
+forward_speed=65.0 backward_speed=65.0 forward_rate=18.0556 backward_rate=18.0556 duration=-1.0 weight=-1.0 name= ref=A;B forward_ref=A;B backward_ref=A;B pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	47
+forward_speed=19.308 backward_speed=19.308 forward_rate=5.36333 backward_rate=5.36333 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+way	48
+forward_speed=5.0 backward_speed=5.0 forward_rate=1.38889 backward_rate=1.38889 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+motorway_class=false link_class=false may_be_ignored=false road_priority_class=4 num_lanes=0
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+toll=nil tunnel=nil ferry=nil restricted=nil motorway=nil
+node	1
+traffic_lights=0 barrier=false
+type=1024 direction=3 duration=60.0 weight=0.0
+node	2
+traffic_lights=0 barrier=false
+type=1 direction=0 duration=0.0 weight=0.0
+node	3
+traffic_lights=0 barrier=false
+node	4
+traffic_lights=0 barrier=false
+type=1 direction=0 duration=0.0 weight=0.0
+node	5
+traffic_lights=0 barrier=false
+node	6
+traffic_lights=0 barrier=false
+type=2 direction=0 duration=2.0 weight=0.0
+node	7
+traffic_lights=0 barrier=false
+type=2 direction=1 duration=2.0 weight=0.0
+node	8
+traffic_lights=0 barrier=false
+type=4 direction=0 duration=2.0 weight=0.0
+node	9
+traffic_lights=0 barrier=false
+type=512 direction=0 duration=2.0 weight=0.0
+node	10
+traffic_lights=0 barrier=false
+type=8 direction=0 duration=1.0 weight=0.0
+node	11
+traffic_lights=0 barrier=false
+type=64 direction=0 duration=0.0 weight=0.0
+node	12
+traffic_lights=0 barrier=false
+type=1 direction=0 duration=0.0 weight=0.0
+node	13
+traffic_lights=0 barrier=false
+type=1024 direction=3 duration=60.0 weight=0.0
+node	14
+traffic_lights=0 barrier=false
+turn	1
+angle=0.0 number_of_roads=3 duration=60.0069 weight=60.0069 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=1 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	2
+angle=30.0 number_of_roads=3 duration=0.0516121 weight=0.0516121 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=2 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	3
+angle=90.0 number_of_roads=3 duration=2.10526 weight=2.10526 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=3 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	4
+angle=-90.0 number_of_roads=3 duration=7.32009 weight=7.32009 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=4 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	5
+angle=180.0 number_of_roads=3 duration=27.4548 weight=27.4548 is_u_turn=true has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=5 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	6
+angle=0.0 number_of_roads=2 duration=2.0 weight=2.0 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=6 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	7
+angle=-45.0 number_of_roads=3 duration=3.54181 weight=3.54181 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=7 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	8
+angle=15.0 number_of_roads=2 duration=0.0 weight=0.0 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=8 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=5.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=50.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	9
+angle=45.0 number_of_roads=3 duration=2.13972 weight=2.13972 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=9 to=1
+source_speed=10 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=60 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	10
+angle=45.0 number_of_roads=3 duration=0.139716 weight=0.139716 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=9 to=1
+source_speed=90 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	11
+angle=60.0 number_of_roads=3 duration=1.37073 weight=1.37073 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=10 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	12
+angle=90.0 number_of_roads=3 duration=7.32009 weight=7.32009 is_u_turn=false has_traffic_light=false is_left_hand_driving=true turn_type=0 direction_modifier=0 from=1 via=11 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	13
+angle=120.0 number_of_roads=3 duration=5.59091 weight=32767.0 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=12 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=true target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	14
+angle=-120.0 number_of_roads=3 duration=67.2254 weight=67.2254 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=13 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=true source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=1 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+turn	15
+angle=0.0 number_of_roads=2 duration=0.00691875 weight=0.00691875 is_u_turn=false has_traffic_light=false is_left_hand_driving=false turn_type=0 direction_modifier=0 from=1 via=14 to=1
+source_speed=36 source_mode=1 source_restricted=false source_is_motorway=false source_is_link=false source_is_roundabout=false source_number_of_lanes=0 source_priority_class=0 source_highway_turn_classification=0 source_access_turn_classification=0
+target_speed=36 target_mode=4 target_restricted=false target_is_motorway=false target_is_link=false target_is_roundabout=false target_number_of_lanes=0 target_priority_class=0 target_highway_turn_classification=0 target_access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+speed=36 distance=30.0 priority_class=0 is_restricted=false is_motorway=false is_link=false is_incoming=false is_outgoing=true number_of_lanes=0 highway_turn_classification=0 access_turn_classification=0
+evaluating segment: 5 15
+   slope: 0.1
+   was weight: 2.0
+   new weight: 4.0
+   was duration: 3.0
+   new duration: 6.0
+segment	1
+weight=4.0 duration=6.0 distance=100.0
+lon=0.05 lat=0.0
+lon=0.15 lat=0.03
+forward=false backward=true
+evaluating segment: 20 10
+   slope: -0.05
+   was weight: 4.0
+   new weight: 3.2
+   was duration: 6.0
+   new duration: 4.8
+segment	2
+weight=3.2 duration=4.8 distance=200.0
+lon=0.2 lat=0.08
+lon=0.1 lat=0.09
+forward=true backward=true
+evaluating segment: 0 30
+   slope: 0.1
+   was weight: 6.0
+   new weight: 12.0
+   was duration: 9.0
+   new duration: 18.0
+segment	3
+weight=12.0 duration=18.0 distance=300.0
+lon=0.0 lat=0.01
+lon=0.3 lat=0.1
+forward=true backward=true

@@ -1,0 +1,137 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/lua"
+
+import {
+  "smallbearrr/moonroute/lib/lua/vm",
+}
+
+// Values
+pub fn error_trace(@vm.LuaError) -> String
+
+pub fn new_state() -> State
+
+pub fn table_entries(@vm.Table) -> Iter[(@vm.Value, @vm.Value)]
+
+// Errors
+
+// Types and methods
+pub struct Args {
+  name : String
+  values : Array[@vm.Value]
+}
+pub fn Args::bool(Self, Int32) -> Bool raise @vm.LuaError
+pub fn Args::count(Self) -> Int32
+pub fn[T : FromLua] Args::get(Self, Int32) -> T raise @vm.LuaError
+pub fn Args::int(Self, Int32) -> Int32 raise @vm.LuaError
+pub fn Args::int64(Self, Int32) -> Int64 raise @vm.LuaError
+pub fn Args::new(String, Array[@vm.Value]) -> Self
+pub fn Args::number(Self, Int32) -> Double raise @vm.LuaError
+pub fn Args::opt_bool(Self, Int32) -> Bool? raise @vm.LuaError
+pub fn Args::opt_int(Self, Int32) -> Int32? raise @vm.LuaError
+pub fn Args::opt_int64(Self, Int32) -> Int64? raise @vm.LuaError
+pub fn Args::opt_number(Self, Int32) -> Double? raise @vm.LuaError
+pub fn Args::opt_string(Self, Int32) -> String? raise @vm.LuaError
+pub fn Args::string(Self, Int32) -> String raise @vm.LuaError
+pub fn Args::value(Self, Int32) -> @vm.Value
+
+pub struct Overload[T, R] {
+  parameters : Array[Parameter]
+  invoke : (T, Args) -> R raise @vm.LuaError
+}
+pub fn[T, R] Overload::new(Array[Parameter], (T, Args) -> R raise @vm.LuaError) -> Self[T, R]
+
+pub struct Parameter {
+  name : String
+  accepts : (@vm.Value) -> Bool
+}
+pub fn Parameter::any() -> Self
+pub fn Parameter::bool() -> Self
+pub fn Parameter::int() -> Self
+pub fn Parameter::int64() -> Self
+pub fn Parameter::new(String, (@vm.Value) -> Bool) -> Self
+pub fn Parameter::number() -> Self
+pub fn Parameter::optional(Self) -> Self
+pub fn Parameter::string() -> Self
+pub fn Parameter::table() -> Self
+
+pub struct State {
+  // private fields
+}
+pub fn State::add_script_dir(Self, String) -> Unit raise @vm.LuaError
+pub fn State::call(Self, @vm.Value, Array[@vm.Value]) -> Array[@vm.Value] raise @vm.LuaError
+pub fn State::do_string(Self, Bytes, String) -> Array[@vm.Value] raise @vm.LuaError
+pub fn State::equals(Self, @vm.Value, @vm.Value) -> Bool raise @vm.LuaError
+pub fn State::get_global(Self, String) -> @vm.Value
+pub fn State::globals(Self) -> @vm.Table
+pub fn State::index(Self, @vm.Value, @vm.Value) -> @vm.Value raise @vm.LuaError
+pub fn State::len(Self, @vm.Value) -> @vm.Value raise @vm.LuaError
+pub fn State::load(Self, Bytes, String, env? : @vm.Table) -> @vm.Value raise @vm.LuaError
+pub fn State::new() -> Self
+pub fn State::protected_call(Self, @vm.Value, Array[@vm.Value]) -> Result[Array[@vm.Value], @vm.LuaError]
+pub fn State::register_enum(Self, String, Array[(String, Int32)]) -> Unit
+pub fn State::register_function(Self, String, (Args) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn State::run_file(Self, String) -> Array[@vm.Value] raise @vm.LuaError
+pub fn State::set_file_reader(Self, (String) -> Bytes?) -> Unit
+pub fn State::set_getenv(Self, (String) -> String?) -> Unit
+pub fn State::set_global(Self, String, @vm.Value) -> Unit
+pub fn State::set_global_value(Self, String, @vm.Value) -> Unit
+pub fn State::set_index(Self, @vm.Value, @vm.Value, @vm.Value) -> Unit raise @vm.LuaError
+pub fn State::set_max_call_depth(Self, Int32) -> Unit
+pub fn State::set_stderr(Self, (Bytes) -> Unit) -> Unit
+pub fn State::set_stdout(Self, (Bytes) -> Unit) -> Unit
+pub fn State::take_stderr(Self) -> Bytes
+pub fn State::take_stdout(Self) -> Bytes
+pub fn State::tostring(Self, @vm.Value) -> Bytes raise @vm.LuaError
+pub fn State::vm(Self) -> @vm.State
+
+pub struct UserType[T] {
+  name : String
+  // private fields
+}
+pub fn[T, P] UserType::base(Self[T], Self[P], (T) -> P) -> Unit raise @vm.LuaError
+pub fn[T] UserType::constructors(Self[T], Array[Overload[Unit, T]]) -> Unit
+pub fn[T] UserType::method(Self[T], String, (T, Args) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn[T] UserType::new(State, String) -> Self[T]
+pub fn[T] UserType::overload(Self[T], String, Array[Overload[T, Array[@vm.Value]]]) -> Unit
+pub fn[T] UserType::parameter(Self[T]) -> Parameter
+pub fn[T, R : ToLua + FromLua] UserType::property(Self[T], String, (T) -> R raise @vm.LuaError, setter? : (T, R) -> Unit raise @vm.LuaError) -> Unit
+pub fn[T, R : ToLua] UserType::property_raw(Self[T], String, (T) -> R raise @vm.LuaError, (T, @vm.Value) -> Unit raise @vm.LuaError) -> Unit
+pub fn[T, R : ToLua] UserType::read_only(Self[T], String, (T) -> R raise @vm.LuaError) -> Unit
+pub fn[T, R : ToLua] UserType::sequence(Self[T], (T) -> Int32, (T, Int32) -> R raise @vm.LuaError) -> Unit
+pub fn[T] UserType::static_fn(Self[T], String, (Args) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn[T, R : ToLua] UserType::string_map(Self[T], (T, String) -> R raise @vm.LuaError, (T, String, @vm.Value) -> Unit raise @vm.LuaError) -> Unit
+pub fn[T] UserType::unwrap(Self[T], @vm.Value) -> T raise @vm.LuaError
+pub fn[T] UserType::wrap(Self[T], T) -> @vm.Value
+
+// Type aliases
+pub using @vm {type LuaError}
+
+pub using @vm {type Table}
+
+pub using @vm {type Value}
+
+// Traits
+pub(open) trait FromLua {
+  fn from_lua(@vm.Value) -> Self raise @vm.LuaError
+  fn from_lua_property(@vm.Value) -> Self raise @vm.LuaError = _
+}
+pub impl FromLua for Bool
+pub impl FromLua for Int32
+pub impl FromLua for Int64
+pub impl FromLua for Double
+pub impl FromLua for String
+pub impl[T : FromLua] FromLua for T?
+pub impl[T : FromLua] FromLua for Array[T]
+pub impl FromLua for @vm.Value
+
+pub(open) trait ToLua {
+  fn to_lua(Self) -> @vm.Value
+}
+pub impl ToLua for Bool
+pub impl ToLua for Int32
+pub impl ToLua for Int64
+pub impl ToLua for Double
+pub impl ToLua for String
+pub impl[T : ToLua] ToLua for T?
+pub impl[T : ToLua] ToLua for Array[T]
+pub impl ToLua for @vm.Value

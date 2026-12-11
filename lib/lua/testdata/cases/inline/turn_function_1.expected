@@ -1,0 +1,33 @@
+source_is_motorway true
+target_is_motorway true
+source_is_link false
+source_priority_class 0
+target_is_link false
+target_priority_class 0
+
+source_is_motorway true
+source_is_link false
+source_number_of_lanes 3
+target_is_motorway false
+target_is_link true
+target_number_of_lanes 0
+number_of_roads 2
+
+number_of_roads 3
+source_priority_class 4
+target_priority_class 0
+roads_on_the_left [1] speed: 36, is_incoming: false, is_outgoing: true, highway_turn_classification: 1, access_turn_classification: 0
+
+number_of_roads 3
+source_priority_class 4
+target_priority_class 10
+roads_on_the_right [1] speed: 36, is_incoming: false, is_outgoing: true, highway_turn_classification: 4, access_turn_classification: 0
+
+number_of_roads 3
+roads_on_the_right [1] speed: 36, is_incoming: true, is_outgoing: false, highway_turn_classification: 3, access_turn_classification: 0
+
+number_of_roads 3
+roads_on_the_left [1] speed: 36, is_incoming: true, is_outgoing: false, highway_turn_classification: 0, access_turn_classification: 1
+
+roads_on_the_left [1] speed: 36, is_incoming: true, is_outgoing: true, highway_turn_classification: 4, access_turn_classification: 0, priority_class: 3
+roads_on_the_right [1] speed: 36, is_incoming: true, is_outgoing: true, highway_turn_classification: 4, access_turn_classification: 0, priority_class: 4

@@ -1,0 +1,90 @@
+way	1
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	2
+forward_speed=18.0 backward_speed=18.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	3
+forward_speed=12.0 backward_speed=12.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	4
+forward_speed=6.0 backward_speed=6.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=9 backward_mode=8 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	5
+forward_speed=36.0 backward_speed=16.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=11 backward_mode=10 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	6
+forward_speed=24.0 backward_speed=24.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	true	nil	nil	nil	nil
+classes	true	nil	nil	nil	nil
+way	7
+forward_speed=24.0 backward_speed=24.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	8
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name=Main ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	9
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=5.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=12 backward_mode=12 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	10
+forward_speed=-1.0 backward_speed=-1.0 forward_rate=-1.0 backward_rate=-1.0 duration=3723.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=12 backward_mode=12 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	11
+forward_speed=20.0 backward_speed=20.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	12
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	13
+forward_speed=15.0 backward_speed=23.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	14
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=0 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	15
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	16
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=true circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	17
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=0 highway_turn_classification=0 access_turn_classification=0 roundabout=true circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	nil	nil	nil	nil
+classes	nil	nil	nil	nil	nil
+way	18
+forward_speed=36.0 backward_speed=36.0 forward_rate=-1.0 backward_rate=-1.0 duration=-1.0 weight=-1.0 name= ref= forward_ref= backward_ref= pronunciation= destinations= exits= turn_lanes_forward= turn_lanes_backward= forward_mode=1 backward_mode=1 highway_turn_classification=0 access_turn_classification=0 roundabout=false circular=false is_startpoint=true forward_restricted=false backward_restricted=false is_left_hand_driving=false
+road	false	false	false	31	0
+classes	nil	true	nil	nil	nil
+classes	nil	true	nil	nil	nil
