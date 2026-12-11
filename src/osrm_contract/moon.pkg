@@ -1,0 +1,6 @@
+supported_targets = "native"
+
+import {
+  "smallbearrr/moonroute/src/contract",
+  "smallbearrr/moonroute/src/platform",
+}
