@@ -13,10 +13,26 @@ const FAR_LOOKAHEAD_DISTANCE : Double = 40.0
 const ASSUMED_LANE_COUNT : Byte = 2
 
 ///|
+priv enum CoordinateSource {
+  LiveArray(Array[@geo.Coordinate])
+  FixedView(ArrayView[@geo.Coordinate])
+}
+
+///|
+fn CoordinateSource::view(
+  self : CoordinateSource,
+) -> ArrayView[@geo.Coordinate] {
+  match self {
+    LiveArray(coordinates) => coordinates[:]
+    FixedView(coordinates) => coordinates
+  }
+}
+
+///|
 pub struct CoordinateExtractor {
   priv node_based_graph : @model.NodeBasedDynamicGraph
   priv compressed_geometries : @model.CompressedEdgeContainer
-  priv node_coordinates : Array[@geo.Coordinate]
+  priv node_coordinates : CoordinateSource
 }
 
 ///|
@@ -25,7 +41,24 @@ pub fn CoordinateExtractor::new(
   compressed_geometries : @model.CompressedEdgeContainer,
   node_coordinates : Array[@geo.Coordinate],
 ) -> CoordinateExtractor {
-  { node_based_graph, compressed_geometries, node_coordinates, }
+  {
+    node_based_graph,
+    compressed_geometries,
+    node_coordinates: LiveArray(node_coordinates),
+  }
+}
+
+///|
+fn CoordinateExtractor::new_from_view(
+  node_based_graph : @model.NodeBasedDynamicGraph,
+  compressed_geometries : @model.CompressedEdgeContainer,
+  node_coordinates : ArrayView[@geo.Coordinate],
+) -> CoordinateExtractor {
+  {
+    node_based_graph,
+    compressed_geometries,
+    node_coordinates: FixedView(node_coordinates),
+  }
 }
 
 ///|
@@ -61,7 +94,7 @@ pub fn CoordinateExtractor::get_coordinates_along_road(
   traversed_in_reverse : Bool,
   to_node : @base.NodeID,
 ) -> Array[@geo.Coordinate] raise @base.Exception {
-  let node_coordinates = self.node_coordinates
+  let node_coordinates = self.node_coordinates.view()
   let intersection = node_coordinates[intersection_node.reinterpret_as_int()]
   if !self.compressed_geometries.has_entry_for_id(turn_edge) {
     let target = node_coordinates[to_node.reinterpret_as_int()]
@@ -127,7 +160,7 @@ pub fn CoordinateExtractor::get_coordinate_close_to_turn(
   } else {
     (from_node, to_node)
   }
-  let node_coordinates = self.node_coordinates
+  let node_coordinates = self.node_coordinates.view()
   if self.compressed_geometries.has_entry_for_id(turn_edge) {
     let geometry = self.compressed_geometries.get_bucket_reference(turn_edge)
     let start = node_coordinates[start_node.reinterpret_as_int()]
@@ -684,7 +717,7 @@ pub fn CoordinateExtractor::extract_representative_coordinate(
   } else {
     intersection_node
   }
-  let turn_coordinate = self.node_coordinates[start_node.reinterpret_as_int()]
+  let turn_coordinate = self.node_coordinates.view()[start_node.reinterpret_as_int()]
   let road = flags.road_classification
   if road.is_low_priority_road_class() {
     let trimmed = self.trim_coordinates_to_length(
