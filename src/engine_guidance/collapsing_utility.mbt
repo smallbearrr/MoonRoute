@@ -183,20 +183,29 @@ pub fn are_same_side(lhs : RouteStep, rhs : RouteStep) -> Bool {
 }
 
 ///|
+fn should_keep_route_step(step : RouteStep) -> Bool {
+  step.maneuver.instruction != @model.TurnInstruction::no_turn() ||
+  has_waypoint_type(step)
+}
+
+///|
+fn copy_route_step(step : RouteStep) -> RouteStep {
+  let maneuver = step.maneuver
+  {
+    ..step,
+    maneuver: { ..maneuver, instruction: maneuver.instruction, },
+    intersections: step.intersections.map(copy_intersection),
+  }
+}
+
+///|
 /// Copies the retained steps in order, including departure and arrival.
 pub fn remove_no_turn_instructions(steps : ArrayView[RouteStep]) -> RouteSteps {
   let retained : RouteSteps = Array(capacity=steps.length())
-  let no_turn = @model.TurnInstruction::no_turn()
   for step in steps {
-    if step.maneuver.instruction == no_turn && !has_waypoint_type(step) {
-      continue
+    if should_keep_route_step(step) {
+      retained.push(copy_route_step(step))
     }
-    let maneuver = step.maneuver
-    retained.push({
-      ..step,
-      maneuver: { ..maneuver, instruction: maneuver.instruction, },
-      intersections: step.intersections.map(copy_intersection),
-    })
   }
 
   @base.assertion(
