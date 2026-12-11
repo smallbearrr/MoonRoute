@@ -1,0 +1,1 @@
+local function item(rank,name) return setmetatable({rank=rank,name=name},{__lt=function(a,b) return a.rank<b.rank end}) end; local t={item(2,"b"),item(1,"a")}; table.sort(t); print(t[1].name,t[2].name)

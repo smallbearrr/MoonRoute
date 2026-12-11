@@ -1,0 +1,1 @@
+print(math.type(math.floor(3.7)),math.type(math.floor(3.0)))

@@ -1,0 +1,8 @@
+true	nil
+north,south
+a|b|c
+a,b|(c);d
+true	false
+80.45	30
+1.0668	2.5
+

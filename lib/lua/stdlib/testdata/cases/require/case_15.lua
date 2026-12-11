@@ -1,0 +1,1 @@
+package.path="./mods/?.lua"; package.preload.once=function() once_count=(once_count or 0)+1; return {count=once_count} end; local a=require("once"); local b=require("once"); print(a.count,b.count,once_count)

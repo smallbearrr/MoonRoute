@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/lua/stdlib"
+
+import {
+  "smallbearrr/moonroute/lib/lua/vm",
+}
+
+// Values
+pub fn open_all(@vm.State) -> Unit
+
+pub fn open_io(@vm.State) -> Unit
+
+pub fn open_math(@vm.State) -> Unit
+
+pub fn open_os(@vm.State) -> Unit
+
+pub fn open_package(@vm.State) -> Unit
+
+pub fn open_string(@vm.State) -> Unit
+
+pub fn open_table(@vm.State) -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
