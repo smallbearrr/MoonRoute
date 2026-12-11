@@ -1,9 +1,13 @@
 supported_targets = "native"
 
 import {
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/sorted_set",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/ebg",
   "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/intersection",
   "smallbearrr/moonroute/src/model",
 }
 
