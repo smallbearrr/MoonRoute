@@ -66,6 +66,7 @@ test "portable file access and platform defaults" {
   assert_eq(operating_system(), 0)
   assert_eq(is_little_endian(), Some(true))
   assert_eq(pointer_bytes(), 4)
+  assert_eq(hardware_concurrency(), 0U)
   assert_eq(shm_process_id(), 0)
   assert_eq(local_time("UTC", 0L).unwrap().utc_offset_seconds, 0)
   assert_eq(local_time("", 0L).unwrap().year, 1970)
