@@ -1,0 +1,8 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/path",
+  "smallbearrr/moonroute/lib/lua",
+  "smallbearrr/moonroute/src/platform",
+}
