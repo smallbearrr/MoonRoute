@@ -2,7 +2,32 @@ supported_targets = "native"
 
 import {
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/path",
   "smallbearrr/moonroute/lib/lua",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/src/profile_api",
 }
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/encoding/utf8",
+  "smallbearrr/moonroute/lib/lua",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/profile_api",
+} for "test"

@@ -25,6 +25,16 @@ pub fn fs_path_status(path : String) -> Int32 {
 }
 
 ///|
+/// Returns the canonical absolute path of an existing file or directory.
+/// Native resolves symlinks. The portable backend normalizes from the virtual root.
+pub fn fs_realpath(path : String) -> String raise {
+  if path.contains_code_unit(0) {
+    raise @base.exception("cannot resolve a path containing a NUL character")
+  }
+  fs_realpath_impl(path)
+}
+
+///|
 /// Removes an empty directory. The portable backend returns 0 on success or
 /// a negative errno value on failure.
 pub fn fs_rmdir(path : String) -> Int32 {

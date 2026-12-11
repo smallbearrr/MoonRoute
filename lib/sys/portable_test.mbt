@@ -114,3 +114,24 @@ test "portable file access and platform defaults" {
   assert_true(system_v_lock_fails)
   vfs_clear()
 }
+
+///|
+test "portable realpath normalizes existing paths from the virtual root" {
+  @sys.vfs_clear()
+  defer @sys.vfs_clear()
+  let relative = "./folder//temporary/../file"
+  @sys.vfs_put(relative, b"data")
+  assert_eq(@sys.fs_realpath(relative), "/folder/file")
+  let absolute = "//folder/../../file"
+  @sys.vfs_put(absolute, b"data")
+  assert_eq(@sys.fs_realpath(absolute), "/file")
+  assert_eq(@sys.fs_realpath("."), "/")
+  let error = try {
+    ignore(@sys.fs_realpath("folder/missing"))
+    None
+  } catch {
+    @base.Exception::Exception(message) => Some(message)
+    error => raise error
+  }
+  assert_eq(error, Some("cannot resolve path 'folder/missing' (errno 2)"))
+}

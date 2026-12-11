@@ -4,6 +4,14 @@
 priv struct CompressorTestEnvironment {
   properties : @model.ProfileProperties
   turn_callback : (@profile_api.ExtractionTurn) -> Unit
+  scripting_state : @profile_api.ScriptingEnvironmentState
+}
+
+///|
+impl @profile_api.ScriptingEnvironment for CompressorTestEnvironment with fn state(
+  self,
+) {
+  self.scripting_state
 }
 
 ///|
@@ -169,14 +177,15 @@ fn compatible(
 fn compress_test_graph(
   graph : @model.NodeBasedDynamicGraph,
   annotations : ArrayView[@model.NodeBasedEdgeAnnotation],
-) -> Unit raise @base.Exception {
+) -> Unit raise {
   let environment : CompressorTestEnvironment = {
     properties: @model.ProfileProperties::new(),
     turn_callback: _ => (),
+    scripting_state: @profile_api.ScriptingEnvironmentState::new(),
   }
   @ebg.GraphCompressor::new().compress(
     environment,
-    @profile_api.ScriptingEnvironmentState::new(),
+    @profile_api.ScriptingEnvironment::state(environment),
     [],
     [],
     graph,
@@ -306,6 +315,7 @@ test "contracting an obstacle node updates directional geometry and turn paths" 
   let turns : Array[(@base.NodeID, @base.NodeID, @base.NodeID, Bool)] = []
   let environment : CompressorTestEnvironment = {
     properties: { ..@model.ProfileProperties::new(), weight_precision: 2, },
+    scripting_state: @profile_api.ScriptingEnvironmentState::new(),
     turn_callback: turn => {
       turns.push((turn.from, turn.via, turn.to, turn.has_traffic_light))
       if turn.has_traffic_light {
@@ -314,7 +324,7 @@ test "contracting an obstacle node updates directional geometry and turn paths" 
       }
     },
   }
-  let state = @profile_api.ScriptingEnvironmentState::new()
+  let state = @profile_api.ScriptingEnvironment::state(environment)
   state.obstacle_map.emplace(1, 2, @osm_ext.Obstacle::new(Stop))
   state.obstacle_map.emplace(0, 1, @osm_ext.Obstacle::new(TrafficSignals))
   let restriction = @model.TurnRestriction::new(

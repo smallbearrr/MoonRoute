@@ -27,6 +27,19 @@ int32_t moonroute_fs_path_status(moonbit_bytes_t path) {
 }
 
 MOONBIT_FFI_EXPORT
+moonbit_bytes_t moonroute_fs_realpath(moonbit_bytes_t path,
+                                      int32_t *error_number) {
+  char *resolved = realpath((const char *)path, NULL);
+  *error_number = resolved == NULL ? errno : 0;
+  const char *text = resolved == NULL ? strerror(*error_number) : resolved;
+  size_t length = strlen(text);
+  moonbit_bytes_t result = moonbit_make_bytes(length, 0);
+  memcpy(result, text, length);
+  free(resolved);
+  return result;
+}
+
+MOONBIT_FFI_EXPORT
 int32_t moonroute_fs_rmdir(moonbit_bytes_t path) {
   return rmdir((const char *)path) < 0 ? -errno : 0;
 }

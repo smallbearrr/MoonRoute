@@ -3,6 +3,12 @@ import {
   "smallbearrr/moonroute/src/base",
 }
 
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "smallbearrr/moonroute/src/base",
+} for "test"
+
 options(
   targets: {
     "fileio_native.mbt": [ "native" ],
