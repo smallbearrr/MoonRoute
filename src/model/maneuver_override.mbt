@@ -39,7 +39,7 @@ pub impl Hash for NodeBasedTurn with fn hash_combine(self, hasher) {
 
 ///|
 pub(all) struct UnresolvedManeuverOverride {
-  turn_path : TurnPath
+  mut turn_path : TurnPath
   instruction_node : @base.NodeID
   override_type : TurnTypeEnum
   direction : DirectionModifierEnum
