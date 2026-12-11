@@ -1,32 +1,19 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/fingerprint.hpp, src/util/fingerprint.cpp
+// MoonRoute infrastructure, no OSRM source.
 
 ///|
-extern "c" fn operating_system_ffi() -> Int32 = "moonroute_operating_system"
-
-///|
-extern "c" fn byte_order_ffi() -> Int32 = "moonroute_byte_order"
-
-///|
-extern "c" fn pointer_bytes_ffi() -> Int32 = "moonroute_pointer_bytes"
-
-///|
-/// Returns 1 for Linux, 2 for Windows, 3 for macOS, 4 for FreeBSD, and 0 for unknown systems.
+/// Returns 1 for Linux, 2 for Windows, 3 for macOS, 4 for FreeBSD, and 0 for unknown systems, including targets without a host OS.
 pub fn operating_system() -> Int32 {
-  operating_system_ffi()
+  operating_system_impl()
 }
 
 ///|
-/// Returns whether the target is little-endian, or `None` for unknown byte order.
+/// Returns whether the target is little-endian, or `None` for unknown byte order. Targets without a host OS use little-endian order.
 pub fn is_little_endian() -> Bool? {
-  match byte_order_ffi() {
-    1 => Some(true)
-    2 => Some(false)
-    _ => None
-  }
+  is_little_endian_impl()
 }
 
 ///|
-/// Returns the size in bytes of a native pointer.
+/// Returns the size in bytes of a native pointer, or 4 on other targets.
 pub fn pointer_bytes() -> Int32 {
-  pointer_bytes_ffi()
+  pointer_bytes_impl()
 }

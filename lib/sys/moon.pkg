@@ -1,11 +1,33 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/encoding/utf8",
   "smallbearrr/moonroute/src/base",
 }
 
 options(
+  targets: {
+    "fileio_native.mbt": [ "native" ],
+    "fileio_portable.mbt": [ "not", "native" ],
+    "stat_native.mbt": [ "native" ],
+    "stat_portable.mbt": [ "not", "native" ],
+    "fsutil_native.mbt": [ "native" ],
+    "fsutil_portable.mbt": [ "not", "native" ],
+    "isatty_native.mbt": [ "native" ],
+    "isatty_portable.mbt": [ "not", "native" ],
+    "meminfo_native.mbt": [ "native" ],
+    "meminfo_portable.mbt": [ "not", "native" ],
+    "platform_info_native.mbt": [ "native" ],
+    "platform_info_portable.mbt": [ "not", "native" ],
+    "tz_native.mbt": [ "native" ],
+    "tz_portable.mbt": [ "not", "native" ],
+    "shm_native.mbt": [ "native" ],
+    "shm_portable.mbt": [ "not", "native" ],
+    "sysv_shm_native.mbt": [ "native" ],
+    "sysv_shm_portable.mbt": [ "not", "native" ],
+    "vfs_native.mbt": [ "native" ],
+    "vfs_portable.mbt": [ "not", "native" ],
+    "portable_test.mbt": [ "not", "native" ],
+    "vfs_native_test.mbt": [ "native" ],
+  },
   "native-stub": [
     "isatty_stub.c",
     "platform_info.c",

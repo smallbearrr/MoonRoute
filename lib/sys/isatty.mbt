@@ -1,9 +1,7 @@
-// Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/isatty.hpp
+// MoonRoute infrastructure, no OSRM source.
 
 ///|
-extern "c" fn stdout_isatty_ffi() -> Bool = "moonroute_stdout_isatty"
-
-///|
+/// Returns false on targets without a host terminal.
 pub fn stdout_isatty() -> Bool {
-  stdout_isatty_ffi()
+  stdout_isatty_impl()
 }
