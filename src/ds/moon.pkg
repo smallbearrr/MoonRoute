@@ -1,14 +1,12 @@
 import {
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/lib/sys",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/buffer",
   "moonbitlang/core/int",
   "moonbitlang/core/json",
 }
-
-import {
-  "moonbitlang/core/buffer",
-} for "test"
 
 supported_targets = "native"
