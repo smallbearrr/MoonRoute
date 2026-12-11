@@ -2,8 +2,14 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/platform",
   "smallbearrr/moonroute/lib/sys",
+  "moonbitlang/core/ref",
 }
 
 supported_targets = "native"
