@@ -247,6 +247,11 @@ pub fn[T] VectorView::new(
 }
 
 ///|
+pub fn[T] VectorView::copy(self : VectorView[T]) -> VectorView[T] {
+  { data: self.data, offset: self.offset, length: self.length, }
+}
+
+///|
 pub fn[T] VectorView::reset(
   self : VectorView[T],
   data : Array[T],
