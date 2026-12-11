@@ -5,6 +5,9 @@ import {
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/mld_data",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/lib/sys",
+  "moonbitlang/core/math",
 }
 
 supported_targets = "native"
