@@ -1,93 +1,44 @@
 ///|
-#borrow(path)
-extern "c" fn fs_mkdir_ffi(path : Bytes) -> Int32 = "moonroute_fs_mkdir"
 
 ///|
-#borrow(path)
-extern "c" fn fs_directory_ffi(path : Bytes) -> Int32 = "moonroute_fs_directory"
-
-///|
-#borrow(path)
-extern "c" fn fs_path_status_ffi(path : Bytes) -> Int32 = "moonroute_fs_path_status"
-
-///|
-#borrow(path)
-extern "c" fn fs_rmdir_ffi(path : Bytes) -> Int32 = "moonroute_fs_rmdir"
-
-///|
-extern "c" fn fs_getuid_ffi() -> UInt32 = "moonroute_fs_getuid"
-
-///|
-#borrow(name, result)
-extern "c" fn fs_getenv_ffi(name : Bytes, result : Bytes) -> Int32 = "moonroute_fs_getenv"
-
-///|
-#borrow(name, value)
-extern "c" fn fs_setenv_ffi(
-  name : Bytes,
-  value : Bytes,
-  unset : Int32,
-) -> Int32 = "moonroute_fs_setenv"
-
-///|
-fn nul_string(value : String) -> Bytes {
-  @utf8.encode(value) + Bytes::make(1, 0)
-}
-
-///|
+/// Returns the user ID, or 0 on targets without a host user ID.
 pub fn fs_getuid() -> UInt32 {
-  fs_getuid_ffi()
+  fs_getuid_impl()
 }
 
 ///|
+/// Creates a directory. Returns 0 on success or a negative errno value on
+/// failure. The portable backend keeps directories in memory.
 pub fn fs_mkdir(path : String) -> Int32 {
-  fs_mkdir_ffi(nul_string(path))
+  fs_mkdir_impl(path)
 }
 
 ///|
 pub fn fs_is_directory(path : String) -> Bool raise {
-  let result = fs_directory_ffi(nul_string(path))
-  if result < 0 {
-    raise @base.exception("directory query failed with errno {(-result)}")
-  }
-  result == 1
+  fs_is_directory_impl(path)
 }
 
 ///|
+/// Returns 0 for an existing path, -2 for a missing path, or a negative errno.
 pub fn fs_path_status(path : String) -> Int32 {
-  fs_path_status_ffi(nul_string(path))
+  fs_path_status_impl(path)
 }
 
 ///|
+/// Removes an empty directory. The portable backend returns 0 on success or
+/// a negative errno value on failure.
 pub fn fs_rmdir(path : String) -> Int32 {
-  fs_rmdir_ffi(nul_string(path))
+  fs_rmdir_impl(path)
 }
 
 ///|
+/// Returns the environment value, or `None` on targets without a host environment.
 pub fn fs_getenv(name : String) -> String? {
-  let result = Bytes::make(4096, 0)
-  let length = fs_getenv_ffi(nul_string(name), result)
-  if length < 0 {
-    None
-  } else {
-    Some(@utf8.decode(result[0:length]) catch { _ => "" })
-  }
+  fs_getenv_impl(name)
 }
 
 ///|
+/// Sets or unsets an environment value. Targets without a host environment raise an exception.
 pub fn fs_setenv(name : String, value : String?) -> Unit raise {
-  let encoded_name = nul_string(name)
-  let encoded_value = nul_string(value.unwrap_or(""))
-  let result = fs_setenv_ffi(
-    encoded_name,
-    encoded_value,
-    if value is None {
-      1
-    } else {
-      0
-    },
-  )
-  if result < 0 {
-    raise @base.exception("environment update failed with errno {(-result)}")
-  }
+  fs_setenv_impl(name, value)
 }

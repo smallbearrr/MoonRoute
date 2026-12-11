@@ -1,0 +1,145 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/lib/sys"
+
+// Values
+pub const FILEIO_CACHE_NOCACHE : Int32 = 1
+
+pub const FILEIO_CACHE_RDAHEAD : Int32 = 2
+
+pub fn fileio_close(Int32) -> Unit raise
+
+pub fn fileio_open(String, Bool, Bool, Bool, Bool, Bool) -> Int32 raise
+
+pub fn fileio_platform() -> FileIOPlatform
+
+pub fn fileio_read(Int32, Bytes, Int64) -> Int64 raise
+
+pub fn fileio_remove(String) -> Unit raise
+
+pub fn fileio_seek(Int32, Int64) -> Int64 raise
+
+pub fn fileio_set_cache(Int32, Int32, Int32) -> Unit raise
+
+pub fn fileio_write(Int32, Bytes, Int64) -> Int64 raise
+
+pub fn fs_getenv(String) -> String?
+
+pub fn fs_getuid() -> UInt32
+
+pub fn fs_is_directory(String) -> Bool raise
+
+pub fn fs_mkdir(String) -> Int32
+
+pub fn fs_path_status(String) -> Int32
+
+pub fn fs_rmdir(String) -> Int32
+
+pub fn fs_setenv(String, String?) -> Unit raise
+
+pub fn fstat_descriptor(Int32) -> (Int64, Bool) raise
+
+pub fn is_little_endian() -> Bool?
+
+pub fn is_regular_file(String) -> Bool raise
+
+pub fn local_time(String, Int64) -> LocalTime?
+
+pub fn operating_system() -> Int32
+
+pub fn peak_resident_memory_bytes() -> UInt64?
+
+pub fn pointer_bytes() -> Int32
+
+pub fn shm_cond_broadcast(Int64) -> Unit raise
+
+pub fn shm_cond_init(Int64) -> Unit raise
+
+pub fn shm_cond_offset() -> Int32 raise
+
+pub fn shm_cond_wait(Int64, Int64) -> Unit raise
+
+pub fn shm_lock_file(Int32) -> Unit raise
+
+pub fn shm_map(Int32, Int64) -> Int64 raise
+
+pub fn shm_mutex_init(Int64) -> Unit raise
+
+pub fn shm_mutex_lock(Int64) -> Unit raise
+
+pub fn shm_mutex_unlock(Int64) -> Unit raise
+
+pub fn shm_open(String, create? : Bool, read_only? : Bool) -> Int32 raise
+
+pub fn shm_process_id() -> Int32
+
+pub fn shm_read(Int64, Int32, Bytes, Int32) -> Unit raise
+
+pub fn shm_resize(Int32, Int64) -> Unit raise
+
+pub fn shm_sync_size() -> Int32 raise
+
+pub fn shm_unlink(String) -> Unit raise
+
+pub fn shm_unmap(Int64, Int64) -> Unit raise
+
+pub fn shm_write(Int64, Int32, Bytes, Int32) -> Unit raise
+
+pub fn sleep_millis(Int32) -> Unit
+
+pub fn stat_path(String) -> (Int64, Bool) raise
+
+pub fn stdout_isatty() -> Bool
+
+pub fn sysv_key(String, UInt16) -> Int32 raise
+
+pub fn sysv_shm_lock(Int32) -> Int32 raise
+
+pub fn sysv_shm_remove(Int32) -> Bool raise
+
+pub fn sysv_shm_stat(Int32) -> (Int64, Int64) raise
+
+pub fn sysv_shm_stat_result(Int32) -> (Int64, Int64, Int32) raise
+
+pub fn sysv_shmat(Int32, Bool) -> Int64 raise
+
+pub fn sysv_shmdt(Int64) -> Unit raise
+
+pub fn sysv_shmget(Int32, Int64, Bool) -> Int32 raise
+
+pub fn vfs_clear() -> Unit
+
+pub fn vfs_enabled() -> Bool
+
+pub fn vfs_get(String) -> Bytes?
+
+pub fn vfs_list() -> Array[String]
+
+pub fn vfs_put(String, Bytes) -> Unit
+
+pub fn vfs_remove(String) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Compare, Eq)
+pub(all) enum FileIOPlatform {
+  OtherPlatform
+  Linux
+  MacOS
+  FreeBSD
+  Windows
+}
+
+pub(all) struct LocalTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  hour : Int32
+  minute : Int32
+  second : Int32
+  utc_offset_seconds : Int32
+}
+
+// Type aliases
+
+// Traits

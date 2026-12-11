@@ -1,188 +1,84 @@
 ///|
-
-///|
-#borrow(name)
-extern "c" fn shm_open_ffi(name : Bytes, mode : Int32) -> Int32 = "moonroute_shm_open"
-
-///|
-extern "c" fn shm_lock_file_ffi(descriptor : Int32) -> Int32 = "moonroute_shm_lock_file"
-
-///|
-extern "c" fn shm_resize_ffi(descriptor : Int32, size : Int64) -> Int32 = "moonroute_shm_resize"
-
-///|
-extern "c" fn shm_map_ffi(descriptor : Int32, size : Int64) -> Int64 = "moonroute_shm_map"
-
-///|
-extern "c" fn shm_unmap_ffi(address : Int64, size : Int64) -> Int32 = "moonroute_shm_unmap"
-
-///|
-
-///|
-#borrow(name)
-extern "c" fn shm_unlink_ffi(name : Bytes) -> Int32 = "moonroute_shm_unlink"
-
-///|
-extern "c" fn shm_cond_offset_ffi() -> Int32 = "moonroute_shm_cond_offset"
-
-///|
-extern "c" fn shm_sync_size_ffi() -> Int32 = "moonroute_shm_sync_size"
-
-///|
-extern "c" fn shm_mutex_init_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_init"
-
-///|
-extern "c" fn shm_cond_init_ffi(address : Int64) -> Int32 = "moonroute_shm_cond_init"
-
-///|
-extern "c" fn shm_mutex_lock_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_lock"
-
-///|
-extern "c" fn shm_mutex_unlock_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_unlock"
-
-///|
-extern "c" fn shm_cond_wait_ffi(condition : Int64, mutex : Int64) -> Int32 = "moonroute_shm_cond_wait"
-
-///|
-extern "c" fn shm_cond_broadcast_ffi(condition : Int64) -> Int32 = "moonroute_shm_cond_broadcast"
-
-///|
-extern "c" fn shm_process_id_ffi() -> Int32 = "moonroute_shm_process_id"
-
-///|
-#borrow(bytes)
-extern "c" fn shm_read_ffi(
-  address : Int64,
-  offset : Int32,
-  bytes : Bytes,
-  size : Int32,
-) -> Int32 = "moonroute_shm_read"
-
-///|
-#borrow(bytes)
-extern "c" fn shm_write_ffi(
-  address : Int64,
-  offset : Int32,
-  bytes : Bytes,
-  size : Int32,
-) -> Int32 = "moonroute_shm_write"
-
-///|
+/// Shared memory operations raise an exception on targets without shared memory.
 pub fn shm_open(
   name : String,
   create~ : Bool = false,
   read_only~ : Bool = false,
 ) -> Int32 raise {
-  let encoded = @utf8.encode(name) + Bytes::make(1, 0)
-  let mode = if read_only { 0 } else if create { 2 } else { 1 }
-  let result = shm_open_ffi(encoded, mode)
-  if result < 0 {
-    raise @base.exception(
-      "shared memory open failed with errno \{(-result).to_string()}",
-    )
-  }
-  result
+  shm_open_impl(name, create~, read_only~)
 }
 
 ///|
 pub fn shm_lock_file(descriptor : Int32) -> Unit raise {
-  let result = shm_lock_file_ffi(descriptor)
-  if result < 0 {
-    raise @base.exception(
-      "shared memory file lock failed with errno \{(-result).to_string()}",
-    )
-  }
+  shm_lock_file_impl(descriptor)
 }
 
 ///|
 pub fn shm_resize(descriptor : Int32, size : Int64) -> Unit raise {
-  let result = shm_resize_ffi(descriptor, size)
-  if result < 0 {
-    raise @base.exception(
-      "shared memory resize failed with errno \{(-result).to_string()}",
-    )
-  }
+  shm_resize_impl(descriptor, size)
 }
 
 ///|
 pub fn shm_map(descriptor : Int32, size : Int64) -> Int64 raise {
-  let result = shm_map_ffi(descriptor, size)
-  if result == 0L {
-    raise @base.exception("shared memory map failed")
-  }
-  result
+  shm_map_impl(descriptor, size)
 }
 
 ///|
 pub fn shm_unmap(address : Int64, size : Int64) -> Unit raise {
-  if shm_unmap_ffi(address, size) < 0 {
-    raise @base.exception("shared memory unmap failed")
-  }
+  shm_unmap_impl(address, size)
 }
 
 ///|
 pub fn shm_unlink(name : String) -> Unit raise {
-  let encoded = @utf8.encode(name) + Bytes::make(1, 0)
-  if shm_unlink_ffi(encoded) < 0 {
-    raise @base.exception("shared memory unlink failed")
-  }
+  shm_unlink_impl(name)
 }
 
 ///|
-pub fn shm_cond_offset() -> Int32 {
-  shm_cond_offset_ffi()
+/// Returns the condition field offset. Raises when shared memory is unavailable.
+pub fn shm_cond_offset() -> Int32 raise {
+  shm_cond_offset_impl()
 }
 
 ///|
-pub fn shm_sync_size() -> Int32 {
-  shm_sync_size_ffi()
+/// Returns the synchronization layout size. Raises when shared memory is unavailable.
+pub fn shm_sync_size() -> Int32 raise {
+  shm_sync_size_impl()
 }
 
 ///|
 pub fn shm_mutex_init(address : Int64) -> Unit raise {
-  if shm_mutex_init_ffi(address) < 0 {
-    raise @base.exception("shared mutex initialization failed")
-  }
+  shm_mutex_init_impl(address)
 }
 
 ///|
 pub fn shm_cond_init(address : Int64) -> Unit raise {
-  if shm_cond_init_ffi(address) < 0 {
-    raise @base.exception("shared condition initialization failed")
-  }
+  shm_cond_init_impl(address)
 }
 
 ///|
 pub fn shm_mutex_lock(address : Int64) -> Unit raise {
-  if shm_mutex_lock_ffi(address) < 0 {
-    raise @base.exception("shared mutex lock failed")
-  }
+  shm_mutex_lock_impl(address)
 }
 
 ///|
 pub fn shm_mutex_unlock(address : Int64) -> Unit raise {
-  if shm_mutex_unlock_ffi(address) < 0 {
-    raise @base.exception("shared mutex unlock failed")
-  }
+  shm_mutex_unlock_impl(address)
 }
 
 ///|
 pub fn shm_cond_wait(condition : Int64, mutex : Int64) -> Unit raise {
-  if shm_cond_wait_ffi(condition, mutex) < 0 {
-    raise @base.exception("shared condition wait failed")
-  }
+  shm_cond_wait_impl(condition, mutex)
 }
 
 ///|
 pub fn shm_cond_broadcast(condition : Int64) -> Unit raise {
-  if shm_cond_broadcast_ffi(condition) < 0 {
-    raise @base.exception("shared condition broadcast failed")
-  }
+  shm_cond_broadcast_impl(condition)
 }
 
 ///|
+/// Returns 0 on targets without a host process ID.
 pub fn shm_process_id() -> Int32 {
-  shm_process_id_ffi()
+  shm_process_id_impl()
 }
 
 ///|
@@ -192,9 +88,7 @@ pub fn shm_read(
   bytes : Bytes,
   size : Int32,
 ) -> Unit raise {
-  if shm_read_ffi(address, offset, bytes, size) < 0 {
-    raise @base.exception("shared memory read failed")
-  }
+  shm_read_impl(address, offset, bytes, size)
 }
 
 ///|
@@ -204,7 +98,5 @@ pub fn shm_write(
   bytes : Bytes,
   size : Int32,
 ) -> Unit raise {
-  if shm_write_ffi(address, offset, bytes, size) < 0 {
-    raise @base.exception("shared memory write failed")
-  }
+  shm_write_impl(address, offset, bytes, size)
 }
