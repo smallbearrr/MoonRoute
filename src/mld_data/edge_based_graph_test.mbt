@@ -76,3 +76,27 @@ test "input edges order by endpoints and graph searches use distance" {
   assert_eq(graph.find_smallest_edge(0, 1), 1)
   assert_eq(graph.find_smallest_edge(1, 0), @base.SPECIAL_EDGEID)
 }
+
+///|
+test "edge preparation supports caller-selected output edge type" {
+  let edge = @model.EdgeBasedEdge::with_values(
+    1,
+    2,
+    7,
+    @base.to_alias(5),
+    @base.to_alias(9),
+    @base.to_alias(1.5),
+    true,
+    false,
+  )
+  let prepared : Array[@model.EdgeBasedEdge] = @mld_data.prepare_edges_for_usage_in_graph([
+      edge,
+    ],
+  )
+  assert_eq(prepared.length(), 1)
+  assert_eq(prepared[0].source, 1U)
+  assert_eq(prepared[0].target, 2U)
+  assert_eq(@base.from_alias(prepared[0].data.weight), 5)
+  assert_true(prepared[0].data.forward)
+  assert_false(prepared[0].data.backward)
+}
