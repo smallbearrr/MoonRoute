@@ -1,9 +1,12 @@
 import {
   "moonbitlang/core/encoding/utf8",
+  "smallbearrr/moonroute/lib/lua/vm",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_guidance",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/src/platform",
 }
 
