@@ -2,8 +2,13 @@ supported_targets = "native"
 
 import {
   "moonbitlang/core/double",
+  "moonbitlang/core/float",
   "moonbitlang/core/math",
   "smallbearrr/moonroute/lib/geometry",
   "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
   "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/model",
 }
