@@ -2,7 +2,12 @@ supported_targets = "native"
 
 import {
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_datafacade" @datafacade,
   "smallbearrr/moonroute/src/engine_types",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/model",
 }
+
+import {
+  "smallbearrr/moonroute/src/ds",
+} for "test"
