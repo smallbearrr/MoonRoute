@@ -40,12 +40,20 @@ pub fn size_t_(input : BytesView, position : Ref[Int32]) -> UInt64? {
 }
 
 ///|
+/// Values above the index range still parse and fail coordinate validation.
+fn parameter_index(value : UInt64) -> Int32 {
+  if value > 2147483647UL {
+    2147483647
+  } else {
+    value.to_int()
+  }
+}
+
+///|
 fn parse_indices(input : BytesView, position : Ref[Int32]) -> Array[Int32]? {
   let indices = []
   if parse_separated(input, position, b';', indices, () => {
-      parse_unsigned(input, position, 2147483647U).map(value => {
-        value.reinterpret_as_int()
-      })
+      size_t_(input, position).map(parameter_index)
     }) {
     Some(indices)
   } else {

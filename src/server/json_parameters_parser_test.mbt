@@ -34,19 +34,16 @@ fn[T] check_accepted(
 }
 
 ///|
-fn[T] check_url(
-  rule : (BytesView, Ref[Int32], T) -> Bool raise @base.Exception,
-  query : String,
-  params : T,
-) -> T raise {
+fn[T : @server.Parameter] check_url(query : String) -> T raise {
   let input = @utf8.encode(query)
   let position = Ref(0)
-  let matched = rule(input[:], position, params) catch {
-    @base.Exception(message) => fail(message)
-  }
-  assert_true(matched)
+  let parsed : T? = @server.parse_parameters_at(input[:], position)
+  assert_true(
+    parsed is Some(_),
+    msg="expected to parse at byte \{position.val}: " + query,
+  )
   assert_eq(position.val, input.length())
-  params
+  parsed.unwrap()
 }
 
 ///|
@@ -134,20 +131,14 @@ test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/n
   let json = check_accepted(
     @server.parse_json_nearest_parameters, "{\"coordinates\": [[1.1,2.2]]}",
   )
-  let url = check_url(
-    @server.nearest_root_rule,
-    "1.1,2.2",
-    @engine_api.NearestParameters::new(),
-  )
+  let url : @engine_api.NearestParameters = check_url("1.1,2.2")
   assert_eq(json.number_of_results, url.number_of_results)
 }
 
 ///|
 test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/nearest_json_matches_url_parsing" {
-  let url = check_url(
-    @server.nearest_root_rule,
+  let url : @engine_api.NearestParameters = check_url(
     "1.1,2.2;3.3,4.4?number=5",
-    @engine_api.NearestParameters::new(),
   )
   let json = check_accepted(
     @server.parse_json_nearest_parameters, "{\"coordinates\": [[1.1,2.2],[3.3,4.4]], \"number\": 5}",
@@ -229,20 +220,14 @@ test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/m
   let json = check_accepted(
     @server.parse_json_match_parameters, "{\"coordinates\": [[1.1,2.2],[3.3,4.4]]}",
   )
-  let url = check_url(
-    @server.match_root_rule,
-    "1.1,2.2;3.3,4.4",
-    @engine_api.MatchParameters::new(),
-  )
+  let url : @engine_api.MatchParameters = check_url("1.1,2.2;3.3,4.4")
   assert_true(json == url)
 }
 
 ///|
 test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/match_json_matches_url_parsing" {
-  let url = check_url(
-    @server.match_root_rule,
+  let url : @engine_api.MatchParameters = check_url(
     "1.1,2.2;3.3,4.4?timestamps=1;2&gaps=ignore&tidy=true&overview=false",
-    @engine_api.MatchParameters::new(),
   )
   let json = check_accepted(
     @server.parse_json_match_parameters,
@@ -282,20 +267,14 @@ test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/p
     @server.parse_json_route_parameters,
     "{\"coordinates\": \"" + polyline + "\"}",
   )
-  let url = check_url(
-    @server.route_root_rule,
-    polyline,
-    @engine_api.RouteParameters::new(),
-  )
+  let url : @engine_api.RouteParameters = check_url(polyline)
   assert_true(json.base.coordinates == url.base.coordinates)
 }
 
 ///|
 test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/json_matches_url_parsing" {
-  let url = check_url(
-    @server.route_root_rule,
+  let url : @engine_api.RouteParameters = check_url(
     "1.1,2.2;3.3,4.4?steps=true&overview=false",
-    @engine_api.RouteParameters::new(),
   )
   let json = check_accepted(
     @server.parse_json_route_parameters, "{\"coordinates\": [[1.1,2.2],[3.3,4.4]], \"steps\": true, \"overview\": \"false\"}",
@@ -333,11 +312,7 @@ test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/c
     @server.parse_json_route_parameters,
     "{\"coordinates\": \"" + polyline + "\"}",
   )
-  let url = check_url(
-    @server.route_root_rule,
-    polyline,
-    @engine_api.RouteParameters::new(),
-  )
+  let url : @engine_api.RouteParameters = check_url(polyline)
   assert_true(json.base.coordinates == url.base.coordinates)
   for
     body in [
@@ -514,16 +489,8 @@ test "unit_tests/server/json_parameters_parser.cpp::api_json_parameters_parser/r
     .repeat(@engine_datafacade.ENCODED_SEGMENT_HINT_SIZE)
     .to_owned()
   let query = "1,2;3,4?hints=" + hint + ";" + hint
-  let lhs = check_url(
-    @server.route_root_rule,
-    query,
-    @engine_api.RouteParameters::new(),
-  )
-  let rhs = check_url(
-    @server.route_root_rule,
-    query,
-    @engine_api.RouteParameters::new(),
-  )
+  let lhs : @engine_api.RouteParameters = check_url(query)
+  let rhs : @engine_api.RouteParameters = check_url(query)
   assert_eq(lhs.base.hints.length(), 2)
   assert_true(lhs == rhs)
 }
@@ -599,19 +566,15 @@ test "JSON indices above UInt64 are rejected by the parser" {
 
 ///|
 test "match and trip root rules compose the shared and service options" {
-  let matched = check_url(
-    @server.match_root_rule,
+  let matched : @engine_api.MatchParameters = check_url(
     "1,2;3,4.json?timestamps=9&timestamps=1;2&gaps=split&tidy=false&steps=true",
-    @engine_api.MatchParameters::new(),
   )
   assert_eq(matched.timestamps, [1U, 2U])
   assert_true(matched.gaps is Split)
   assert_false(matched.tidy)
   assert_true(matched.route.steps)
-  let trip = check_url(
-    @server.trip_root_rule,
+  let trip : @engine_api.TripParameters = check_url(
     "1,2;3,4.0.flatbuffers?roundtrip=false&source=first&destination=last&steps=true",
-    @engine_api.TripParameters::new(),
   )
   assert_false(trip.roundtrip)
   assert_true(trip.source is First)
