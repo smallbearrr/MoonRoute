@@ -1,0 +1,33 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/sorted_set",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/osm_ext",
+}
+
+import {
+  "moonbitlang/core/sorted_set",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/osm_ext",
+} for "test"
+
+options(
+  targets: {
+    "diagnostics_debug.mbt": [ "debug" ],
+    "diagnostics_release.mbt": [ "release" ],
+    "mesh_diagnostics_test.mbt": [ "debug" ],
+  },
+)
