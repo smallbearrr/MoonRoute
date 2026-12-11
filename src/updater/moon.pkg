@@ -2,6 +2,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/string",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/lib/sys",
 }
 
