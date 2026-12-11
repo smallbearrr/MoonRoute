@@ -6,6 +6,23 @@ fn coordinate(lon : Int32, lat : Int32) -> @geo.Coordinate {
 }
 
 ///|
+test "coordinate extractor reads coordinates appended after construction" {
+  let graph = @model.with_nodes(2U)
+  ignore(@model.insert_edge(graph, 0U, 1U, @model.NodeBasedEdgeData::new()))
+  let edge = @model.find_edge(graph, 0U, 1U)
+  let start = coordinate(0, 0)
+  let end = coordinate(100, 50)
+  let coordinates = [start]
+  let extractor = @intersection.CoordinateExtractor::new(
+    graph,
+    @model.CompressedEdgeContainer::new(),
+    coordinates,
+  )
+  coordinates.push(end)
+  assert_eq(extractor.get_forward_coordinates_along_road(0U, edge), [start, end])
+}
+
+///|
 test "cached road trimming keeps the final segment selected by the cache" {
   let extractor = @intersection.CoordinateExtractor::new(
     @model.new(),
