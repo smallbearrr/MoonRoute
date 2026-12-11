@@ -10,4 +10,5 @@ import {
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/platform",
 }
