@@ -526,6 +526,7 @@ pub fn[T] VectorView::back(Self[T]) -> T
 pub fn[T] VectorView::begin(Self[T]) -> VectorViewIterator[T]
 pub fn[T] VectorView::cbegin(Self[T]) -> ConstVectorViewIterator[T]
 pub fn[T] VectorView::cend(Self[T]) -> ConstVectorViewIterator[T]
+pub fn[T] VectorView::copy(Self[T]) -> Self[T]
 pub fn[T] VectorView::data(Self[T]) -> ArrayView[T]
 pub fn[T] VectorView::empty(Self[T]) -> Bool
 pub fn[T] VectorView::end(Self[T]) -> VectorViewIterator[T]

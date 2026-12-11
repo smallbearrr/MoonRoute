@@ -89,6 +89,34 @@ test "reverse iterator difference follows reverse traversal" {
 }
 
 ///|
+test "vector view copy preserves its slice when the source is reset" {
+  let data = [10, 20, 30]
+  let source = @base.VectorView::new(data, offset=0, length=2)
+  let copy = source.copy()
+
+  source.reset(data, 1, 2)
+  assert_eq(copy.size(), 2)
+  assert_eq(copy[0], 10)
+  assert_eq(copy[1], 20)
+
+  source.reset_length(1)
+  assert_eq(copy.size(), 2)
+  assert_eq(copy[1], 20)
+}
+
+///|
+test "vector view copy shares element writes" {
+  let data = [10, 20]
+  let source = @base.VectorView::new(data)
+  let copy = source.copy()
+
+  source[0] = 11
+  assert_eq(copy[0], 11)
+  copy[1] = 21
+  assert_eq(source[1], 21)
+}
+
+///|
 test "iterator movement preserves saved positions" {
   let view = @base.VectorView::new([10, 20, 30])
   let mut forward = view.begin()
