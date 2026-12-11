@@ -5,4 +5,12 @@ import {
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/profile_api",
+  "moonbitlang/core/encoding/utf8",
 }
+
+import {
+  "smallbearrr/moonroute/src/ds",
+} for "test"
