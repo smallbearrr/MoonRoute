@@ -2,4 +2,6 @@ supported_targets = "native"
 
 import {
   "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_main",
+  "smallbearrr/moonroute/src/storage",
 }
