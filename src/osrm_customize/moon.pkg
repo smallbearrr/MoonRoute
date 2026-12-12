@@ -3,3 +3,7 @@ supported_targets = "native"
 import {
   "smallbearrr/moonroute/src/customize",
 }
+
+import {
+  "smallbearrr/moonroute/src/platform",
+} for "test"
