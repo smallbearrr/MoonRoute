@@ -6,6 +6,7 @@ import {
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/mld_data",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/platform",
   "smallbearrr/moonroute/src/updater",
   "smallbearrr/moonroute/lib/sys",
 }
