@@ -54,7 +54,15 @@ pub fn is_regular_file(String) -> Bool raise
 
 pub fn local_time(String, Int64) -> LocalTime?
 
+pub fn mem_alloc_zeroed(Int64) -> Int64 raise
+
+pub fn mem_free(Int64) -> Unit raise
+
 pub fn mlockall_current_future() -> Unit raise
+
+pub fn mmap_file_readonly(String) -> (Int64, Int64) raise
+
+pub fn munmap_file(Int64, Int64) -> Unit raise
 
 pub fn operating_system() -> Int32
 
