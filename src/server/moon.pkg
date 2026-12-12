@@ -3,6 +3,7 @@ import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/ref",
   "moonbitlang/core/string",
+  "smallbearrr/moonroute/lib/flatbuffers",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/engine_datafacade",
