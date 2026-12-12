@@ -2,15 +2,17 @@ supported_targets = "native"
 
 import {
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/area_mesh",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/ebg",
   "smallbearrr/moonroute/src/profile_api",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/guidance_analysis",
+  "smallbearrr/moonroute/src/restriction_graph",
   "moonbitlang/core/encoding/utf8",
 }
-
-import {
-  "smallbearrr/moonroute/src/ds",
-} for "test"

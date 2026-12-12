@@ -141,3 +141,10 @@ test "unit_tests/extractor/area/area_manager.cpp::area_manager_test/area_manager
   assert_eq(manager.m_way_relation.length(), 1)
   assert_eq(manager.m_node_relation.length(), 1)
 }
+
+///|
+test "AreaManager exposes its assembled buffer by reference" {
+  let manager = AreaManager::new(@osm_ext.ExtractionRelationContainer::new())
+  let buffer = manager.buffer()
+  assert_true(physical_equal(buffer, manager.buffer()))
+}

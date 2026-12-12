@@ -278,3 +278,8 @@ pub fn AreaManager::complete_relation(
 pub fn AreaManager::is_enabled(self : AreaManager) -> Bool {
   self.enabled
 }
+
+///|
+pub fn AreaManager::buffer(self : AreaManager) -> @osmium.Buffer {
+  self.output
+}
