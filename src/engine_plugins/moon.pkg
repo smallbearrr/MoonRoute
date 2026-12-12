@@ -6,6 +6,7 @@ import {
   "moonbitlang/core/ref",
   "smallbearrr/moonroute/lib/flatbuffers/fbresult",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/engine_area",
   "smallbearrr/moonroute/src/engine_datafacade",
@@ -15,6 +16,7 @@ import {
   "smallbearrr/moonroute/src/map_matching",
   "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/src/routing",
+  "smallbearrr/moonroute/src/trip",
 }
 
 import {
