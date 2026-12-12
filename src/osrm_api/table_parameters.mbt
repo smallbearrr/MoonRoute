@@ -24,8 +24,4 @@
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ///|
-pub using @engine_api {
-  type FallbackCoordinateType,
-  type TableAnnotationsType,
-  type TableParameters,
-}
+pub using @engine_api {type FallbackCoordinateType, type TableAnnotationsType}

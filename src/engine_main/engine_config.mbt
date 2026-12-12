@@ -25,7 +25,7 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ///|
-pub enum Algorithm {
+pub(all) enum Algorithm {
   CH
   MLD
 }

@@ -24,8 +24,4 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ///|
-pub using @engine_api {
-  type DestinationType,
-  type SourceType,
-  type TripParameters,
-}
+pub using @engine_api {type DestinationType, type SourceType}

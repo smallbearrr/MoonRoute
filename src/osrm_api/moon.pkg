@@ -1,7 +1,26 @@
 supported_targets = "native"
 
 import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/engine_main",
+  "smallbearrr/moonroute/src/json",
   "smallbearrr/moonroute/src/storage",
 }
+
+import {
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json" @core_json,
+  "smallbearrr/moonroute/lib/flatbuffers",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/contract",
+  "smallbearrr/moonroute/src/customize",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/osrm_contract",
+  "smallbearrr/moonroute/src/osrm_customize",
+  "smallbearrr/moonroute/src/osrm_extract",
+  "smallbearrr/moonroute/src/osrm_partition",
+  "smallbearrr/moonroute/src/partition",
+} for "test"

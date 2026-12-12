@@ -6,6 +6,47 @@ fn fixed_coordinate(lon : Double, lat : Double) -> Coordinate {
 }
 
 ///|
+test "great-circle distance for the Monaco waypoint" {
+  let input = fixed_coordinate(7.437069, 43.749249)
+  let snapped = fixed_coordinate(7.437070, 43.749248)
+  let micrometers = (great_circle_distance(input, snapped) * 1000000.0).round()
+  assert_eq(micrometers, 137249.0)
+}
+
+///|
+fn assert_ruler_at_bucket_center(
+  first_latitude : Double,
+  second_latitude : Double,
+  center : Double,
+) -> Unit raise {
+  let first = fixed_coordinate(0.0, first_latitude)
+  let second = fixed_coordinate(1.0, second_latitude)
+  let ruler = CheapRuler::new(center)
+  let a = Point::new(0.0, first_latitude)
+  let b = Point::new(1.0, second_latitude)
+  assert_eq(great_circle_distance(first, second), ruler.distance(a, b))
+  assert_eq(bearing(first, second), ruler.bearing(a, b))
+}
+
+///|
+test "cheap ruler at the equator" {
+  assert_ruler_at_bucket_center(0.0, 0.0, 0.025)
+}
+
+///|
+test "cheap ruler on either side of a fixed latitude bucket boundary" {
+  assert_ruler_at_bucket_center(45.05, 45.05, 45.025)
+  assert_ruler_at_bucket_center(45.05, 45.050001, 45.025)
+  assert_ruler_at_bucket_center(45.050001, 45.050001, 45.075)
+}
+
+///|
+test "cheap ruler uses the magnitude of southern latitudes" {
+  assert_ruler_at_bucket_center(-45.05, -45.050001, 45.025)
+  assert_ruler_at_bucket_center(-45.050001, -45.050001, 45.075)
+}
+
+///|
 fn close_percent_calc(a : Double, b : Double, percent : Double) -> Bool {
   let difference = if a < b { b - a } else { a - b }
   difference <= percent / 100.0 * (if a < 0.0 { -a } else { a }) &&

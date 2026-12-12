@@ -28,5 +28,4 @@ pub using @engine_api {
   type GeometriesType,
   type OverviewType,
   type RouteAnnotationsType,
-  type RouteParameters,
 }
