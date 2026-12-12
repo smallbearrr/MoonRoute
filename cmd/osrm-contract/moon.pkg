@@ -1,0 +1,13 @@
+supported_targets = "native"
+
+import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/string",
+  "smallbearrr/moonroute/lib/cli",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/osrm_contract",
+  "smallbearrr/moonroute/src/platform",
+}
+
+pkgtype(kind: "executable")
