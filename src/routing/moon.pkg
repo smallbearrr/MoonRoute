@@ -5,6 +5,7 @@ import {
   "smallbearrr/moonroute/src/engine_datafacade",
   "smallbearrr/moonroute/src/engine_types",
   "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/map_matching",
   "smallbearrr/moonroute/src/model",
 }
 
