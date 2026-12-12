@@ -35,6 +35,20 @@ pub fn fs_realpath(path : String) -> String raise {
 }
 
 ///|
+/// Adds the current directory to a relative path without resolving any components.
+pub fn fs_absolute(path : String) -> String raise {
+  if path.has_prefix("/") {
+    return path
+  }
+  let directory = fs_current_directory()
+  if directory.has_suffix("/") {
+    directory + path
+  } else {
+    directory + "/" + path
+  }
+}
+
+///|
 /// Removes an empty directory. The portable backend returns 0 on success or
 /// a negative errno value on failure.
 pub fn fs_rmdir(path : String) -> Int32 {

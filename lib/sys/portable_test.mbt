@@ -136,3 +136,24 @@ test "portable realpath normalizes existing paths from the virtual root" {
   }
   assert_eq(error, Some("cannot resolve path 'folder/missing' (errno 2)"))
 }
+
+///|
+test "portable absolute path preserves components" {
+  assert_eq(fs_absolute("./missing/../leaf"), "/./missing/../leaf")
+  assert_eq(fs_absolute("/missing/../leaf"), "/missing/../leaf")
+}
+
+///|
+test "portable file lock tracks its owner" {
+  let path = "portable-lock-test"
+  vfs_put(path, b"")
+  defer fileio_remove(path)
+  let first = FileLock::open(path)
+  defer first.close()
+  let second = FileLock::open(path)
+  defer second.close()
+  assert_true(first.try_lock())
+  assert_false(second.try_lock())
+  first.unlock()
+  assert_true(second.try_lock())
+}

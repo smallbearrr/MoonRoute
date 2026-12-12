@@ -1,6 +1,11 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+fn mlockall_current_future_impl() -> Unit raise {
+  raise @base.exception("mlockall is unsupported on this backend")
+}
+
+///|
 fn unsupported_shared_memory() -> @base.Exception {
   @base.exception("shared memory is unsupported on this backend")
 }
@@ -61,6 +66,11 @@ fn shm_cond_init_impl(address : Int64) -> Unit raise {
 
 ///|
 fn shm_mutex_lock_impl(address : Int64) -> Unit raise {
+  raise unsupported_shared_memory()
+}
+
+///|
+fn shm_mutex_trylock_impl(_address : Int64) -> Bool raise {
   raise unsupported_shared_memory()
 }
 

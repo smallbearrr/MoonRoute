@@ -20,6 +20,10 @@ extern "c" fn fs_realpath_ffi(
 ) -> Bytes = "moonroute_fs_realpath"
 
 ///|
+#borrow(error_number)
+extern "c" fn fs_getcwd_ffi(error_number : FixedArray[Int32]) -> Bytes = "moonroute_fs_getcwd"
+
+///|
 #borrow(path)
 extern "c" fn fs_rmdir_ffi(path : Bytes) -> Int32 = "moonroute_fs_rmdir"
 
@@ -79,6 +83,20 @@ fn fs_realpath_impl(path : String) -> String raise {
   }
   @utf8.decode(result) catch {
     _ => raise @base.exception("resolved path for '\{path}' is not valid UTF-8")
+  }
+}
+
+///|
+fn fs_current_directory() -> String raise {
+  let error_number = FixedArray::make(1, 0)
+  let directory = fs_getcwd_ffi(error_number)
+  if error_number[0] != 0 {
+    raise @base.exception(
+      "cannot get working directory (errno \{error_number[0]})",
+    )
+  }
+  @utf8.decode(directory) catch {
+    _ => raise @base.exception("working directory is not valid UTF-8")
   }
 }
 

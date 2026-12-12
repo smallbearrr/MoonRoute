@@ -22,6 +22,8 @@ pub fn fileio_set_cache(Int32, Int32, Int32) -> Unit raise
 
 pub fn fileio_write(Int32, Bytes, Int64) -> Int64 raise
 
+pub fn fs_absolute(String) -> String raise
+
 pub fn fs_getenv(String) -> String?
 
 pub fn fs_getuid() -> UInt32
@@ -48,6 +50,8 @@ pub fn is_regular_file(String) -> Bool raise
 
 pub fn local_time(String, Int64) -> LocalTime?
 
+pub fn mlockall_current_future() -> Unit raise
+
 pub fn operating_system() -> Int32
 
 pub fn peak_resident_memory_bytes() -> UInt64?
@@ -69,6 +73,8 @@ pub fn shm_map(Int32, Int64) -> Int64 raise
 pub fn shm_mutex_init(Int64) -> Unit raise
 
 pub fn shm_mutex_lock(Int64) -> Unit raise
+
+pub fn shm_mutex_trylock(Int64) -> Bool raise
 
 pub fn shm_mutex_unlock(Int64) -> Unit raise
 
@@ -133,6 +139,15 @@ pub(all) enum FileIOPlatform {
   FreeBSD
   Windows
 }
+
+pub struct FileLock {
+  // private fields
+}
+pub fn FileLock::close(Self) -> Unit raise
+pub fn FileLock::lock(Self) -> Unit raise
+pub fn FileLock::open(String) -> Self raise
+pub fn FileLock::try_lock(Self) -> Bool raise
+pub fn FileLock::unlock(Self) -> Unit raise
 
 pub(all) struct LocalTime {
   year : Int32

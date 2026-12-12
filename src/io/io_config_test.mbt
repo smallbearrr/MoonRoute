@@ -1,6 +1,18 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): unit_tests/storage/io_config.cpp
 
 ///|
+test "copy preserves the original base path and all configured file lists" {
+  let config = IOConfig::new([".required"], [".optional"], [".output"])
+  config.use_default_output_names("original")
+  let copied = config.copy()
+  config.use_default_output_names("changed")
+  assert_eq(copied.get_path(".required"), "original.required")
+  assert_eq(copied.get_path(".optional"), "original.optional")
+  assert_eq(copied.get_path(".output"), "original.output")
+  assert_eq(config.get_path(".required"), "changed.required")
+}
+
+///|
 test "unit_tests/storage/io_config.cpp::io_config/list_input_files_format" {
   let config = IOConfig::new(
     [".osrm.ebg", ".osrm.edges"],
