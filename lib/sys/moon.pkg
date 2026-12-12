@@ -6,6 +6,7 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "smallbearrr/moonroute/src/base",
 } for "test"
 
@@ -17,6 +18,9 @@ options(
     "stat_portable.mbt": [ "not", "native" ],
     "fsutil_native.mbt": [ "native" ],
     "fsutil_portable.mbt": [ "not", "native" ],
+    "file_lock_native.mbt": [ "native" ],
+    "file_lock_portable.mbt": [ "not", "native" ],
+    "file_lock_native_test.mbt": [ "native" ],
     "isatty_native.mbt": [ "native" ],
     "isatty_portable.mbt": [ "not", "native" ],
     "meminfo_native.mbt": [ "native" ],
@@ -48,5 +52,6 @@ options(
     "shm_stub.c",
     "sysv_shm_stub.c",
     "fsutil_stub.c",
+    "file_lock_stub.c",
   ],
 )

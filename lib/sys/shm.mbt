@@ -1,4 +1,10 @@
 ///|
+/// Locks current and future process mappings in RAM on Linux.
+pub fn mlockall_current_future() -> Unit raise {
+  mlockall_current_future_impl()
+}
+
+///|
 /// Shared memory operations raise an exception on targets without shared memory.
 pub fn shm_open(
   name : String,
@@ -58,6 +64,12 @@ pub fn shm_cond_init(address : Int64) -> Unit raise {
 ///|
 pub fn shm_mutex_lock(address : Int64) -> Unit raise {
   shm_mutex_lock_impl(address)
+}
+
+///|
+/// Attempts to acquire an initialized shared mutex. Returns false if busy.
+pub fn shm_mutex_trylock(address : Int64) -> Bool raise {
+  shm_mutex_trylock_impl(address)
 }
 
 ///|

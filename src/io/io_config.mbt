@@ -23,6 +23,17 @@ pub fn IOConfig::new(
 }
 
 ///|
+/// Copies the configuration by value, including independent file lists.
+pub fn IOConfig::copy(self : IOConfig) -> IOConfig {
+  {
+    base_path: self.base_path,
+    required_input_files: self.required_input_files.copy(),
+    optional_input_files: self.optional_input_files.copy(),
+    output_files: self.output_files.copy(),
+  }
+}
+
+///|
 fn is_configured(file_name : String, paths : Array[String]) -> Bool {
   for path in paths {
     if path.has_suffix(file_name) {

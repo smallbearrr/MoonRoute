@@ -1,6 +1,17 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+extern "c" fn mlockall_current_future_ffi() -> Int32 = "moonroute_mlockall_current_future"
+
+///|
+fn mlockall_current_future_impl() -> Unit raise {
+  let result = mlockall_current_future_ffi()
+  if result < 0 {
+    raise @base.exception("mlockall failed with errno \{(-result)}")
+  }
+}
+
+///|
 #borrow(name)
 extern "c" fn shm_open_ffi(name : Bytes, mode : Int32) -> Int32 = "moonroute_shm_open"
 
@@ -34,6 +45,9 @@ extern "c" fn shm_cond_init_ffi(address : Int64) -> Int32 = "moonroute_shm_cond_
 
 ///|
 extern "c" fn shm_mutex_lock_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_lock"
+
+///|
+extern "c" fn shm_mutex_trylock_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_trylock"
 
 ///|
 extern "c" fn shm_mutex_unlock_ffi(address : Int64) -> Int32 = "moonroute_shm_mutex_unlock"
@@ -155,6 +169,17 @@ fn shm_mutex_lock_impl(address : Int64) -> Unit raise {
   if shm_mutex_lock_ffi(address) < 0 {
     raise @base.exception("shared mutex lock failed")
   }
+}
+
+///|
+fn shm_mutex_trylock_impl(address : Int64) -> Bool raise {
+  let status = shm_mutex_trylock_ffi(address)
+  if status < 0 {
+    raise @base.exception(
+      "shared mutex try-lock failed with errno \{(-status)}",
+    )
+  }
+  status == 1
 }
 
 ///|

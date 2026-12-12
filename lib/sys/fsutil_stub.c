@@ -40,6 +40,21 @@ moonbit_bytes_t moonroute_fs_realpath(moonbit_bytes_t path,
 }
 
 MOONBIT_FFI_EXPORT
+moonbit_bytes_t moonroute_fs_getcwd(int32_t *error_number) {
+  char *directory = getcwd(NULL, 0);
+  if (directory == NULL) {
+    *error_number = errno;
+    return moonbit_make_bytes(0, 0);
+  }
+  *error_number = 0;
+  size_t length = strlen(directory);
+  moonbit_bytes_t result = moonbit_make_bytes(length, 0);
+  memcpy(result, directory, length);
+  free(directory);
+  return result;
+}
+
+MOONBIT_FFI_EXPORT
 int32_t moonroute_fs_rmdir(moonbit_bytes_t path) {
   return rmdir((const char *)path) < 0 ? -errno : 0;
 }

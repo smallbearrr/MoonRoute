@@ -12,6 +12,15 @@
 #include <unistd.h>
 
 MOONBIT_FFI_EXPORT
+int32_t moonroute_mlockall_current_future(void) {
+#ifdef __linux__
+  return mlockall(MCL_CURRENT | MCL_FUTURE) < 0 ? -errno : 0;
+#else
+  return -ENOSYS;
+#endif
+}
+
+MOONBIT_FFI_EXPORT
 int32_t moonroute_shm_open(moonbit_bytes_t name, int32_t mode) {
   int flags = mode == 0 ? O_RDONLY : O_RDWR;
   if (mode == 2) flags |= O_CREAT;
@@ -87,6 +96,13 @@ MOONBIT_FFI_EXPORT
 int32_t moonroute_shm_mutex_lock(int64_t address) {
   int result = pthread_mutex_lock((pthread_mutex_t *)(intptr_t)address);
   return result == 0 ? 0 : -result;
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moonroute_shm_mutex_trylock(int64_t address) {
+  int result = pthread_mutex_trylock((pthread_mutex_t *)(intptr_t)address);
+  if (result == EBUSY) return 0;
+  return result == 0 ? 1 : -result;
 }
 
 MOONBIT_FFI_EXPORT

@@ -68,6 +68,11 @@ fn fs_realpath_impl(path : String) -> String raise {
 }
 
 ///|
+fn fs_current_directory() -> String {
+  "/"
+}
+
+///|
 fn fs_rmdir_impl(path : String) -> Int32 {
   if vfs_files.contains(path) || vfs_parent_is_file(path) {
     return -20
