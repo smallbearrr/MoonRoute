@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
@@ -11,4 +9,8 @@ import {
   "smallbearrr/moonroute/src/engine_main",
   "smallbearrr/moonroute/src/engine_types",
   "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/osrm_api",
 }
+
+supported_targets = "native"
