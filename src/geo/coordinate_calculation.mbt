@@ -1,8 +1,6 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/coordinate_calculation.hpp, src/util/coordinate_calculation.cpp
 
 ///|
-
-///|
 pub const EARTH_RADIUS : Double = 6371008.771415
 
 ///|
@@ -32,12 +30,39 @@ pub fn squared_euclidean_distance(lhs : Coordinate, rhs : Coordinate) -> UInt64 
 }
 
 ///|
+const CHEAP_RULER_COUNT : Int32 = 1800
+
+///|
+let cheap_ruler_step : Int32 = 90 *
+  COORDINATE_PRECISION.to_int() /
+  CHEAP_RULER_COUNT
+
+///|
+let cheap_rulers : FixedArray[CheapRuler] = FixedArray::makei(
+  CHEAP_RULER_COUNT,
+  bin => {
+    CheapRuler::new(
+      cheap_ruler_step.to_double() *
+      (bin.to_double() + 0.5) /
+      COORDINATE_PRECISION,
+    )
+  },
+)
+
+///|
+fn cheap_ruler_for_latitudes(
+  first : FixedLatitude,
+  second : FixedLatitude,
+) -> CheapRuler {
+  let latitude = (first.0 + second.0) / 2
+  // Subtracting one keeps the upper boundary of each bucket in that bucket.
+  let bin = (latitude.abs() - 1) / cheap_ruler_step
+  cheap_rulers[bin]
+}
+
+///|
 pub fn great_circle_distance(first : Coordinate, second : Coordinate) -> Double {
-  let latitude = (
-      to_floating_latitude(first.lat).0 + to_floating_latitude(second.lat).0
-    ) /
-    2.0
-  let ruler = CheapRuler::new(latitude)
+  let ruler = cheap_ruler_for_latitudes(first.lat, second.lat)
   ruler.distance(
     Point::new(
       to_floating_longitude(first.lon).0,
@@ -139,7 +164,7 @@ pub fn bearing(first : Coordinate, second : Coordinate) -> Double {
   let first_lat = to_floating_latitude(first.lat).0
   let second_lon = to_floating_longitude(second.lon).0
   let second_lat = to_floating_latitude(second.lat).0
-  let result = CheapRuler::new((first_lat + second_lat) / 2.0).bearing(
+  let result = cheap_ruler_for_latitudes(first.lat, second.lat).bearing(
     Point::new(first_lon, first_lat),
     Point::new(second_lon, second_lat),
   )

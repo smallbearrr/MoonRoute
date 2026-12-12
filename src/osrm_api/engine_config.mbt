@@ -23,4 +23,4 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ///|
-pub using @engine_main {type EngineConfig, type Algorithm}
+pub using @engine_main {type Algorithm}

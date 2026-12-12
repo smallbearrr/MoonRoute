@@ -58,12 +58,17 @@ pub fn RouteAPI::make_response_flatbuffers(
   waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   builder : @flatbuffers.Builder,
 ) -> Unit raise {
+  let timestamp = self.base.facade.get_timestamp()
+  let data_version : @flatbuffers.Offset? = if timestamp.is_empty() {
+    None
+  } else {
+    Some(builder.create_string(timestamp))
+  }
   let result = self.make_fb_response(raw_routes.routes[:], builder, () => {
     self.base.make_waypoints_flatbuffers(builder, waypoint_candidates)
   })
-  let timestamp = self.base.facade.get_timestamp()
-  if !timestamp.is_empty() {
-    result.add_data_version(builder.create_string(timestamp))
+  if data_version is Some(offset) {
+    result.add_data_version(offset)
   }
   @fbresult.finish_fbresult(builder, result.finish())
 }
@@ -84,28 +89,34 @@ pub fn RouteAPI::make_fb_response(
       let leg_offsets : Array[@flatbuffers.Offset] = []
       for index, leg in legs {
         let geometry = geometries[index]
+        let summary = fb_optional_string(builder, leg.summary)
+        let step_offsets = leg.steps.map(step => {
+          self.make_fb_step(builder, geometry, step)
+        })
+        let steps = builder.create_vector_offsets(step_offsets)
+        let requested = self.requested_annotations()
+        let annotations = if requested != RouteAnnotationsType::None {
+          Some(self.make_fb_annotations(builder, geometry, requested))
+        } else {
+          None
+        }
+        let leg_geometry = if self.parameters.overview == OverviewType::ByLegs {
+          Some(self.flatbuffer_geometry(builder, geometry.locations[:]))
+        } else {
+          None
+        }
         let leg_builder = @fbresult.LegBuilder::new(builder)
         leg_builder.add_distance(leg.distance)
         leg_builder.add_duration(leg.duration)
         leg_builder.add_weight(leg.weight)
-        if !leg.summary.is_empty() {
-          leg_builder.add_summary(builder.create_string(leg.summary))
+        if summary is Some(offset) {
+          leg_builder.add_summary(offset)
         }
-        let step_offsets = leg.steps.map(step => {
-          self.make_fb_step(builder, geometry, step)
-        })
-        leg_builder.add_steps(builder.create_vector_offsets(step_offsets))
-        let requested = self.requested_annotations()
-        if requested != RouteAnnotationsType::None {
-          leg_builder.add_annotations(
-            self.make_fb_annotations(builder, geometry, requested),
-          )
+        leg_builder.add_steps(steps)
+        if annotations is Some(offset) {
+          leg_builder.add_annotations(offset)
         }
-        if self.parameters.overview == OverviewType::ByLegs {
-          let (encoded, offset) = self.flatbuffer_geometry(
-            builder,
-            geometries[index].locations[:],
-          )
+        if leg_geometry is Some((encoded, offset)) {
           if encoded {
             leg_builder.add_polyline(offset)
           } else {
@@ -114,36 +125,46 @@ pub fn RouteAPI::make_fb_response(
         }
         leg_offsets.push(leg_builder.finish())
       }
-      let route_builder = @fbresult.RouteObjectBuilder::new(builder)
-      route_builder.add_distance(Float::from_double(assembled.distance))
-      route_builder.add_duration(Float::from_double(assembled.duration))
-      route_builder.add_weight(Float::from_double(assembled.weight))
-      route_builder.add_weight_name(
-        builder.create_string(self.base.facade.get_weight_name()),
+      let weight_name = builder.create_string(
+        self.base.facade.get_weight_name(),
       )
-      route_builder.add_legs(builder.create_vector_offsets(leg_offsets))
-      match self.make_overview(geometries[:]) {
+      let legs_vector = builder.create_vector_offsets(leg_offsets)
+      let route_geometry = match self.make_overview(geometries[:]) {
         Some(_) => {
           let overview = @engine_guidance.assembleOverview(
             geometries[:],
             self.parameters.overview == OverviewType::Simplified,
           )
-          let (encoded, offset) = self.flatbuffer_geometry(builder, overview[:])
-          if encoded {
-            route_builder.add_polyline(offset)
-          } else {
-            route_builder.add_coordinates(offset)
-          }
+          Some(self.flatbuffer_geometry(builder, overview[:]))
         }
-        None => ()
+        None => None
+      }
+      let route_builder = @fbresult.RouteObjectBuilder::new(builder)
+      route_builder.add_distance(Float::from_double(assembled.distance))
+      route_builder.add_duration(Float::from_double(assembled.duration))
+      route_builder.add_weight(Float::from_double(assembled.weight))
+      route_builder.add_weight_name(weight_name)
+      route_builder.add_legs(legs_vector)
+      if route_geometry is Some((encoded, offset)) {
+        if encoded {
+          route_builder.add_polyline(offset)
+        } else {
+          route_builder.add_coordinates(offset)
+        }
       }
       route_offsets.push(route_builder.finish())
     }
   }
+  let routes_vector = builder.create_vector_offsets(route_offsets)
+  let waypoints : @flatbuffers.Offset? = if self.parameters.base.skip_waypoints {
+    None
+  } else {
+    Some(get_waypoints())
+  }
   let result = @fbresult.FBResultBuilder::new(builder)
-  result.add_routes(builder.create_vector_offsets(route_offsets))
-  if !self.parameters.base.skip_waypoints {
-    result.add_waypoints(get_waypoints())
+  result.add_routes(routes_vector)
+  if waypoints is Some(offset) {
+    result.add_waypoints(offset)
   }
   result
 }
@@ -165,8 +186,7 @@ fn RouteAPI::make_fb_annotations(
   geometry : @engine_guidance.LegGeometry,
   requested : RouteAnnotationsType,
 ) -> @flatbuffers.Offset {
-  let values = @fbresult.AnnotationBuilder::new(builder)
-  if requested.intersects(RouteAnnotationsType::Speed) {
+  let speed = if requested.intersects(RouteAnnotationsType::Speed) {
     let mut previous_speed = 0.0
     let speeds = geometry.annotations.map(annotation => {
       if annotation.duration < 1.1754943508222875e-38 {
@@ -180,36 +200,42 @@ fn RouteAPI::make_fb_annotations(
         Float::from_double(previous_speed)
       }
     })
-    values.add_speed(builder.create_vector_f32(speeds))
+    Some(builder.create_vector_f32(speeds))
+  } else {
+    None
   }
-  if requested.intersects(RouteAnnotationsType::Duration) {
-    values.add_duration(
+  let duration = if requested.intersects(RouteAnnotationsType::Duration) {
+    Some(
       builder.create_vector_u32(
         geometry.annotations.map(a => a.duration.to_uint()),
       ),
     )
+  } else {
+    None
   }
-  if requested.intersects(RouteAnnotationsType::Distance) {
-    values.add_distance(
+  let distance = if requested.intersects(RouteAnnotationsType::Distance) {
+    Some(
       builder.create_vector_u32(
         geometry.annotations.map(a => a.distance.to_uint()),
       ),
     )
+  } else {
+    None
   }
-  if requested.intersects(RouteAnnotationsType::Weight) {
-    values.add_weight(
+  let weight = if requested.intersects(RouteAnnotationsType::Weight) {
+    Some(
       builder.create_vector_u32(
         geometry.annotations.map(a => a.weight.to_uint()),
       ),
     )
+  } else {
+    None
   }
-  if requested.intersects(RouteAnnotationsType::Datasources) {
-    values.add_datasources(
-      builder.create_vector_u32(
-        geometry.annotations.map(a => {
-          a.datasource.to_int().reinterpret_as_uint()
-        }),
-      ),
+  let datasource_offsets = if requested.intersects(
+      RouteAnnotationsType::Datasources,
+    ) {
+    let datasources = builder.create_vector_u32(
+      geometry.annotations.map(a => a.datasource.to_int().reinterpret_as_uint()),
     )
     let names : Array[String] = []
     for index in 0..<255 {
@@ -219,13 +245,14 @@ fn RouteAPI::make_fb_annotations(
       }
       names.push(name)
     }
-    let metadata = @fbresult.MetadataBuilder::new(builder)
-    metadata.add_datasource_names(
-      builder.create_vector_offsets(
-        names.map(name => builder.create_string(name)),
-      ),
+    let datasource_names = builder.create_vector_offsets(
+      names.map(name => builder.create_string(name)),
     )
-    values.add_metadata(metadata.finish())
+    let metadata = @fbresult.MetadataBuilder::new(builder)
+    metadata.add_datasource_names(datasource_names)
+    Some((datasources, metadata.finish()))
+  } else {
+    None
   }
   let nodes = if requested.intersects(RouteAnnotationsType::Nodes) {
     geometry.node_ids.map(id => {
@@ -234,7 +261,25 @@ fn RouteAPI::make_fb_annotations(
   } else {
     []
   }
-  values.add_nodes(builder.create_vector_u64(nodes))
+  let node_vector = builder.create_vector_u64(nodes)
+  let values = @fbresult.AnnotationBuilder::new(builder)
+  if speed is Some(offset) {
+    values.add_speed(offset)
+  }
+  if duration is Some(offset) {
+    values.add_duration(offset)
+  }
+  if distance is Some(offset) {
+    values.add_distance(offset)
+  }
+  if weight is Some(offset) {
+    values.add_weight(offset)
+  }
+  if datasource_offsets is Some((datasources, metadata)) {
+    values.add_datasources(datasources)
+    values.add_metadata(metadata)
+  }
+  values.add_nodes(node_vector)
   values.finish()
 }
 
@@ -271,45 +316,66 @@ fn RouteAPI::make_fb_step(
   let maneuver_offset = maneuver.finish()
   let intersections = self.make_fb_intersections(builder, step)
   let mode = builder.create_string(@model.travelModeToString(step.mode))
-  let step_builder = @fbresult.StepBuilder::new(builder)
-  step_builder.add_distance(Float::from_double(step.distance))
-  step_builder.add_duration(Float::from_double(step.duration))
-  step_builder.add_weight(Float::from_double(step.weight))
-  step_builder.add_name(builder.create_string(step.name))
-  step_builder.add_mode(mode)
-  step_builder.add_driving_side(step.is_left_hand_driving)
-  step_builder.add_maneuver(maneuver_offset)
-  step_builder.add_intersections(intersections)
-  if !step.ref.is_empty() {
-    step_builder.add_ref(builder.create_string(step.ref))
-  }
-  if !step.pronunciation.is_empty() {
-    step_builder.add_pronunciation(builder.create_string(step.pronunciation))
-  }
-  if !step.destinations.is_empty() {
-    step_builder.add_destinations(builder.create_string(step.destinations))
-  }
-  if !step.exits.is_empty() {
-    step_builder.add_exits(builder.create_string(step.exits))
-  }
-  if !step.rotary_name.is_empty() {
-    step_builder.add_rotary_name(builder.create_string(step.rotary_name))
-    if !step.rotary_pronunciation.is_empty() {
-      step_builder.add_rotary_pronunciation(
-        builder.create_string(step.rotary_pronunciation),
-      )
-    }
+  let name = builder.create_string(step.name)
+  let reference = fb_optional_string(builder, step.ref)
+  let pronunciation = fb_optional_string(builder, step.pronunciation)
+  let destinations = fb_optional_string(builder, step.destinations)
+  let exits = fb_optional_string(builder, step.exits)
+  let rotary_name = fb_optional_string(builder, step.rotary_name)
+  let rotary_pronunciation = if rotary_name is Some(_) {
+    fb_optional_string(builder, step.rotary_pronunciation)
+  } else {
+    None
   }
   let step_geometry = geometry.locations[step.geometry_begin:step.geometry_end]
   let (polyline, geometry_offset) = self.flatbuffer_geometry(
     builder, step_geometry,
   )
+  let step_builder = @fbresult.StepBuilder::new(builder)
+  step_builder.add_distance(Float::from_double(step.distance))
+  step_builder.add_duration(Float::from_double(step.duration))
+  step_builder.add_weight(Float::from_double(step.weight))
+  step_builder.add_name(name)
+  step_builder.add_mode(mode)
+  step_builder.add_driving_side(step.is_left_hand_driving)
+  step_builder.add_maneuver(maneuver_offset)
+  step_builder.add_intersections(intersections)
+  if reference is Some(offset) {
+    step_builder.add_ref(offset)
+  }
+  if pronunciation is Some(offset) {
+    step_builder.add_pronunciation(offset)
+  }
+  if destinations is Some(offset) {
+    step_builder.add_destinations(offset)
+  }
+  if exits is Some(offset) {
+    step_builder.add_exits(offset)
+  }
+  if rotary_name is Some(offset) {
+    step_builder.add_rotary_name(offset)
+  }
+  if rotary_pronunciation is Some(offset) {
+    step_builder.add_rotary_pronunciation(offset)
+  }
   if polyline {
     step_builder.add_polyline(geometry_offset)
   } else {
     step_builder.add_coordinates(geometry_offset)
   }
   step_builder.finish()
+}
+
+///|
+fn fb_optional_string(
+  builder : @flatbuffers.Builder,
+  value : String,
+) -> @flatbuffers.Offset? {
+  if value.is_empty() {
+    None
+  } else {
+    Some(builder.create_string(value))
+  }
 }
 
 ///|
@@ -379,22 +445,11 @@ fn RouteAPI::make_fb_intersections(
     let coordinate = @geo.FloatCoordinate::from_coordinate(
       intersection.location,
     )
-    let value = @fbresult.IntersectionBuilder::new(builder)
-    value.add_location(@fbresult.Position::{
-      longitude: Float::from_double(coordinate.lon.0),
-      latitude: Float::from_double(coordinate.lat.0),
-    })
-    value.add_bearings(builder.create_vector_i16(intersection.bearings))
-    value.add_classes(
-      builder.create_vector_offsets(
-        intersection.classes.map(class => builder.create_string(class)),
-      ),
+    let bearings = builder.create_vector_i16(intersection.bearings)
+    let classes = builder.create_vector_offsets(
+      intersection.classes.map(class => builder.create_string(class)),
     )
-    value.add_entry(builder.create_vector_bool(intersection.entry))
-    let in_bearing = intersection.in_index.to_uint()
-    let out_bearing = intersection.out.to_uint()
-    value.add_in_bearing(in_bearing)
-    value.add_out_bearing(out_bearing)
+    let entry = builder.create_vector_bool(intersection.entry)
     let lane_offsets : Array[@flatbuffers.Offset] = []
     if intersection.lanes.lanes_in_turn > 0 {
       let lane_count = intersection.lane_description.length()
@@ -405,15 +460,27 @@ fn RouteAPI::make_fb_intersections(
           lane_id <
           intersection.lanes.first_lane_from_the_right.to_int() +
           intersection.lanes.lanes_in_turn.to_int()
-        let lane = @fbresult.LaneBuilder::new(builder)
-        lane.add_indications(
-          builder.create_vector_u8(self.fb_lane_turns(lane_mask)),
+        let indications = builder.create_vector_u8(
+          self.fb_lane_turns(lane_mask),
         )
+        let lane = @fbresult.LaneBuilder::new(builder)
+        lane.add_indications(indications)
         lane.add_valid(valid)
         lane_offsets.push(lane.finish())
       }
     }
-    value.add_lanes(builder.create_vector_offsets(lane_offsets))
+    let lanes = builder.create_vector_offsets(lane_offsets)
+    let value = @fbresult.IntersectionBuilder::new(builder)
+    value.add_location(@fbresult.Position::{
+      longitude: Float::from_double(coordinate.lon.0),
+      latitude: Float::from_double(coordinate.lat.0),
+    })
+    value.add_bearings(bearings)
+    value.add_classes(classes)
+    value.add_entry(entry)
+    value.add_in_bearing(intersection.in_index.to_uint())
+    value.add_out_bearing(intersection.out.to_uint())
+    value.add_lanes(lanes)
     value.finish()
   })
   builder.create_vector_offsets(intersections)

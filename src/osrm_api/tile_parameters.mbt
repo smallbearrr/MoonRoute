@@ -23,4 +23,3 @@
 // SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ///|
-pub using @engine_api {type TileParameters}
