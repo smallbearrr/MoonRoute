@@ -45,6 +45,11 @@ fn shm_unlink_impl(name : String) -> Unit raise {
 }
 
 ///|
+fn install_cleanup_signal_handlers_impl(_shm_names : Array[String]) -> Unit {
+
+}
+
+///|
 fn shm_cond_offset_impl() -> Int32 raise {
   raise unsupported_shared_memory()
 }

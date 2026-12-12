@@ -187,3 +187,8 @@ fn fileio_set_cache_impl(
     raise @base.exception("fcntl failed with errno 9")
   }
 }
+
+///|
+fn flush_stdout_impl() -> Unit {
+
+}

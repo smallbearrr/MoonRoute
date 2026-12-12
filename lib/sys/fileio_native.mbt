@@ -48,6 +48,9 @@ extern "c" fn fileio_set_cache_ffi(
 extern "c" fn fileio_platform_ffi() -> Int32 = "moonroute_fileio_platform"
 
 ///|
+extern "c" fn flush_stdout_impl() = "moonroute_flush_stdout"
+
+///|
 fn fileio_platform_impl() -> FileIOPlatform {
   match fileio_platform_ffi() {
     1 => Linux

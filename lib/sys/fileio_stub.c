@@ -19,6 +19,9 @@
 #define O_BINARY_FLAG 0
 #endif
 
+MOONBIT_FFI_EXPORT
+void moonroute_flush_stdout(void) { fflush(stdout); }
+
 enum {
   FILEIO_READ_ONLY = 0,
   FILEIO_WRITE_ONLY = 1,
