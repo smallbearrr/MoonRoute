@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/sorted_map",
   "smallbearrr/moonroute/src/base",
@@ -14,3 +12,5 @@ import {
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/io",
 } for "test"
+
+supported_targets = "native"
