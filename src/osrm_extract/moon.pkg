@@ -2,4 +2,11 @@ supported_targets = "native"
 
 import {
   "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/lua_runtime",
+  "smallbearrr/moonroute/src/profile_api",
 }
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/lib/sys",
+} for "test"
