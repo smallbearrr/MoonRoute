@@ -225,4 +225,15 @@ test "unit_tests/engine/offline_facade.cpp::offline_facade/shortest_path" {
     route.shortest_path_weight.value(),
     @base.invalid_edge_weight.value(),
   )
+  let alternatives = @routing.alternative_path_search_mld(
+    @engine_types.MLDSearchEngineData::new(),
+    facade,
+    {
+      source_phantoms: [@engine_types.PhantomNode::new()],
+      target_phantoms: [@engine_types.PhantomNode::new()],
+    },
+    2U,
+  )
+  assert_eq(alternatives.routes.length(), 1)
+  assert_false(alternatives.routes[0].is_valid())
 }

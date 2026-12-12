@@ -553,11 +553,31 @@ pub fn[
     is Some((middle, weight)) else {
     return { weight: @base.invalid_edge_weight, nodes: [], edges: [], }
   }
-  let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
-    facade,
-  )
   let packed_path = retrieve_packed_path_from_heap_mld(
     forward_heap, reverse_heap, middle,
+  )
+  unpack_packed_path_mld(
+    engine_working_data, facade, forward_heap, reverse_heap, force_step_nodes, query,
+    middle, weight, packed_path,
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+] unpack_packed_path_mld(
+  engine_working_data : @engine_types.MLDSearchEngineData,
+  facade : Facade,
+  forward_heap : @engine_types.MLDQueryHeap,
+  reverse_heap : @engine_types.MLDQueryHeap,
+  force_step_nodes : ArrayView[@base.NodeID],
+  query : MLDQuery,
+  middle : @base.NodeID,
+  weight : @base.EdgeWeight,
+  packed_path : PackedPath,
+) -> UnpackedPath {
+  let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
+    facade,
   )
   let nodes = Array(capacity=packed_path.length())
   let edges = Array(capacity=packed_path.length())

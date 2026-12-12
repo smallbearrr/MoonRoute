@@ -39,10 +39,17 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
     segregated: false,
   }
   let next_node = { ..node, geometry_id: @base.GeometryID::new(1, true), }
+  let annotation : @model.NodeBasedEdgeAnnotation = {
+    string_view_id: @base.EMPTY_STRINGVIEWID,
+    lane_description_id: @base.INVALID_LANE_DESCRIPTIONID,
+    classes: 0,
+    travel_mode: @model.TRAVEL_MODE_INACCESSIBLE,
+    is_left_hand_driving: false,
+  }
   let level_data = FixedArray::make(272, b'\x00')
   level_data.unsafe_write_uint32_le(0, 1U)
-  let turn_weights : Array[Int16] = [99, 3, -2]
-  let turn_durations : Array[Int16] = [99, 8, 6]
+  let turn_weights : Array[Int16] = [99, 3, -2, 0, 0, 0, 0, 0]
+  let turn_durations : Array[Int16] = [99, 8, 6, 0, 0, 0, 0, 0]
 
   // Edge 0 refers to turn 1 in CH and turn 2 in MLD.
   let blocks : Array[(String, UInt64, Bytes)] = [
@@ -71,18 +78,25 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
     ),
     (
       "/common/ebg_node_data/nodes",
-      2UL,
-      @io.Bytewise::to_bytes([node, next_node]),
+      7UL,
+      @io.Bytewise::to_bytes([
+        node, next_node, node, node, node, node, next_node,
+      ]),
+    ),
+    (
+      "/common/ebg_node_data/annotations",
+      1UL,
+      @io.Bytewise::to_bytes([annotation]),
     ),
     (
       "/common/data_sources_names",
       1UL,
       @io.Bytewise::to_bytes(@model.Datasources::new()),
     ),
-    ("/common/turn_penalty/weight", 3UL, @io.Bytewise::to_bytes(turn_weights)),
+    ("/common/turn_penalty/weight", 8UL, @io.Bytewise::to_bytes(turn_weights)),
     (
       "/common/turn_penalty/duration",
-      3UL,
+      8UL,
       @io.Bytewise::to_bytes(turn_durations),
     ),
     ("/common/segment_data/index", 3UL, @io.Bytewise::to_bytes([0U, 2U, 4U])),
@@ -113,20 +127,27 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
     ),
     ("/common/segment_data/forward_data_sources", 4UL, b"\x00\x04\x00\x00"),
     ("/common/segment_data/reverse_data_sources", 4UL, b"\x00\x00\x00\x00"),
+    // The separate component has routes 2-3-6 and 2-4-5-6.
     (
       "/ch/metrics/duration/contracted_graph/node_array",
-      3UL,
-      @io.Bytewise::to_bytes([0U, 1U, 1U]),
+      8UL,
+      @io.Bytewise::to_bytes([0U, 1U, 1U, 3U, 5U, 7U, 9U, 11U]),
     ),
     (
       "/ch/metrics/duration/contracted_graph/edge_array",
-      1UL,
-      @io.Bytewise::to_bytes([1U, 1U, 7U, 0x40000009U, 0U]),
+      11UL,
+      @io.Bytewise::to_bytes([
+        1U, 1U, 7U, 0x40000009U, 0U, 3U, 3U, 50U, 0x40000032U, 0U, 4U, 5U, 40U, 0x40000028U,
+        0U, 2U, 3U, 50U, 0x80000032U, 0U, 6U, 4U, 50U, 0x40000032U, 0U, 2U, 5U, 40U,
+        0x80000028U, 0U, 5U, 6U, 35U, 0x40000023U, 0U, 4U, 6U, 35U, 0x80000023U,
+        0U, 6U, 7U, 35U, 0x40000023U, 0U, 3U, 4U, 50U, 0x80000032U, 0U, 5U, 7U, 35U,
+        0x80000023U, 0U,
+      ]),
     ),
     (
       "/ch/metrics/duration/exclude/0/edge_filter",
-      1UL,
-      @io.Bytewise::to_bytes(1UL),
+      11UL,
+      @io.Bytewise::to_bytes(0x7ffUL),
     ),
     (
       "/mld/multilevelpartition/level_data",
@@ -135,37 +156,60 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
     ),
     (
       "/mld/multilevelpartition/partition",
-      2UL,
-      @io.Bytewise::to_bytes([0UL, 0UL]),
+      7UL,
+      @io.Bytewise::to_bytes(Array::make(7, 0UL)),
     ),
     (
       "/mld/multilevelgraph/node_array",
-      3UL,
-      @io.Bytewise::to_bytes([0U, 1U, 1U]),
+      8UL,
+      @io.Bytewise::to_bytes([0U, 1U, 1U, 3U, 5U, 7U, 9U, 11U]),
     ),
-    ("/mld/multilevelgraph/edge_array", 1UL, @io.Bytewise::to_bytes([1U, 2U])),
-    ("/mld/multilevelgraph/node_to_edge_offset", 3UL, b"\x00\x00\x01"),
-    ("/mld/multilevelgraph/node_weights", 2UL, @io.Bytewise::to_bytes([7, 9])),
+    (
+      "/mld/multilevelgraph/edge_array",
+      11UL,
+      @io.Bytewise::to_bytes([
+        1U, 2U, 3U, 3U, 4U, 5U, 2U, 3U, 6U, 4U, 2U, 5U, 5U, 6U, 4U, 6U, 6U, 7U, 3U,
+        4U, 5U, 7U,
+      ]),
+    ),
+    (
+      "/mld/multilevelgraph/node_to_edge_offset",
+      8UL,
+      Bytes::from_array([0, 0, 0, 0, 0, 0, 0, 1]),
+    ),
+    (
+      "/mld/multilevelgraph/node_weights",
+      7UL,
+      @io.Bytewise::to_bytes([7, 9, 40, 60, 35, 35, 10]),
+    ),
     (
       "/mld/multilevelgraph/node_durations",
-      2UL,
-      @io.Bytewise::to_bytes([11, 13]),
+      7UL,
+      @io.Bytewise::to_bytes([11, 13, 10, 50, 40, 40, 10]),
     ),
     (
       "/mld/multilevelgraph/node_distances",
-      2UL,
-      @io.Bytewise::to_bytes([1.5F, 2.5F]),
+      7UL,
+      @io.Bytewise::to_bytes(Array::make(7, 1.0F)),
     ),
-    ("/mld/multilevelgraph/is_forward_edge", 1UL, @io.Bytewise::to_bytes(1UL)),
-    ("/mld/multilevelgraph/is_backward_edge", 1UL, @io.Bytewise::to_bytes(0UL)),
+    (
+      "/mld/multilevelgraph/is_forward_edge",
+      11UL,
+      @io.Bytewise::to_bytes(0x157UL),
+    ),
+    (
+      "/mld/multilevelgraph/is_backward_edge",
+      11UL,
+      @io.Bytewise::to_bytes(0x6a8UL),
+    ),
   ]
   for
     name in [
-      "/common/timestamp", "/common/ebg_node_data/annotations", "/common/maneuver_overrides/overrides",
-      "/common/maneuver_overrides/node_sequences", "/mld/multilevelpartition/cell_to_children",
-      "/mld/cellstorage/source_boundary", "/mld/cellstorage/destination_boundary",
-      "/mld/cellstorage/cells", "/mld/cellstorage/level_to_cell_offset", "/mld/metrics/duration/exclude/0/weights",
-      "/mld/metrics/duration/exclude/0/durations", "/mld/metrics/duration/exclude/0/distances",
+      "/common/timestamp", "/common/maneuver_overrides/overrides", "/common/maneuver_overrides/node_sequences",
+      "/mld/multilevelpartition/cell_to_children", "/mld/cellstorage/source_boundary",
+      "/mld/cellstorage/destination_boundary", "/mld/cellstorage/cells", "/mld/cellstorage/level_to_cell_offset",
+      "/mld/metrics/duration/exclude/0/weights", "/mld/metrics/duration/exclude/0/durations",
+      "/mld/metrics/duration/exclude/0/distances",
     ] {
     blocks.push((name, 0UL, b""))
   }
@@ -214,6 +258,8 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
   let target = @engine_types.PhantomNode::new()
   target.forward_segment_id = @base.SegmentID::new(1, true)
   target.is_valid_forward_target = true
+  target.forward_weight = @base.to_alias(0)
+  target.forward_duration = @base.to_alias(0)
   target.fwd_segment_position = 0
   let endpoints : @engine_types.PhantomEndpoints = {
     source_phantom: source,
@@ -224,6 +270,23 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
     target_phantoms: [target],
   }
 
+  let ch_alternatives = @routing.alternative_path_search_ch(
+    @engine_types.CHSearchEngineData::new(),
+    ch,
+    candidates,
+    1U,
+  )
+  assert_eq(ch_alternatives.routes.length(), 2)
+  assert_true(ch_alternatives.routes[0].is_valid())
+  assert_false(ch_alternatives.routes[1].is_valid())
+  let mld_alternatives = @routing.alternative_path_search_mld(
+    @engine_types.MLDSearchEngineData::new(),
+    mld,
+    candidates,
+    1U,
+  )
+  assert_eq(mld_alternatives.routes.length(), 1)
+  assert_true(mld_alternatives.routes[0].is_valid())
   let ch_path = []
   @routing.annotate_path(ch, endpoints, [0U, 1U], [0U], ch_path)
   let mld_path = []
@@ -247,6 +310,40 @@ test "route annotation and extraction read turn IDs from the CH and MLD facade" 
   }
   for path in [mld_path, mld_route.unpacked_path_segments[0]] {
     assert_route_turn(path, 2, -2, 6, 14, 31)
+  }
+
+  source.forward_segment_id = @base.SegmentID::new(2, true)
+  source.forward_weight = @base.to_alias(0)
+  source.forward_duration = @base.to_alias(0)
+  source.location = @geo.Coordinate::new(
+    @geo.FixedLongitude(0),
+    @geo.FixedLatitude(0),
+  )
+  target.forward_segment_id = @base.SegmentID::new(6, true)
+  target.location = @geo.Coordinate::new(
+    @geo.FixedLongitude(20_000),
+    @geo.FixedLatitude(0),
+  )
+  let ch_routes = @routing.alternative_path_search_ch(
+      @engine_types.CHSearchEngineData::new(),
+      ch,
+      candidates,
+      1U,
+    ).routes
+  let mld_routes = @routing.alternative_path_search_mld(
+      @engine_types.MLDSearchEngineData::new(),
+      mld,
+      candidates,
+      1U,
+    ).routes
+  for routes in [ch_routes, mld_routes] {
+    assert_eq(routes.map(route => route.shortest_path_weight.value()), [
+      100, 110,
+    ])
+    let turns = routes.map(route => {
+      route.unpacked_path_segments[0].map(segment => segment.turn_edge)
+    })
+    assert_eq(turns, [[Some(3U), Some(4U)], [Some(5U), Some(6U), Some(7U)]])
   }
 }
 

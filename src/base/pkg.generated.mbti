@@ -154,6 +154,8 @@ pub fn[T] static_assert_iter_category(T) -> Unit
 
 pub fn[T] static_assert_iter_value(T, T) -> Unit
 
+pub fn[T] std_sort(Array[T], (T, T) -> Bool) -> Unit
+
 pub fn[T, Tag] to_alias(T) -> Alias[T, Tag]
 
 pub fn uri_decode(String) -> String
