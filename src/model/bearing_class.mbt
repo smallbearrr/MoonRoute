@@ -4,7 +4,7 @@
 pub let discrete_step_size : Double = 360.0 / 24.0
 
 ///|
-#derive(Eq, Debug)
+#derive(Eq, Hash, Debug)
 pub struct BearingClass {
   available_bearings : Array[@base.DiscreteBearing]
 }
