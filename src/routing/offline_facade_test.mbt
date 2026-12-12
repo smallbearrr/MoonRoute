@@ -29,7 +29,9 @@ test "unit_tests/engine/offline_facade.cpp::offline_facade/facade_uncompressed_m
 }
 
 ///|
-fn offline_facade_test_facade() -> (
+fn offline_facade_test_facade(
+  duration_penalties~ : Array[Int16] = [],
+) -> (
   @engine_datafacade.ContiguousInternalMemoryDataFacade[
     @engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade,
   ],
@@ -142,15 +144,18 @@ fn offline_facade_test_facade() -> (
   ]
   for
     name in [
-      "/common/timestamp", "/common/turn_penalty/duration", "/common/segment_data/index",
-      "/common/segment_data/nodes", "/common/segment_data/forward_weights/packed",
-      "/common/segment_data/reverse_weights/packed", "/common/segment_data/forward_durations/packed",
-      "/common/segment_data/reverse_durations/packed", "/common/segment_data/forward_data_sources",
-      "/common/segment_data/reverse_data_sources", "/common/maneuver_overrides/overrides",
-      "/common/maneuver_overrides/node_sequences", "/mld/multilevelpartition/cell_to_children",
+      "/common/timestamp", "/common/segment_data/index", "/common/segment_data/nodes",
+      "/common/segment_data/forward_weights/packed", "/common/segment_data/reverse_weights/packed",
+      "/common/segment_data/forward_durations/packed", "/common/segment_data/reverse_durations/packed",
+      "/common/segment_data/forward_data_sources", "/common/segment_data/reverse_data_sources",
+      "/common/maneuver_overrides/overrides", "/common/maneuver_overrides/node_sequences",
+      "/mld/multilevelpartition/cell_to_children",
     ] {
     blocks.push((name, 0UL, b""))
   }
+  blocks.push(
+    mld_test_block("/common/turn_penalty/duration", duration_penalties),
+  )
   let layout = @io.ContiguousDataLayout::new()
   for (name, count, bytes) in blocks {
     layout.set_block(
