@@ -75,7 +75,7 @@ pub fn[CandidateT] HiddenMarkovModel::HiddenMarkovModel(
   emission_log_probabilities : Array[Array[Double]],
 ) -> HiddenMarkovModel[CandidateT] {
   let viterbi = candidates_list.map(fn(candidates) {
-    FixedArray::make(candidates.length(), IMPOSSIBLE_LOG_PROB)
+    FixedArray::make(candidates.length(), impossible_log_prob)
   })
   let viterbi_reachable = candidates_list.map(fn(candidates) {
     Array::make(candidates.length(), false)
@@ -108,7 +108,7 @@ pub fn[CandidateT] HiddenMarkovModel::clear(
 ) -> Unit {
   // The score, parent, distance, pruned and breakage arrays share a timestamp range.
   for timestamp in initial_timestamp..<self.viterbi.length() {
-    self.viterbi[timestamp].fill(IMPOSSIBLE_LOG_PROB)
+    self.viterbi[timestamp].fill(impossible_log_prob)
     self.viterbi_reachable[timestamp].fill(false)
     self.parents[timestamp].fill((0U, 0U))
     self.path_distances[timestamp].fill(0.0F)
@@ -134,7 +134,7 @@ pub fn[CandidateT] HiddenMarkovModel::initialize(
         timestamp.reinterpret_as_uint(),
         state.reinterpret_as_uint(),
       )
-      self.pruned[timestamp][state] = probability < MINIMAL_LOG_PROB
+      self.pruned[timestamp][state] = probability < minimal_log_prob
       self.breakage[timestamp] = self.breakage[timestamp] &&
         self.pruned[timestamp][state]
     }
