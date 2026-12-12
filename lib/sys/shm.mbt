@@ -40,6 +40,14 @@ pub fn shm_unlink(name : String) -> Unit raise {
 }
 
 ///|
+/// On native, installs process-wide handlers that unlink the given POSIX
+/// shared memory names before exiting with status `128 + signal`.
+/// On other targets this operation has no effect.
+pub fn install_cleanup_signal_handlers(shm_names : Array[String]) -> Unit raise {
+  install_cleanup_signal_handlers_impl(shm_names)
+}
+
+///|
 /// Returns the condition field offset. Raises when shared memory is unavailable.
 pub fn shm_cond_offset() -> Int32 raise {
   shm_cond_offset_impl()

@@ -598,99 +598,6 @@ pub fn Storage::populate_updatable_data(
 }
 
 ///|
-// A region record contains a 255-byte name, an 8-byte timestamp and a
-// 2-byte project ID. The timestamp and the record stride are 8-byte aligned.
-const STORAGE_REGION_STRIDE = 272
-
-///|
-const STORAGE_REGION_KEY_OFFSET : Int32 = @io.MAX_SHARED_REGIONS *
-  STORAGE_REGION_STRIDE
-
-///|
-priv struct StorageRegister {
-  regions : @io.SharedRegionRegister
-  reserved : FixedArray[Bool]
-}
-
-///|
-fn StorageRegister::new() -> StorageRegister {
-  {
-    regions: @io.SharedRegionRegister::new(),
-    reserved: FixedArray::make(@io.MAX_SHM_KEYS, false),
-  }
-}
-
-///|
-impl SharedMonitorData for StorageRegister with fn name() {
-  @io.SharedRegionRegister::name()
-}
-
-///|
-impl SharedMonitorData for StorageRegister with fn size() {
-  STORAGE_REGION_KEY_OFFSET + @io.MAX_SHM_KEYS
-}
-
-///|
-impl SharedMonitorData for StorageRegister with fn alignment() {
-  8
-}
-
-///|
-impl SharedMonitorData for StorageRegister with fn from_bytes(bytes) {
-  let result = StorageRegister::new()
-  for slot in 0..<@io.MAX_SHARED_REGIONS {
-    let offset = slot * STORAGE_REGION_STRIDE
-    let region = result.regions.get_region(slot.to_uint16())
-    for i in 0..<region.name.length() {
-      region.name[i] = bytes[offset + i]
-    }
-    region.timestamp = bytes.unsafe_read_uint64_le(offset + 256)
-    region.proj_id = @io.Bytewise::from_bytes(bytes[offset + 264:offset + 266]) catch {
-      _ => 0
-    }
-  }
-  // Reserve the fixed set in order, then free the holes in the shared bitmap.
-  for _ in 0..<@io.MAX_SHM_KEYS {
-    ignore(result.regions.reserve_key()) catch {
-      _ => ()
-    }
-  }
-  for i in 0..<@io.MAX_SHM_KEYS {
-    let in_use = bytes[STORAGE_REGION_KEY_OFFSET + i] != 0
-    result.reserved[i] = in_use
-    if !in_use {
-      result.regions.release_key(i.to_uint16())
-    }
-  }
-  result
-}
-
-///|
-impl SharedMonitorData for StorageRegister with fn to_bytes(self) {
-  let bytes = FixedArray::make(
-    STORAGE_REGION_KEY_OFFSET + @io.MAX_SHM_KEYS,
-    b'\x00',
-  )
-  for slot in 0..<@io.MAX_SHARED_REGIONS {
-    let offset = slot * STORAGE_REGION_STRIDE
-    let region = self.regions.get_region(slot.to_uint16())
-    for i, byte in region.name {
-      bytes[offset + i] = byte
-    }
-    bytes.unsafe_write_uint64_le(offset + 256, region.timestamp)
-    let project = @io.Bytewise::to_bytes(region.proj_id)
-    bytes[offset + 264] = project[0]
-    bytes[offset + 265] = project[1]
-  }
-  for i, reserved in self.reserved {
-    if reserved {
-      bytes[STORAGE_REGION_KEY_OFFSET + i] = b'\x01'
-    }
-  }
-  Bytes::from_array(bytes[:])
-}
-
-///|
 priv struct PendingStorageRegion {
   name : String
   memory : SharedMemory
@@ -713,15 +620,14 @@ fn write_storage_region_key(
 ///|
 fn setup_storage_region(
   view : SharedDataView,
-  register : StorageRegister,
+  register : @io.SharedRegionRegister,
   name : String,
   layout : &@io.BaseDataLayout,
 ) -> PendingStorageRegion raise {
-  let project = register.regions.reserve_key()
+  let project = register.reserve_key()
   // A reservation survives a publication timeout. Write it before allocating
   // the segment, independently of the records published under the region lock.
   write_storage_region_key(view, project, true)
-  register.reserved[project.to_int()] = true
   if region_exists(project) {
     @base.Log::new(@base.LogWarning)
     .write("Old shared memory region \{project} still exists.")
@@ -766,7 +672,8 @@ fn setup_storage_region(
 }
 
 ///|
-fn read_storage_region(memory : SharedMemory) -> @io.AllocatedRegion raise {
+/// Reads the layout of an attached memory region for `--list-blocks`.
+pub fn read_storage_region(memory : SharedMemory) -> @io.AllocatedRegion raise {
   let limit = memory.size().min(2147483647UL)
   for size = 4096UL.min(limit) {
     let bytes = Bytes::make(size.to_int(), 0)
@@ -816,8 +723,8 @@ fn acquire_storage_region_mutex(
 
 ///|
 fn publish_storage_regions(
-  monitor : SharedMonitor[StorageRegister],
-  register : StorageRegister,
+  monitor : SharedMonitor[@io.SharedRegionRegister],
+  register : @io.SharedRegionRegister,
   pending : Array[PendingStorageRegion],
   retired : Array[(ProjID, SharedMemory)],
   max_wait : Int32,
@@ -828,11 +735,11 @@ fn publish_storage_regions(
   }
   defer (lock.unlock() catch { _ => () })
   for handle in pending {
-    let id = register.regions.find(handle.name)
+    let id = register.find(handle.name)
     if id == @io.INVALID_REGION_ID {
-      ignore(register.regions.register(handle.name, handle.project))
+      ignore(register.register(handle.name, handle.project))
     } else {
-      let previous = register.regions.get_region(id)
+      let previous = register.get_region(id)
       guard previous.proj_id.to_int() < @io.MAX_SHM_KEYS else {
         raise @base.exception("Invalid shared memory project ID")
       }
@@ -847,7 +754,7 @@ fn publish_storage_regions(
 
 ///|
 fn retire_storage_regions(
-  monitor : SharedMonitor[StorageRegister],
+  monitor : SharedMonitor[@io.SharedRegionRegister],
   retired : Array[(ProjID, SharedMemory)],
 ) -> Unit raise {
   let view = monitor.data()
@@ -904,7 +811,7 @@ pub fn Storage::run(
     }
   }
 
-  let monitor = SharedMonitor::new(StorageRegister::new())
+  let monitor = SharedMonitor::new(@io.SharedRegionRegister::new())
   defer (monitor.close() catch { _ => () })
   let view = monitor.data()
   let register = monitor.read_data()
@@ -937,13 +844,13 @@ pub fn Storage::run(
     }
   })
   let static_region = if only_metric {
-    let id = register.regions.find(static_name)
+    let id = register.find(static_name)
     guard id != @io.INVALID_REGION_ID else {
       raise @base.exception(
         "Cannot update the metric to a dataset that does not exist yet.",
       )
     }
-    let memory = make_shared_memory(register.regions.get_region(id).proj_id)
+    let memory = make_shared_memory(register.get_region(id).proj_id)
     read_only_memory = Some(memory)
     read_storage_region(memory)
   } else {

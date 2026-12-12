@@ -22,6 +22,8 @@ pub fn fileio_set_cache(Int32, Int32, Int32) -> Unit raise
 
 pub fn fileio_write(Int32, Bytes, Int64) -> Int64 raise
 
+pub fn flush_stdout() -> Unit
+
 pub fn fs_absolute(String) -> String raise
 
 pub fn fs_getenv(String) -> String?
@@ -43,6 +45,8 @@ pub fn fs_setenv(String, String?) -> Unit raise
 pub fn fstat_descriptor(Int32) -> (Int64, Bool) raise
 
 pub fn hardware_concurrency() -> UInt32
+
+pub fn install_cleanup_signal_handlers(Array[String]) -> Unit raise
 
 pub fn is_little_endian() -> Bool?
 

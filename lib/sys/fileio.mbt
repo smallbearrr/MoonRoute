@@ -49,6 +49,12 @@ pub fn fileio_write(
 }
 
 ///|
+/// Flushes buffered standard output before a command waits for input.
+pub fn flush_stdout() -> Unit {
+  flush_stdout_impl()
+}
+
+///|
 pub fn fileio_seek(descriptor : Int32, offset : Int64) -> Int64 raise {
   fileio_seek_impl(descriptor, offset)
 }

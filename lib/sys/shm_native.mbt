@@ -231,3 +231,29 @@ fn shm_write_impl(
     raise @base.exception("shared memory write failed")
   }
 }
+
+///|
+#borrow(names)
+extern "c" fn install_cleanup_signal_handlers_ffi(names : Bytes) -> Int32 = "moonroute_install_cleanup_signal_handlers"
+
+///|
+fn install_cleanup_signal_handlers_impl(
+  shm_names : Array[String],
+) -> Unit raise {
+  let names = StringBuilder()
+  for name in shm_names {
+    if name.is_empty() || name.contains("\u0000") {
+      raise @base.exception("invalid shared memory name")
+    }
+    names.write_string(name)
+    names.write_char('\u0000')
+  }
+  let result = install_cleanup_signal_handlers_ffi(
+    @utf8.encode(names.to_string()),
+  )
+  if result < 0 {
+    raise @base.exception(
+      "could not install cleanup signal handlers (errno \{(-result)})",
+    )
+  }
+}

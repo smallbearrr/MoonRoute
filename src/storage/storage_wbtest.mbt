@@ -61,23 +61,28 @@ test "storage leaf paths occupy separate zero-offset blocks sized in UTF-8 bytes
 
 ///|
 test "storage register round-trips the region and sparse project key bitmap" {
-  let original = StorageRegister::new()
-  let _ = original.regions.reserve_key()
-  let key = original.regions.reserve_key()
-  original.regions.release_key(0)
-  original.reserved[key.to_int()] = true
-  let id = original.regions.register("dataset/static", key)
-  original.regions.get_region(id).timestamp = 42UL
+  let original = @io.SharedRegionRegister::new()
+  let _ = original.reserve_key()
+  let key = original.reserve_key()
+  original.release_key(0)
+  let id = original.register("dataset/static", key)
+  original.get_region(id).timestamp = 42UL
 
   let encoded = SharedMonitorData::to_bytes(original)
-  let decoded : StorageRegister = SharedMonitorData::from_bytes(encoded[:])
-  let region = decoded.regions.get_region(
-    decoded.regions.find("dataset/static"),
+  assert_eq(encoded.length(), 512 * 272 + 1024)
+  assert_eq(encoded[:14].to_owned(), b"dataset/static")
+  assert_eq(encoded.unsafe_read_uint64_le(256), 42UL)
+  assert_eq(encoded[264:266].to_owned(), b"\x01\x00")
+  assert_eq(encoded[512 * 272:512 * 272 + 3].to_owned(), b"\x00\x01\x00")
+  let decoded : @io.SharedRegionRegister = SharedMonitorData::from_bytes(
+    encoded[:],
   )
+  assert_eq(SharedMonitorData::to_bytes(decoded), encoded)
+  let region = decoded.get_region(decoded.find("dataset/static"))
   assert_eq(region.proj_id, key)
   assert_eq(region.timestamp, 42UL)
-  assert_eq(decoded.regions.reserve_key(), 0)
-  assert_eq(decoded.regions.reserve_key(), 2)
+  assert_eq(decoded.reserve_key(), 0)
+  assert_eq(decoded.reserve_key(), 2)
 }
 
 ///|
@@ -162,11 +167,11 @@ test "timed-out publication preserves shared region key reservations" {
   defer (@sys.sysv_shmdt(address) catch { _ => () })
   @sys.shm_mutex_init(address)
   let view : SharedDataView = { mapping: { address, length, }, offset, size, }
-  let monitor : SharedMonitor[StorageRegister] = {
+  let monitor : SharedMonitor[@io.SharedRegionRegister] = {
     name: SharedMonitor::named(),
     view,
   }
-  monitor.write_data(StorageRegister::new())
+  monitor.write_data(@io.SharedRegionRegister::new())
   let names = ["dataset/static", "dataset/updatable"]
   let layout = @io.ContiguousDataLayout::new()
 
@@ -193,13 +198,13 @@ test "timed-out publication preserves shared region key reservations" {
       assert_false(
         publish_storage_regions(monitor, register, pending, retired, 0),
       )
-      assert_true(monitor.read_data().regions.list().is_empty())
+      assert_true(monitor.read_data().list().is_empty())
     } else {
       assert_eq(pending.map(handle => handle.project), [2, 3])
       assert_true(
         publish_storage_regions(monitor, register, pending, retired, 0),
       )
-      let published = monitor.read_data().regions
+      let published = monitor.read_data()
       for i, name in names {
         let id = published.find(name)
         assert_true(id != @io.INVALID_REGION_ID)

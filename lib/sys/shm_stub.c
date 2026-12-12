@@ -2,8 +2,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
 #include <sys/mman.h>
@@ -52,6 +54,66 @@ int32_t moonroute_shm_unmap(int64_t address, int64_t size) {
 
 MOONBIT_FFI_EXPORT
 int32_t moonroute_shm_unlink(moonbit_bytes_t name) { return shm_unlink((const char *)name); }
+
+static const int cleanup_signals[] = {
+  SIGTERM, SIGSEGV, SIGINT, SIGILL, SIGABRT, SIGFPE,
+};
+enum { cleanup_signal_count = sizeof(cleanup_signals) / sizeof(cleanup_signals[0]) };
+
+// Each name ends in a NUL and an extra NUL ends the list. The handler
+// accesses only this process-owned copy and never invokes the runtime.
+static char *cleanup_names;
+
+static void cleanup_on_signal(int signal_number) {
+  for (const char *name = cleanup_names; *name != '\0'; name += strlen(name) + 1)
+    shm_unlink(name);
+  _exit(128 + signal_number);
+}
+
+MOONBIT_FFI_EXPORT
+int32_t moonroute_install_cleanup_signal_handlers(moonbit_bytes_t names) {
+  size_t size = (size_t)Moonbit_array_length(names);
+  char *copy = malloc(size + 1);
+  if (copy == NULL) return -ENOMEM;
+  memcpy(copy, names, size);
+  copy[size] = '\0';
+
+  struct sigaction action = {0};
+  action.sa_handler = cleanup_on_signal;
+  sigemptyset(&action.sa_mask);
+  for (size_t i = 0; i < cleanup_signal_count; ++i)
+    sigaddset(&action.sa_mask, cleanup_signals[i]);
+
+  // Keep the handlers and their data consistent while changing them on the
+  // runtime thread. The handler also masks the set while unlinking.
+  sigset_t previous_mask;
+  int error = pthread_sigmask(SIG_BLOCK, &action.sa_mask, &previous_mask);
+  if (error != 0) {
+    free(copy);
+    return -error;
+  }
+
+  struct sigaction previous_actions[cleanup_signal_count];
+  size_t installed = 0;
+  while (installed < cleanup_signal_count &&
+         sigaction(cleanup_signals[installed], &action,
+                   &previous_actions[installed]) == 0)
+    ++installed;
+
+  if (installed == cleanup_signal_count) {
+    free(cleanup_names);
+    cleanup_names = copy;
+  } else {
+    error = errno;
+    while (installed > 0) {
+      --installed;
+      sigaction(cleanup_signals[installed], &previous_actions[installed], NULL);
+    }
+    free(copy);
+  }
+  int restore_error = pthread_sigmask(SIG_SETMASK, &previous_mask, NULL);
+  return error != 0 ? -error : -restore_error;
+}
 
 struct monitor_sync {
   pthread_mutex_t mutex;
