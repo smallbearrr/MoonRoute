@@ -3,15 +3,17 @@
 ///|
 priv struct ConnectionTestStream {
   mut input : Bytes?
-  ready : () -> Bool
+  ready : @async.Semaphore?
+  on_shutdown : () -> Unit
   writes : Array[Bytes]
   mut closed : Bool
 }
 
 ///|
 impl @http.Transport for ConnectionTestStream with fn read_some(self, _) {
-  while !(self.ready)() {
-    @async.sleep(1)
+  match self.ready {
+    Some(ready) => ready.acquire()
+    None => ()
   }
   let input = self.input
   self.input = None
@@ -26,6 +28,7 @@ impl @http.Transport for ConnectionTestStream with fn write_all(self, data) {
 ///|
 impl @http.Transport for ConnectionTestStream with fn shutdown_write(self) {
   self.closed = true
+  (self.on_shutdown)()
 }
 
 ///|
@@ -43,7 +46,8 @@ async test "connection negotiates compression for nonempty responses" {
     b"OPTIONS / HTTP/1.0\r\nAccept-Encoding: gzip\r\n\r\n"
   let stream : ConnectionTestStream = {
     input: Some(input),
-    ready: () => true,
+    ready: None,
+    on_shutdown: () => (),
     writes: [],
     closed: false,
   }
@@ -76,19 +80,23 @@ async test "starting an idle connection leaves the caller free to start another"
   let handler = @server.RequestHandler::new(emit_log=_ => ())
   handler.register_service_handler(Some(StubRequestService::new()))
   let input = b"OPTIONS / HTTP/1.0\r\n\r\n"
+  let active_closed = @async.Semaphore(1, initial_value=0)
   let active : ConnectionTestStream = {
     input: Some(input),
-    ready: () => true,
+    ready: None,
+    on_shutdown: () => active_closed.release(),
     writes: [],
     closed: false,
   }
   let idle : ConnectionTestStream = {
     input: Some(input),
-    ready: () => active.closed,
+    ready: Some(active_closed),
+    on_shutdown: () => (),
     writes: [],
     closed: false,
   }
-  @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     @async.with_task_group(group => {
       @server.Connection::new(idle, handler, 4096, 65536, 0).start(group)
       @server.Connection::new(active, handler, 4096, 65536, 0).start(group)

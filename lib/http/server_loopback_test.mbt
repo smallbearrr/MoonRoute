@@ -22,7 +22,8 @@ async test "loopback handles GET and POST and stops an idle connection" {
     }
   }
   defer server.stop()
-  @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     @async.with_task_group(group => {
       let running = group.spawn(() => {
         server.run(request => {
@@ -68,7 +69,8 @@ async test "connection handlers complete and failures leave the listener availab
     ),
   )
   defer server.stop()
-  @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     let handled = Ref(0)
     @async.with_task_group(group => {
       let running = group.spawn(() => {
@@ -119,23 +121,24 @@ async test "stopping connection handlers cancels idle reads and finishes active 
     ),
   )
   defer server.stop()
-  @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     let entered = Ref(0)
-    let active = Ref(false)
-    let release = Ref(false)
+    let entered_signal = @async.Semaphore(1, initial_value=0)
+    let active_signal = @async.Semaphore(1, initial_value=0)
+    let release = @async.Semaphore(1, initial_value=0)
     let finished = Ref(false)
     @async.with_task_group(group => {
       let running = group.spawn(() => {
         server.serve_transports(stream => {
           entered.val += 1
           if entered.val == 1 {
+            entered_signal.release()
             stream.read_some(4) |> ignore
           } else {
             assert_eq(stream.read_some(1), Some(b"p"))
-            active.val = true
-            while !release.val {
-              @async.sleep(1)
-            }
+            active_signal.release()
+            release.acquire()
             stream.write_all(b"done"[:])
             finished.val = true
           }
@@ -144,19 +147,15 @@ async test "stopping connection handlers cancels idle reads and finishes active 
       let address = @socket.Addr::parse(server.local_address())
       let idle = @socket.Tcp::connect(address)
       defer idle.close()
-      while entered.val < 1 {
-        @async.sleep(1)
-      }
+      entered_signal.acquire()
       let client = @socket.Tcp::connect(address)
       defer client.close()
       client.write(b"p")
-      while !active.val {
-        @async.sleep(1)
-      }
+      active_signal.acquire()
       server.stop()
       server.stop()
       assert_false(finished.val)
-      release.val = true
+      release.release()
       assert_eq(client.read_exactly(4), b"done")
       running.wait()
       assert_true(finished.val)

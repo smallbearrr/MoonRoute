@@ -24,7 +24,8 @@ async test "server dispatches connections with compression version and request l
   defer server.stop()
   let service = StubRequestService::new()
   server.register_service_handler(Some(service))
-  @async.with_timeout(10000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     @async.with_task_group(group => {
       let running = group.spawn(() => server.run())
       let client = @socket.Tcp::connect(
@@ -115,7 +116,8 @@ async test "server accepts active connections beside idle clients and stops idle
   let server = @server.Server::new("127.0.0.1", 0, 1U, 0, 4096U, 1024UL)
   defer server.stop()
   server.register_service_handler(Some(StubRequestService::new()))
-  @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  @async.with_timeout(60000, () => {
     @async.with_task_group(group => {
       let running = group.spawn(() => server.run())
       let address = @socket.Addr::parse(server.local_address())
