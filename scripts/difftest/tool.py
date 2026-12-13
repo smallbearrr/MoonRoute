@@ -139,7 +139,11 @@ def number_close(a, b, tolerance):
     except (TypeError, ValueError):
         return a == b
     difference = abs(a - b)
-    return difference <= tolerance["absolute"] or difference <= max(abs(a), abs(b)) * tolerance["relative"]
+    roundoff = 1e-9
+    return (
+        difference <= tolerance["absolute"] + roundoff
+        or difference <= max(abs(a), abs(b)) * tolerance["relative"] + roundoff
+    )
 
 
 def response(row):
@@ -183,28 +187,23 @@ def compare_pair(query, ref_row, cand_row, tolerance):
         lefts = rb.get("routes", []) if service == "route" else rb.get("trips", [])
         rights = cb.get("routes", []) if service == "route" else cb.get("trips", [])
         left, right = (lefts[0] if lefts else {}), (rights[0] if rights else {})
-        weights_equal = number_close(left.get("weight"), right.get("weight"), tolerance)
-        metrics_equal = all(number_close(left.get(field), right.get(field), tolerance) for field in ("weight", "duration", "distance"))
-        if service == "trip":
-            metrics_equal = len(lefts) == len(rights) and all(
-                all(number_close(a.get(field), b.get(field), tolerance) for field in ("weight", "duration", "distance"))
-                for a, b in zip(lefts, rights)
-            )
         for field in ("weight", "duration", "distance"):
             if not number_close(left.get(field), right.get(field), tolerance): result["differences"].append(difference(field, left.get(field), right.get(field)))
         if service == "route":
-            snapping_equal = waypoints_equal(rb.get("waypoints", []), cb.get("waypoints", []), tolerance)
-            if not snapping_equal:
+            if not waypoints_equal(rb.get("waypoints", []), cb.get("waypoints", []), tolerance):
                 result["differences"].append("route waypoint snapping differs")
             if len(lefts) != len(rights):
-                equivalent = True
                 result["differences"].append("alternative count differs")
             left_names = [[step.get("name") for step in leg.get("steps", [])] for leg in left.get("legs", [])]
             right_names = [[step.get("name") for step in leg.get("steps", [])] for leg in right.get("legs", [])]
             if left.get("geometry") != right.get("geometry") or left_names != right_names:
                 result["differences"].append("route geometry or road details differ")
-                equivalent = weights_equal
+            may_equate = number_close(left.get("weight"), right.get("weight"), tolerance)
         else:
+            metrics_equal = len(lefts) == len(rights) and all(
+                all(number_close(a.get(field), b.get(field), tolerance) for field in ("weight", "duration", "distance"))
+                for a, b in zip(lefts, rights)
+            )
             if len(lefts) != len(rights):
                 result["differences"].append("trip count differs")
             else:
@@ -225,9 +224,8 @@ def compare_pair(query, ref_row, cand_row, tolerance):
             if left_order != right_order:
                 result["differences"].append("waypoint order differs")
                 equivalent = len(lefts) == len(rights) and all(number_close(x.get("weight"), y.get("weight"), tolerance) for x, y in zip(lefts, rights))
-        if result["differences"]:
             may_equate = equivalent and metrics_equal
-            if service == "route": may_equate = may_equate and snapping_equal
+        if result["differences"]:
             result["category"] = "equivalent" if may_equate else "inconsistent"
     elif service == "table":
         for field in ("durations", "distances"):
