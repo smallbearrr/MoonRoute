@@ -1,9 +1,13 @@
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/double",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/ref",
   "moonbitlang/core/string",
   "smallbearrr/moonroute/lib/flatbuffers",
+  "smallbearrr/moonroute/lib/http",
+  "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/engine_datafacade",
@@ -12,6 +16,7 @@ import {
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/json",
   "smallbearrr/moonroute/src/osrm_api",
+  "smallbearrr/moonroute/src/platform",
 }
 
 supported_targets = "native"
