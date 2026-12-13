@@ -55,3 +55,113 @@ async test "loopback handles GET and POST and stops an idle connection" {
     })
   })
 }
+
+///|
+async test "connection handlers complete and failures leave the listener available" {
+  let server = @http.Server::start(
+    @http.ServerConfig::new(
+      address="127.0.0.1",
+      port=0,
+      keepalive_timeout=0,
+      max_header_size=4096,
+      max_body_size=1024,
+    ),
+  )
+  defer server.stop()
+  @async.with_timeout(5000, () => {
+    let handled = Ref(0)
+    @async.with_task_group(group => {
+      let running = group.spawn(() => {
+        server.serve_transports(stream => {
+          handled.val += 1
+          assert_eq(stream.remote_address(), "127.0.0.1")
+          if handled.val == 1 {
+            fail("Connection handler failed")
+          }
+          assert_eq(stream.read_some(1), Some(b"p"))
+          stream.write_all(b"pong"[:])
+        })
+      })
+      let address = @socket.Addr::parse(server.local_address())
+      let first = @socket.Tcp::connect(address)
+      defer first.close()
+      assert_eq(first.read_some(), None)
+      let second = @socket.Tcp::connect(address)
+      defer second.close()
+      second.write(b"p")
+      assert_eq(second.read_exactly(4), b"pong")
+      assert_eq(second.read_some(), None)
+      assert_eq(handled.val, 2)
+      server.stop()
+      running.wait()
+      let refused = try {
+        let late = @socket.Tcp::connect(address)
+        late.close()
+        false
+      } catch {
+        _ => true
+      }
+      assert_true(refused)
+      assert_eq(handled.val, 2)
+    })
+  })
+}
+
+///|
+async test "stopping connection handlers cancels idle reads and finishes active work" {
+  let server = @http.Server::start(
+    @http.ServerConfig::new(
+      address="127.0.0.1",
+      port=0,
+      keepalive_timeout=0,
+      max_header_size=4096,
+      max_body_size=1024,
+    ),
+  )
+  defer server.stop()
+  @async.with_timeout(5000, () => {
+    let entered = Ref(0)
+    let active = Ref(false)
+    let release = Ref(false)
+    let finished = Ref(false)
+    @async.with_task_group(group => {
+      let running = group.spawn(() => {
+        server.serve_transports(stream => {
+          entered.val += 1
+          if entered.val == 1 {
+            stream.read_some(4) |> ignore
+          } else {
+            assert_eq(stream.read_some(1), Some(b"p"))
+            active.val = true
+            while !release.val {
+              @async.sleep(1)
+            }
+            stream.write_all(b"done"[:])
+            finished.val = true
+          }
+        })
+      })
+      let address = @socket.Addr::parse(server.local_address())
+      let idle = @socket.Tcp::connect(address)
+      defer idle.close()
+      while entered.val < 1 {
+        @async.sleep(1)
+      }
+      let client = @socket.Tcp::connect(address)
+      defer client.close()
+      client.write(b"p")
+      while !active.val {
+        @async.sleep(1)
+      }
+      server.stop()
+      server.stop()
+      assert_false(finished.val)
+      release.val = true
+      assert_eq(client.read_exactly(4), b"done")
+      running.wait()
+      assert_true(finished.val)
+      assert_eq(idle.read_some(), None)
+      assert_eq(client.read_some(), None)
+    })
+  })
+}
