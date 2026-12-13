@@ -1,0 +1,31 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/trip"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+}
+
+// Values
+pub fn brute_force_trip(Int32, @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Array[UInt32]
+
+pub fn dynamic_programming_trip(Int32, @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Array[UInt32]
+
+pub fn farthest_insertion_trip(Int32, @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Array[UInt32]
+
+pub fn find_route(Int32, @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]], UInt32, UInt32) -> Array[UInt32]
+
+pub fn get_shortest_round_trip(UInt32, @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]], Int32, Array[UInt32]) -> (@base.Alias[Int32, @base.EdgeDurationTag], Int32)
+
+pub fn return_distance(@ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]], Array[UInt32], @base.Alias[Int32, @base.EdgeDurationTag], Int32) -> @base.Alias[Int32, @base.EdgeDurationTag]
+
+pub fn two_opt_trip(Array[UInt32], @ds.DistTableWrapper[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Array[UInt32]
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub type NodeIDIter = Int32
+
+// Traits

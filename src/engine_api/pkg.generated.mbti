@@ -1,0 +1,309 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_api"
+
+import {
+  "smallbearrr/moonroute/lib/flatbuffers",
+  "smallbearrr/moonroute/lib/flatbuffers/fbresult",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_guidance",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/map_matching",
+}
+
+// Values
+pub const INTERSECTION_DELIMITER : String = " / "
+
+pub fn keep_all(MatchParameters) -> Result
+
+pub fn make_geojson_geometry(ArrayView[@geo.Coordinate]) -> @json.Object
+
+pub fn make_polyline(ArrayView[@geo.Coordinate], precision? : UInt32) -> @json.JsonString
+
+pub fn make_route(@engine_guidance.Route, @json.JsonArray, @json.Value?, String) -> @json.Object
+
+pub fn make_route_legs(Array[@engine_guidance.RouteLeg], Array[@json.Value], Array[@json.Value], Array[@json.Object]) -> @json.JsonArray
+
+pub fn make_route_step(@engine_guidance.RouteStep, @json.Value) -> @json.Object
+
+pub fn make_step_maneuver(@engine_guidance.StepManeuver) -> @json.Object
+
+pub fn make_waypoint(@geo.Coordinate, Double, String) -> @json.Object
+
+pub fn make_waypoint_with_hint(@geo.Coordinate, Double, String, @engine_datafacade.Hint) -> @json.Object
+
+pub fn tidy(MatchParameters, cfg? : Thresholds) -> Result
+
+// Errors
+
+// Types and methods
+pub struct BaseAPI {
+  facade : &@engine_datafacade.BaseDataFacade
+  parameters : BaseParameters
+}
+pub fn BaseAPI::make_waypoint(Self, ArrayView[@engine_types.PhantomNode]) -> @json.Object raise
+pub fn BaseAPI::make_waypoint_flatbuffers(Self, @flatbuffers.Builder, ArrayView[@engine_types.PhantomNode]) -> @fbresult.WaypointBuilder raise
+pub fn BaseAPI::make_waypoints(Self, ArrayView[Array[@engine_types.PhantomNode]]) -> @json.JsonArray raise
+pub fn BaseAPI::make_waypoints_flatbuffers(Self, @flatbuffers.Builder, ArrayView[Array[@engine_types.PhantomNode]]) -> @flatbuffers.Offset raise
+pub fn BaseAPI::new(&@engine_datafacade.BaseDataFacade, BaseParameters) -> Self
+pub fn BaseAPI::unique_names(ArrayView[@engine_types.PhantomNode], (@engine_types.PhantomNode) -> String raise?, (String) -> Bool) -> Array[String] raise?
+
+#derive(Eq)
+pub(all) struct BaseParameters {
+  mut coordinates : Array[@geo.Coordinate]
+  mut hints : Array[@engine_datafacade.Hint?]
+  mut radiuses : Array[Double?]
+  mut bearings : Array[@geo.Bearing?]
+  mut approaches : Array[@geo.Approach?]
+  mut exclude : Array[String]
+  mut format : OutputFormatType?
+  mut generate_hints : Bool
+  mut skip_waypoints : Bool
+  mut snapping : SnappingType
+}
+pub fn BaseParameters::is_valid(Self) -> Bool
+pub fn BaseParameters::new(coordinates? : Array[@geo.Coordinate], hints? : Array[@engine_datafacade.Hint?], radiuses? : Array[Double?], bearings? : Array[@geo.Bearing?], approaches? : Array[@geo.Approach?], generate_hints? : Bool, exclude? : Array[String], snapping? : SnappingType) -> Self
+
+#derive(Eq)
+pub(all) enum DestinationType {
+  Any
+  Last
+}
+
+#derive(Eq)
+pub(all) enum FallbackCoordinateType {
+  Input
+  Snapped
+}
+
+#derive(Eq)
+pub(all) enum GapsType {
+  Split
+  Ignore
+}
+
+#derive(Eq)
+pub(all) enum GeometriesType {
+  Polyline
+  Polyline6
+  GeoJSON
+}
+
+pub struct MatchAPI {
+  // private fields
+}
+pub fn MatchAPI::as_route_api(Self) -> RouteAPI
+pub fn MatchAPI::make_matching_indices(Self, ArrayView[@map_matching.SubMatching]) -> Array[MatchingIndex]
+pub fn MatchAPI::make_response(Self, ArrayView[@map_matching.SubMatching], ArrayView[@engine_types.InternalRouteResult], ResultT) -> Unit raise
+pub fn MatchAPI::make_response_flatbuffers(Self, ArrayView[@map_matching.SubMatching], ArrayView[@engine_types.InternalRouteResult], @flatbuffers.Builder) -> Unit raise
+pub fn MatchAPI::make_response_json(Self, ArrayView[@map_matching.SubMatching], ArrayView[@engine_types.InternalRouteResult], @json.Object) -> Unit raise
+pub fn MatchAPI::make_tracepoints_flatbuffers(Self, @flatbuffers.Builder, ArrayView[@map_matching.SubMatching]) -> @flatbuffers.Offset raise
+pub fn MatchAPI::make_tracepoints_json(Self, ArrayView[@map_matching.SubMatching]) -> @json.JsonArray raise
+pub fn MatchAPI::new(&@engine_datafacade.BaseDataFacade, MatchParameters, Result) -> Self
+
+#derive(Eq)
+pub(all) struct MatchParameters {
+  route : RouteParameters
+  mut timestamps : Array[UInt32]
+  mut gaps : GapsType
+  mut tidy : Bool
+}
+pub fn MatchParameters::is_valid(Self) -> Bool
+pub fn MatchParameters::new(route? : RouteParameters, timestamps? : Array[UInt32], gaps? : GapsType, tidy? : Bool) -> Self
+
+pub(all) struct MatchingIndex {
+  sub_matching_index : UInt32
+  point_index : UInt32
+}
+pub fn MatchingIndex::new(UInt32, UInt32) -> Self
+pub fn MatchingIndex::not_matched(Self) -> Bool
+
+pub struct NearestAPI {
+  parameters : NearestParameters
+  // private fields
+}
+pub fn NearestAPI::make_response(Self, ArrayView[Array[@engine_types.PhantomNodeWithDistance]], ResultT) -> Unit raise
+pub fn NearestAPI::make_response_flatbuffers(Self, ArrayView[Array[@engine_types.PhantomNodeWithDistance]], @flatbuffers.Builder) -> Unit raise
+pub fn NearestAPI::make_response_json(Self, ArrayView[Array[@engine_types.PhantomNodeWithDistance]], @json.Object) -> Unit raise
+pub fn NearestAPI::make_waypoints(Self, ArrayView[Array[@engine_types.PhantomNode]]) -> @json.JsonArray raise
+pub fn NearestAPI::make_waypoints_flatbuffers(Self, @flatbuffers.Builder, ArrayView[Array[@engine_types.PhantomNode]]) -> @flatbuffers.Offset raise
+pub fn NearestAPI::new(&@engine_datafacade.BaseDataFacade, NearestParameters) -> Self
+
+#derive(Eq)
+pub(all) struct NearestParameters {
+  base : BaseParameters
+  mut number_of_results : UInt32
+}
+pub fn NearestParameters::is_valid(Self) -> Bool
+pub fn NearestParameters::new(base? : BaseParameters, number_of_results? : UInt32) -> Self
+
+#derive(Eq)
+pub(all) enum OutputFormatType {
+  JSON
+  FLATBUFFERS
+}
+
+#derive(Eq)
+pub(all) enum OverviewType {
+  Simplified
+  Full
+  False
+  ByLegs
+}
+
+pub(all) struct Result {
+  parameters : MatchParameters
+  can_be_removed : Array[Bool]
+  tidied_to_original : Array[Int32]
+  was_waypoint : Array[Bool]
+}
+
+pub(all) enum ResultT {
+  JsonObject(@json.Object)
+  String(Bytes)
+  FlatBufferBuilder(@flatbuffers.Builder)
+}
+
+pub struct RouteAPI {
+  // private fields
+}
+pub fn RouteAPI::as_base(Self) -> BaseAPI
+pub fn RouteAPI::data_facade(Self) -> &@engine_datafacade.BaseDataFacade
+pub fn RouteAPI::make_fb_response(Self, ArrayView[@engine_types.InternalRouteResult], @flatbuffers.Builder, () -> @flatbuffers.Offset raise) -> @fbresult.FBResultBuilder raise
+pub fn RouteAPI::make_response(Self, @engine_types.InternalManyRoutesResult, ArrayView[Array[@engine_types.PhantomNode]], ResultT) -> Unit raise
+pub fn RouteAPI::make_response_flatbuffers(Self, @engine_types.InternalManyRoutesResult, ArrayView[Array[@engine_types.PhantomNode]], @flatbuffers.Builder) -> Unit raise
+pub fn RouteAPI::make_response_json(Self, @engine_types.InternalManyRoutesResult, ArrayView[Array[@engine_types.PhantomNode]], @json.Object) -> Unit raise
+pub fn RouteAPI::make_route(Self, @engine_types.InternalRouteResult) -> @json.Object raise
+pub fn RouteAPI::new(&@engine_datafacade.BaseDataFacade, RouteParameters) -> Self
+pub fn RouteAPI::route_parameters(Self) -> RouteParameters
+
+pub(all) enum RouteAnnotationsType {
+  None
+  Duration
+  Nodes
+  Distance
+  Weight
+  Datasources
+  Speed
+  All
+  Combined(UInt32)
+}
+pub fn RouteAnnotationsType::intersects(Self, Self) -> Bool
+pub impl BitOr for RouteAnnotationsType
+pub impl Eq for RouteAnnotationsType
+
+#derive(Eq)
+pub(all) struct RouteParameters {
+  base : BaseParameters
+  mut steps : Bool
+  mut alternatives : Bool
+  mut number_of_alternatives : UInt32
+  mut annotations : Bool
+  mut annotations_type : RouteAnnotationsType
+  mut geometries : GeometriesType
+  mut overview : OverviewType
+  mut continue_straight : Bool?
+  mut waypoints : Array[Int32]
+}
+pub fn RouteParameters::is_valid(Self) -> Bool
+pub fn RouteParameters::new(base? : BaseParameters, steps? : Bool, alternatives? : Bool, annotations? : Bool, annotations_type? : RouteAnnotationsType, geometries? : GeometriesType, overview? : OverviewType, continue_straight? : Bool, waypoints? : Array[Int32]) -> Self
+
+#derive(Eq)
+pub(all) enum SnappingType {
+  Default
+  Any
+}
+
+#derive(Eq)
+pub(all) enum SourceType {
+  Any
+  First
+}
+
+pub struct TableAPI {
+  // private fields
+}
+pub fn TableAPI::as_base(Self) -> BaseAPI
+pub fn TableAPI::make_response(Self, (ArrayView[@base.Alias[Int32, @base.EdgeDurationTag]], ArrayView[@base.Alias[Float, @base.EdgeDistanceTag]]), ArrayView[Array[@engine_types.PhantomNode]], ArrayView[TableCellRef], ResultT) -> Unit raise
+pub fn TableAPI::make_response_flatbuffers(Self, (ArrayView[@base.Alias[Int32, @base.EdgeDurationTag]], ArrayView[@base.Alias[Float, @base.EdgeDistanceTag]]), ArrayView[Array[@engine_types.PhantomNode]], ArrayView[TableCellRef], @flatbuffers.Builder) -> Unit raise
+pub fn TableAPI::make_response_json(Self, (ArrayView[@base.Alias[Int32, @base.EdgeDurationTag]], ArrayView[@base.Alias[Float, @base.EdgeDistanceTag]]), ArrayView[Array[@engine_types.PhantomNode]], ArrayView[TableCellRef], @json.Object) -> Unit raise
+pub fn TableAPI::new(&@engine_datafacade.BaseDataFacade, TableParameters) -> Self
+
+#derive(Eq)
+pub(all) enum TableAnnotationsType {
+  None
+  Duration
+  Distance
+  All
+}
+pub fn TableAnnotationsType::intersects(Self, Self) -> Bool
+pub impl BitOr for TableAnnotationsType
+
+pub(all) struct TableCellRef {
+  row : Int32
+  column : Int32
+}
+pub fn TableCellRef::new(Int32, Int32) -> Self
+
+#derive(Eq)
+pub(all) struct TableParameters {
+  base : BaseParameters
+  mut sources : Array[Int32]
+  mut destinations : Array[Int32]
+  mut fallback_speed : Double
+  mut fallback_coordinate_type : FallbackCoordinateType
+  mut annotations : TableAnnotationsType
+  mut scale_factor : Double
+}
+pub fn TableParameters::is_valid(Self) -> Bool
+pub fn TableParameters::new(base? : BaseParameters, sources? : Array[Int32], destinations? : Array[Int32], annotations? : TableAnnotationsType, fallback_speed? : Double, fallback_coordinate_type? : FallbackCoordinateType, scale_factor? : Double) -> Self
+
+pub(all) struct Thresholds {
+  distance_in_meters : Double
+  duration_in_seconds : Int32
+}
+
+pub(all) struct TileParameters {
+  mut x : UInt32
+  mut y : UInt32
+  mut z : UInt32
+}
+pub fn TileParameters::is_valid(Self) -> Bool
+
+pub struct TripAPI {
+  // private fields
+}
+pub fn TripAPI::as_route_api(Self) -> RouteAPI
+pub fn TripAPI::make_response(Self, ArrayView[Array[UInt32]], ArrayView[@engine_types.InternalRouteResult], ArrayView[Array[@engine_types.PhantomNode]], ResultT) -> Unit raise
+pub fn TripAPI::make_response_flatbuffers(Self, ArrayView[Array[UInt32]], ArrayView[@engine_types.InternalRouteResult], ArrayView[Array[@engine_types.PhantomNode]], @flatbuffers.Builder) -> Unit raise
+pub fn TripAPI::make_response_json(Self, ArrayView[Array[UInt32]], ArrayView[@engine_types.InternalRouteResult], ArrayView[Array[@engine_types.PhantomNode]], @json.Object) -> Unit raise
+pub fn TripAPI::make_trip_indices(Self, ArrayView[Array[UInt32]]) -> Array[TripIndex]
+pub fn TripAPI::make_waypoints_flatbuffers(Self, @flatbuffers.Builder, ArrayView[Array[UInt32]], ArrayView[Array[@engine_types.PhantomNode]]) -> @flatbuffers.Offset raise
+pub fn TripAPI::make_waypoints_json(Self, ArrayView[Array[UInt32]], ArrayView[Array[@engine_types.PhantomNode]]) -> @json.JsonArray raise
+pub fn TripAPI::new(&@engine_datafacade.BaseDataFacade, TripParameters) -> Self
+
+pub(all) struct TripIndex {
+  sub_trip_index : UInt32
+  point_index : UInt32
+}
+pub fn TripIndex::new(UInt32, UInt32) -> Self
+pub fn TripIndex::not_used(Self) -> Bool
+
+pub(all) struct TripParameters {
+  route : RouteParameters
+  mut source : SourceType
+  mut destination : DestinationType
+  mut roundtrip : Bool
+}
+pub fn TripParameters::is_valid(Self) -> Bool
+pub fn TripParameters::new(route? : RouteParameters, source? : SourceType, destination? : DestinationType, roundtrip? : Bool) -> Self
+pub impl Eq for TripParameters
+
+// Type aliases
+pub type Mapping = Array[Int32]
+
+pub type Mask = Array[Bool]
+
+// Traits

@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/engine_datafacade" @datafacade,

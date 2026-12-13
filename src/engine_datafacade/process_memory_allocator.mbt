@@ -50,7 +50,10 @@ pub extend ProcessMemoryAllocator with ContiguousBlockAllocator::{get_index}
 /// no longer needed. Repeated calls are safe.
 pub fn ProcessMemoryAllocator::close(self : ProcessMemoryAllocator) -> Unit {
   if self.address != 0L {
-    @sys.mem_free(self.address)
+    // Backends without native memory fail in the constructor before this call.
+    @sys.mem_free(self.address) catch {
+      _ => ()
+    }
     self.address = 0L
   }
 }

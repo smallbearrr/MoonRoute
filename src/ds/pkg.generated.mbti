@@ -1,0 +1,901 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/ds"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/geo",
+}
+
+// Values
+pub const BLOCK_ELEMENTS : Int32 = 64
+
+pub const BLOCK_SIZE : Int32 = 16
+
+pub const INVALID_HANDLE : Int32 = -1
+
+pub const LEAF_PAGE_SIZE : Int32 = 4096
+
+pub fn check_opening_hours(Array[OpeningHours], CivilTime) -> Bool
+
+pub fn[InputData, OutputData] directed_edges_from_compressed(ArrayView[CompressedEdge[InputData]], (CompressedEdge[InputData]) -> OutputData) -> Array[DirectedEdge[OutputData]]
+
+pub fn[Data] edge_to_entry(InputEdge[Data]) -> EdgeArrayEntry[Data]
+
+pub fn[Graph : DirectedGraphView] is_undirected_graph(Graph) -> Bool
+
+pub fn parse_conditional_restrictions(String) -> Array[ConditionalRestriction]
+
+pub fn parse_opening_hours(String) -> Array[OpeningHours]
+
+pub fn[T] swap(DeallocatingVector[T], DeallocatingVector[T]) -> Unit
+
+pub fn validate_coordinate(@json.Json) -> Unit raise @base.Exception
+
+pub fn validate_feature(@json.Json) -> Unit raise @base.Exception
+
+// Errors
+
+// Types and methods
+pub(all) struct ArchiveReader {
+  read_bytes : (String) -> Bytes raise
+  read_words32 : (String, Int32) -> Array[UInt32] raise
+  read_words64 : (String, Int32) -> Array[UInt64] raise
+}
+
+pub(all) struct ArchiveWriter {
+  write_bytes : (String, Bytes) -> Unit raise
+  write_words32 : (String, ArrayView[UInt32]) -> Unit raise
+  write_words64 : (String, ArrayView[UInt64]) -> Unit raise
+}
+
+pub struct ArrayStorage[NodeID] {
+  positions : FixedArray[Int32]
+  node_id_sample : NodeID?
+}
+pub fn[NodeID : QueryHeapNodeIndex] ArrayStorage::as_index_storage(Self[NodeID]) -> QueryHeapIndexStorage[NodeID]
+pub fn[NodeID] ArrayStorage::clear(Self[NodeID]) -> Unit
+pub fn[NodeID] ArrayStorage::new(Int32) -> Self[NodeID]
+#alias("_[_]")
+pub fn[NodeID : QueryHeapNodeIndex] ArrayStorage::peek_index(Self[NodeID], NodeID) -> Int32
+#alias("_[_]=_")
+pub fn[NodeID : QueryHeapNodeIndex] ArrayStorage::set(Self[NodeID], NodeID, Int32) -> Unit
+
+pub struct BinaryHeap[T] {
+  values : Array[T]
+}
+pub fn[T] BinaryHeap::clear(Self[T]) -> Unit
+pub fn[T : Compare] BinaryHeap::emplace(Self[T], T) -> Unit
+pub fn[T] BinaryHeap::empty(Self[T]) -> Bool
+pub fn[T] BinaryHeap::new() -> Self[T]
+pub fn[T : Compare] BinaryHeap::pop(Self[T]) -> Unit
+pub fn[T] BinaryHeap::size(Self[T]) -> Int32
+pub fn[T] BinaryHeap::top(Self[T]) -> T?
+
+pub(all) struct BlockReference {
+  offset : UInt32
+  descriptor : UInt32
+}
+
+pub struct BrowseResistantCache[K, V] {
+  l1_budget : Int32
+  l2_budget : Int32
+  cost_fn : (V) -> Int32
+  l1 : Array[CacheEntry[K, V]]
+  l2 : Array[CacheEntry[K, V]]
+  mut l1_used : Int32
+  mut l2_used : Int32
+}
+pub fn[K : Eq, V] BrowseResistantCache::clear(Self[K, V]) -> Unit
+pub fn[K : Eq, V] BrowseResistantCache::get(Self[K, V], K) -> V?
+pub fn[K : Eq, V] BrowseResistantCache::insert(Self[K, V], K, V) -> Unit
+pub fn[K : Eq, V] BrowseResistantCache::l1_memory_used(Self[K, V]) -> Int32
+pub fn[K : Eq, V] BrowseResistantCache::l1_size(Self[K, V]) -> Int32
+pub fn[K : Eq, V] BrowseResistantCache::l2_memory_used(Self[K, V]) -> Int32
+pub fn[K : Eq, V] BrowseResistantCache::l2_size(Self[K, V]) -> Int32
+pub fn[K : Eq, V] BrowseResistantCache::new(Int32, Int32, (V) -> Int32) -> Self[K, V]
+pub fn[K : Eq, V] BrowseResistantCache::size(Self[K, V]) -> Int32
+
+pub struct CacheEntry[K, V] {
+  key : K
+  value : V
+  cost : Int32
+}
+
+pub(all) struct CandidateSegment[Data] {
+  fixed_projected_coordinate : @geo.Coordinate
+  data : Data
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CivilTime {
+  year : Int32
+  month : Int32
+  day : Int32
+  weekday : Int32
+  hour : Int32
+  minute : Int32
+  second : Int32
+}
+
+pub(all) struct CompressedEdge[Data] {
+  source : UInt32
+  target : UInt32
+  forward : Bool
+  is_split : Bool
+  backward : Bool
+  data : Data
+}
+
+pub struct ConcurrentIDMap[K] {
+  data : Map[K, UInt32]
+  mut next_id : UInt32
+}
+pub fn[K : Eq + Hash] ConcurrentIDMap::concurrent_find_or_add(Self[K], K) -> UInt32
+pub fn[K : Eq + Hash] ConcurrentIDMap::new() -> Self[K]
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConditionalRestriction {
+  value : String
+  condition : String
+}
+
+pub struct ConnectivityChecksum {
+  buffer : Array[UInt32]
+  mut checksum : UInt32
+  mut length : UInt64
+  mut byte_number : Int32
+  mut bit_number : Int32
+}
+pub fn ConnectivityChecksum::new() -> Self
+pub fn ConnectivityChecksum::process_bit(Self, Bool) -> Unit
+pub fn ConnectivityChecksum::process_byte(Self, Byte) -> Unit
+pub fn ConnectivityChecksum::update_checksum(Self, UInt32) -> UInt32
+
+pub struct ConstDeallocatingVectorIterator[T] {
+  state : ConstDeallocatingVectorIteratorState[T]
+}
+pub fn[T] ConstDeallocatingVectorIterator::advance(Self[T], Int32) -> Self[T]
+#alias("_[_]")
+pub fn[T] ConstDeallocatingVectorIterator::at(Self[T], Int32) -> T
+pub fn[T] ConstDeallocatingVectorIterator::distance(Self[T], Self[T]) -> Int32
+pub fn[T] ConstDeallocatingVectorIterator::new(index? : Int32, bucket_list? : DeallocatingVector[T]) -> Self[T]
+pub fn[T] ConstDeallocatingVectorIterator::next(Self[T]) -> Self[T]
+pub fn[T] ConstDeallocatingVectorIterator::previous(Self[T]) -> Self[T]
+pub fn[T] ConstDeallocatingVectorIterator::value(Self[T]) -> T
+pub impl[T] Eq for ConstDeallocatingVectorIterator[T]
+
+pub(all) struct ConstDeallocatingVectorIteratorState[T] {
+  index : Int32
+  bucket_list : DeallocatingVector[T]?
+}
+
+pub struct ConstIterator[T] {
+  // private fields
+}
+pub fn[T] ConstIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] ConstIterator::distance(Self[T], Self[T]) -> Int32
+pub fn[T] ConstIterator::next(Self[T]) -> Self[T]
+pub fn[T] ConstIterator::value(Self[T]) -> T
+pub impl[T] Eq for ConstIterator[T]
+
+pub struct DAryHeap[T] {
+  heap : Array[T]
+  arity : Int32
+}
+#alias("_[_]")
+pub fn[T] DAryHeap::at(Self[T], Int32) -> T
+pub fn[T] DAryHeap::clear(Self[T]) -> Unit
+pub fn[T : Compare] DAryHeap::decrease(Self[T], Int32, T, (T, Int32) -> Unit) -> Unit
+pub fn[T : Compare] DAryHeap::emplace(Self[T], T, (T, Int32) -> Unit) -> Unit
+pub fn[T] DAryHeap::empty(Self[T]) -> Bool
+pub fn[T : Compare] DAryHeap::increase(Self[T], Int32, T, (T, Int32) -> Unit) -> Unit
+pub fn[T] DAryHeap::new(arity? : Int32) -> Self[T]
+pub fn[T : Compare] DAryHeap::pop(Self[T], (T, Int32) -> Unit) -> Unit
+pub fn[T] DAryHeap::size(Self[T]) -> Int32
+pub fn[T] DAryHeap::top(Self[T]) -> T?
+
+pub struct DeallocatingVector[T] {
+  // private fields
+}
+pub fn[T] DeallocatingVector::append(Self[T], DeallocatingVectorIterator[T], DeallocatingVectorIterator[T]) -> Unit
+pub fn[T] DeallocatingVector::append_const_range(Self[T], ConstDeallocatingVectorIterator[T], ConstDeallocatingVectorIterator[T]) -> Unit
+pub fn[T] DeallocatingVector::append_range(Self[T], DeallocatingVectorIterator[T], DeallocatingVectorIterator[T]) -> Unit
+pub fn[T] DeallocatingVector::append_view(Self[T], ArrayView[T]) -> Unit
+pub fn[T] DeallocatingVector::back(Self[T]) -> T
+pub fn[T] DeallocatingVector::begin(Self[T]) -> DeallocatingVectorIterator[T]
+pub fn[T] DeallocatingVector::capacity(Self[T]) -> Int32
+pub fn[T] DeallocatingVector::clear(Self[T]) -> Unit
+pub fn[T] DeallocatingVector::const_begin(Self[T]) -> ConstDeallocatingVectorIterator[T]
+pub fn[T] DeallocatingVector::const_end(Self[T]) -> ConstDeallocatingVectorIterator[T]
+pub fn[T : DeallocatingVectorElement] DeallocatingVector::copy(Self[T]) -> Self[T]
+pub fn[T] DeallocatingVector::emplace_back(Self[T], T) -> Unit
+pub fn[T] DeallocatingVector::end(Self[T]) -> DeallocatingVectorIterator[T]
+#alias("_[_]")
+pub fn[T] DeallocatingVector::get(Self[T], Int32) -> T
+pub fn[T] DeallocatingVector::get_checked(Self[T], Int32) -> T raise Failure
+pub fn[T : DeallocatingVectorElement] DeallocatingVector::new() -> Self[T]
+pub fn[T] DeallocatingVector::new_with_element_size(Int32) -> Self[T]
+pub fn[T] DeallocatingVector::push_back(Self[T], T) -> Unit
+pub fn[T] DeallocatingVector::reserve(Self[T], Int32) -> Unit
+pub fn[T : Default] DeallocatingVector::resize(Self[T], Int32) -> Unit
+#alias("_[_]=_")
+pub fn[T] DeallocatingVector::set(Self[T], Int32, T) -> Unit
+pub fn[T] DeallocatingVector::set_checked(Self[T], Int32, T) -> Unit raise Failure
+pub fn[T] DeallocatingVector::size(Self[T]) -> Int32
+pub fn[T] DeallocatingVector::swap(Self[T], Self[T]) -> Unit
+
+pub struct DeallocatingVectorIterator[T] {
+  state : DeallocatingVectorIteratorState[T]
+}
+pub fn[T] DeallocatingVectorIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] DeallocatingVectorIterator::as_const(Self[T]) -> ConstDeallocatingVectorIterator[T]
+#alias("_[_]")
+pub fn[T] DeallocatingVectorIterator::at(Self[T], Int32) -> T
+pub fn[T] DeallocatingVectorIterator::distance(Self[T], Self[T]) -> Int32
+pub fn[T] DeallocatingVectorIterator::new(index? : Int32, bucket_list? : DeallocatingVector[T]) -> Self[T]
+pub fn[T] DeallocatingVectorIterator::next(Self[T]) -> Self[T]
+pub fn[T] DeallocatingVectorIterator::previous(Self[T]) -> Self[T]
+#alias("_[_]=_")
+pub fn[T] DeallocatingVectorIterator::set(Self[T], Int32, T) -> Unit
+pub fn[T] DeallocatingVectorIterator::value(Self[T]) -> T
+pub impl[T] Eq for DeallocatingVectorIterator[T]
+
+pub(all) struct DeallocatingVectorIteratorState[T] {
+  index : Int32
+  bucket_list : DeallocatingVector[T]?
+}
+
+pub(all) struct DirectedEdge[Data] {
+  mut source : UInt32
+  mut target : UInt32
+  mut data : Data
+  mut reversed : Bool
+}
+
+pub struct DistTableWrapper[T] {
+  // private fields
+}
+#alias("_[_]")
+pub fn[T] DistTableWrapper::at(Self[T], (UInt32, UInt32)) -> T
+pub fn[T] DistTableWrapper::begin(Self[T]) -> Iterator[T]
+pub fn[T] DistTableWrapper::const_begin(Self[T]) -> ConstIterator[T]
+pub fn[T] DistTableWrapper::const_end(Self[T]) -> ConstIterator[T]
+pub fn[T] DistTableWrapper::end(Self[T]) -> Iterator[T]
+pub fn[T] DistTableWrapper::get(Self[T], UInt32, UInt32) -> T
+pub fn[T] DistTableWrapper::get_checked(Self[T], UInt32, UInt32) -> T raise @base.Exception
+pub fn[T : Compare] DistTableWrapper::get_index_of_max_value(Self[T]) -> UInt32
+pub fn[T] DistTableWrapper::get_number_of_nodes(Self[T]) -> Int32
+pub fn[T] DistTableWrapper::get_table(Self[T]) -> Array[T]
+pub fn[T] DistTableWrapper::iter(Self[T]) -> Iter[T]
+pub fn[T] DistTableWrapper::new(Array[T], Int32) -> Self[T]
+#alias("_[_]=_")
+pub fn[T] DistTableWrapper::set_at(Self[T], (UInt32, UInt32), T) -> Unit
+pub fn[T] DistTableWrapper::set_checked(Self[T], UInt32, UInt32, T) -> Unit raise @base.Exception
+pub fn[T] DistTableWrapper::set_value(Self[T], UInt32, UInt32, T) -> Unit
+pub fn[T] DistTableWrapper::size(Self[T]) -> Int32
+
+#alias(Edge)
+pub(all) struct DynamicEdge[EdgeData] {
+  mut target : UInt32
+  mut data : EdgeData?
+}
+
+pub struct DynamicGraph[EdgeData] {
+  mut number_of_nodes : Int32
+  mut number_of_edges : Int32
+  edge_index_limit : Int32
+  mut node_array : Array[DynamicNode]
+  mut edge_list : Array[DynamicEdge[EdgeData]]
+}
+pub fn[EdgeData] DynamicGraph::begin_edges(Self[EdgeData], UInt32) -> Int32
+pub fn[EdgeData] DynamicGraph::delete_edge(Self[EdgeData], UInt32, Int32) -> Unit
+pub fn[EdgeData] DynamicGraph::delete_edges_to(Self[EdgeData], UInt32, UInt32) -> Int32
+pub fn[EdgeData] DynamicGraph::end_edges(Self[EdgeData], UInt32) -> Int32
+pub fn[EdgeData] DynamicGraph::filter(Self[EdgeData], (UInt32) -> Bool) -> Self[EdgeData]
+pub fn[EdgeData] DynamicGraph::find_edge(Self[EdgeData], UInt32, UInt32) -> UInt32
+pub fn[EdgeData] DynamicGraph::find_edge_in_either_direction(Self[EdgeData], UInt32, UInt32) -> UInt32
+pub fn[EdgeData] DynamicGraph::find_edge_indicate_if_reverse(Self[EdgeData], UInt32, UInt32) -> (UInt32, Bool)
+pub fn[EdgeData : DynamicGraphWeight] DynamicGraph::find_smallest_edge(Self[EdgeData], UInt32, UInt32) -> UInt32
+pub fn[EdgeData] DynamicGraph::from_edges(UInt32, ArrayView[InputEdge[EdgeData]]) -> Self[EdgeData]
+pub fn[EdgeData] DynamicGraph::get_adjacent_edge_range(Self[EdgeData], UInt32) -> @base.IntegerRange
+pub fn[EdgeData : DynamicGraphDirection] DynamicGraph::get_directed_out_degree(Self[EdgeData], UInt32) -> Int32
+pub fn[EdgeData] DynamicGraph::get_edge_capacity(Self[EdgeData]) -> Int32
+pub fn[EdgeData] DynamicGraph::get_edge_data(Self[EdgeData], UInt32) -> EdgeData
+pub fn[EdgeData] DynamicGraph::get_number_of_edges(Self[EdgeData]) -> Int32
+pub fn[EdgeData] DynamicGraph::get_number_of_nodes(Self[EdgeData]) -> Int32
+pub fn[EdgeData] DynamicGraph::get_out_degree(Self[EdgeData], UInt32) -> Int32
+pub fn[EdgeData] DynamicGraph::get_target(Self[EdgeData], UInt32) -> UInt32
+pub fn[EdgeData] DynamicGraph::insert_edge(Self[EdgeData], UInt32, UInt32, EdgeData) -> UInt32 raise @base.Exception
+pub fn[EdgeData] DynamicGraph::insert_node(Self[EdgeData]) -> UInt32
+pub fn[EdgeData] DynamicGraph::is_dummy(Self[EdgeData], Int32) -> Bool
+pub fn[EdgeData] DynamicGraph::make_dummy(Self[EdgeData], Int32) -> Unit
+pub fn[EdgeData] DynamicGraph::new() -> Self[EdgeData]
+pub fn[EdgeData] DynamicGraph::new_with_edge_limit(UInt32, Int32) -> Self[EdgeData]
+pub fn[EdgeData] DynamicGraph::renumber(Self[EdgeData], ArrayView[UInt32]) -> Unit raise @base.Exception
+pub fn[EdgeData] DynamicGraph::set_target(Self[EdgeData], UInt32, UInt32) -> Unit
+pub fn[EdgeData] DynamicGraph::with_nodes(UInt32) -> Self[EdgeData]
+pub impl[EdgeData] DirectedGraphView for DynamicGraph[EdgeData]
+
+#alias(Node)
+pub(all) struct DynamicNode {
+  mut first_edge : Int32
+  mut edges : Int32
+}
+
+pub(all) struct EdgeArrayEntry[Data] {
+  target : UInt32
+  data : Data
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Event {
+  Invalid
+  NoEvent
+  Dawn
+  Sunrise
+  Sunset
+  Dusk
+}
+
+#alias(FilteredGraphContainer)
+#alias(FilteredGraphView)
+pub struct FilteredGraphImpl[Data] {
+  graph : StaticGraph[Data]
+  edge_filter : Array[Bool]
+}
+pub fn[Data] FilteredGraphImpl::default() -> Self[Data]
+pub fn[Data] FilteredGraphImpl::find_edge(Self[Data], UInt32, UInt32) -> UInt32
+pub fn[Data] FilteredGraphImpl::find_edge_in_either_direction(Self[Data], UInt32, UInt32) -> UInt32
+pub fn[Data] FilteredGraphImpl::find_edge_indicate_if_reverse(Self[Data], UInt32, UInt32, reverse? : Bool) -> (UInt32, Bool)
+pub fn[Data : StaticGraphWeight] FilteredGraphImpl::find_smallest_edge(Self[Data], UInt32, UInt32, (Data) -> Bool raise?) -> UInt32 raise?
+pub fn[Data] FilteredGraphImpl::get_adjacent_edge_range(Self[Data], UInt32) -> @base.FilteredRange
+pub fn[Data] FilteredGraphImpl::get_edge_data(Self[Data], UInt32) -> Data
+pub fn[Data] FilteredGraphImpl::get_number_of_edges(Self[Data]) -> Int32
+pub fn[Data] FilteredGraphImpl::get_number_of_nodes(Self[Data]) -> Int32
+pub fn[Data] FilteredGraphImpl::get_out_degree(Self[Data], UInt32) -> Int32
+pub fn[Data] FilteredGraphImpl::get_target(Self[Data], UInt32) -> UInt32
+pub fn[Data] FilteredGraphImpl::new(StaticGraph[Data], Array[Bool]) -> Self[Data]
+pub fn[Data] FilteredGraphImpl::renumber(Self[Data], ArrayView[UInt32]) -> Unit
+pub fn[Data] FilteredGraphImpl::with_predicate(StaticGraph[Data], (UInt32) -> Bool) -> Self[Data]
+
+pub struct FixedGroupBlock {
+  block_size : Int32
+}
+pub fn FixedGroupBlock::block_size(Self) -> Int32
+pub fn FixedGroupBlock::new(block_size? : Int32) -> Self
+pub fn FixedGroupBlock::read_refrenced_block(Self, BlockReference, UInt32, ArrayView[Byte], Int32) -> (Int32, Int32)
+pub fn FixedGroupBlock::write_block_prefix(Self, ArrayView[UInt32], Int32, Int32) -> Array[Byte] raise @base.Exception
+pub fn FixedGroupBlock::write_block_reference(Self, UInt64) -> (BlockReference, UInt64) raise @base.Exception
+
+#derive(Compare, Eq)
+type HeapData[Weight]
+
+pub(all) struct HeapNode[NodeID, Weight, Data] {
+  mut handle : Int32
+  node : NodeID
+  mut weight : Weight
+  mut data : Data
+}
+pub fn[NodeID, Weight, Data] HeapNode::was_removed(Self[NodeID, Weight, Data]) -> Bool
+
+pub struct IndexedData {
+  block_size : Int32
+  variable : Bool
+  blocks : Array[BlockReference]
+  bytes : Array[Byte]
+}
+pub fn IndexedData::at(Self, UInt32) -> Bytes
+pub fn IndexedData::at_view(Self, UInt32) -> ArrayView[Byte]
+pub fn IndexedData::block_size(Self) -> Int32
+pub fn IndexedData::default(block_size? : Int32, variable? : Bool) -> Self raise @base.Exception
+pub fn IndexedData::empty(Self) -> Bool
+pub fn IndexedData::new(ArrayView[UInt32], ArrayView[Byte], block_size? : Int32, variable? : Bool) -> Self raise @base.Exception
+pub fn IndexedData::read(ArchiveReader, String, block_size? : Int32, variable? : Bool) -> Self raise
+pub fn IndexedData::view(Self) -> IndexedDataView
+pub fn IndexedData::write(Self, ArchiveWriter, String) -> Unit raise
+
+pub struct IndexedDataView {
+  block_size : Int32
+  variable : Bool
+  blocks : @base.VectorView[BlockReference]
+  bytes : @base.VectorView[Byte]
+}
+pub fn IndexedDataView::at(Self, UInt32) -> Bytes
+pub fn IndexedDataView::at_view(Self, UInt32) -> ArrayView[Byte]
+pub fn IndexedDataView::block_size(Self) -> Int32
+pub fn IndexedDataView::default(block_size? : Int32, variable? : Bool) -> Self raise @base.Exception
+pub fn IndexedDataView::empty(Self) -> Bool
+pub fn IndexedDataView::from_views(@base.VectorView[BlockReference], @base.VectorView[Byte], block_size? : Int32, variable? : Bool) -> Self raise @base.Exception
+pub fn IndexedDataView::new(Array[BlockReference], Array[Byte], block_size? : Int32, variable? : Bool) -> Self raise @base.Exception
+pub fn IndexedDataView::read(ArchiveReader, String, block_size? : Int32, variable? : Bool) -> Self raise
+pub fn IndexedDataView::write(Self, ArchiveWriter, String) -> Unit raise
+
+#alias(SortableEdgeWithData)
+pub(all) struct InputEdge[EdgeData] {
+  source : UInt32
+  target : UInt32
+  data : EdgeData
+}
+pub impl[Data] Compare for InputEdge[Data]
+pub impl[Data] Eq for InputEdge[Data]
+
+pub struct Iterator[T] {
+  // private fields
+}
+pub fn[T] Iterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T] Iterator::as_const(Self[T]) -> ConstIterator[T]
+pub fn[T] Iterator::distance(Self[T], Self[T]) -> Int32
+pub fn[T] Iterator::next(Self[T]) -> Self[T]
+pub fn[T] Iterator::set(Self[T], T) -> Unit
+pub fn[T] Iterator::value(Self[T]) -> T
+pub impl[T] Eq for Iterator[T]
+
+pub struct LinearHashCell[K, V] {
+  timestamp : UInt32
+  key : K
+  value : @ref.Ref[V]
+}
+
+pub struct LinearHashStorage[K, V] {
+  cells : FixedArray[LinearHashCell[K, V]?]
+  mask : Int32
+  missing : V
+  mut timestamp : UInt32
+}
+#alias("_[_]")
+pub fn[K : Eq + Hash, V] LinearHashStorage::at(Self[K, V], K) -> V
+pub fn[K, V] LinearHashStorage::clear(Self[K, V]) -> Unit
+pub fn[K : Eq + Hash, V] LinearHashStorage::contains(Self[K, V], K) -> Bool
+pub fn[K : Eq + Hash, V] LinearHashStorage::get_or_insert(Self[K, V], K) -> @ref.Ref[V]?
+pub fn[K, V] LinearHashStorage::new(Int32, V) -> Self[K, V]
+pub fn[K : Eq + Hash, V] LinearHashStorage::peek_index(Self[K, V], K) -> V
+#alias("_[_]=_")
+pub fn[K : Eq + Hash, V] LinearHashStorage::set(Self[K, V], K, V) -> Unit
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Modifier {
+  Unknown
+  Open
+  Closed
+  Off
+  Is24_7
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Monthday {
+  year : Int32
+  month : Int32
+  day : Int32
+}
+pub fn Monthday::is_valid(Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct MonthdayRange {
+  from : Monthday
+  to : Monthday
+}
+pub fn MonthdayRange::is_in_range(Self, CivilTime, Bool, Bool) -> Bool
+
+pub(all) enum NoEdgeData {
+  NoEdgeData
+}
+
+pub(all) struct NodeArrayEntry {
+  first_edge : UInt32
+}
+
+#derive(@debug.Debug)
+pub(all) struct OpeningHours {
+  times : Array[TimeSpan]
+  weekdays : Array[WeekdayRange]
+  monthdays : Array[MonthdayRange]
+  modifier : Modifier
+}
+pub fn OpeningHours::is_in_range(Self, CivilTime) -> Bool
+
+#alias(PackedVectorView)
+pub struct PackedVector[T] {
+  width : Int32
+  mut words : Array[UInt64]
+  mut word_offset : Int32
+  mut view_word_count : Int32?
+  mut element_count : Int32
+}
+pub fn[T : PackedValue] PackedVector::at(Self[T], Int32) -> T raise @base.Exception
+pub fn[T : PackedValue] PackedVector::back(Self[T]) -> T
+pub fn[T : PackedValue] PackedVector::begin(Self[T]) -> PackedVectorIterator[T]
+pub fn[T : PackedValue] PackedVector::capacity(Self[T]) -> Int32
+pub fn[T : PackedValue] PackedVector::cbegin(Self[T]) -> PackedVectorConstIterator[T]
+pub fn[T : PackedValue] PackedVector::cend(Self[T]) -> PackedVectorConstIterator[T]
+pub fn[T] PackedVector::copy(Self[T]) -> Self[T]
+pub fn[T : PackedValue] PackedVector::emplace_back(Self[T], T) -> Unit raise @base.Exception
+pub fn[T : PackedValue] PackedVector::empty(Self[T]) -> Bool
+pub fn[T : PackedValue] PackedVector::end(Self[T]) -> PackedVectorIterator[T]
+pub fn[T : PackedValue] PackedVector::from_array(width~ : Int32, ArrayView[T]) -> Self[T] raise @base.Exception
+pub fn[T : PackedValue] PackedVector::front(Self[T]) -> T
+#alias("_[_]")
+pub fn[T : PackedValue] PackedVector::get(Self[T], Int32) -> T
+pub fn[T : PackedValue] PackedVector::new(width~ : Int32, size? : Int32) -> Self[T] raise @base.Exception
+pub fn[T : PackedValue] PackedVector::new_filled(width~ : Int32, Int32, T) -> Self[T] raise @base.Exception
+pub fn[T : PackedValue] PackedVector::new_view(width~ : Int32, Array[UInt64], Int32, offset? : Int32, length? : Int32) -> Self[T] raise @base.Exception
+pub fn[T : PackedValue] PackedVector::peek(Self[T], Int32) -> T
+pub fn[T : PackedValue] PackedVector::push_back(Self[T], T) -> Unit raise @base.Exception
+pub fn[T : PackedValue] PackedVector::rbegin(Self[T]) -> PackedVectorReverseIterator[T]
+pub fn[T : PackedValue] PackedVector::read(ArchiveReader, String, width~ : Int32) -> Self[T] raise
+pub fn[T] PackedVector::reference(Self[T], Int32) -> PackedVectorReference[T]
+pub fn[T : PackedValue] PackedVector::rend(Self[T]) -> PackedVectorReverseIterator[T]
+pub fn[T : PackedValue] PackedVector::reserve(Self[T], Int32) -> Unit raise @base.Exception
+pub fn[T : PackedValue] PackedVector::resize(Self[T], Int32) -> Unit raise @base.Exception
+#alias("_[_]=_")
+pub fn[T : PackedValue] PackedVector::set(Self[T], Int32, T) -> Unit
+pub fn[T : PackedValue] PackedVector::size(Self[T]) -> Int32
+pub fn[T : PackedValue] PackedVector::swap(Self[T], Self[T]) -> Unit raise @base.Exception
+pub fn[T : PackedValue] PackedVector::value_size(Self[T]) -> Int32
+pub fn[T : PackedValue] PackedVector::write(Self[T], ArchiveWriter, String) -> Unit raise
+
+pub struct PackedVectorConstIterator[T] {
+  // private fields
+}
+pub fn[T : PackedValue] PackedVectorConstIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T : PackedValue] PackedVectorConstIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T : PackedValue] PackedVectorConstIterator::get(Self[T], Int32) -> T
+pub fn[T] PackedVectorConstIterator::iterator_category(Self[T]) -> String
+pub fn[T] PackedVectorConstIterator::iterator_concept(Self[T]) -> String
+pub fn[T : PackedValue] PackedVectorConstIterator::next(Self[T]) -> Self[T]
+pub fn[T : PackedValue] PackedVectorConstIterator::previous(Self[T]) -> Self[T]
+pub fn[T : PackedValue] PackedVectorConstIterator::value(Self[T]) -> T
+pub impl[T] Compare for PackedVectorConstIterator[T]
+pub impl[T] Eq for PackedVectorConstIterator[T]
+
+pub struct PackedVectorIterator[T] {
+  // private fields
+}
+pub fn[T : PackedValue] PackedVectorIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T : PackedValue] PackedVectorIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T : PackedValue] PackedVectorIterator::get(Self[T], Int32) -> T
+pub fn[T] PackedVectorIterator::iterator_category(Self[T]) -> String
+pub fn[T] PackedVectorIterator::iterator_concept(Self[T]) -> String
+pub fn[T : PackedValue] PackedVectorIterator::next(Self[T]) -> Self[T]
+pub fn[T : PackedValue] PackedVectorIterator::previous(Self[T]) -> Self[T]
+pub fn[T] PackedVectorIterator::reference(Self[T], offset? : Int32) -> PackedVectorReference[T]
+pub fn[T : PackedValue] PackedVectorIterator::set(Self[T], T) -> Unit
+#alias("_[_]=_")
+pub fn[T : PackedValue] PackedVectorIterator::set_at(Self[T], Int32, T) -> Unit
+pub fn[T : PackedValue] PackedVectorIterator::value(Self[T]) -> T
+pub impl[T] Compare for PackedVectorIterator[T]
+pub impl[T] Eq for PackedVectorIterator[T]
+
+pub struct PackedVectorReference[T] {
+  // private fields
+}
+pub fn[T : PackedValue] PackedVectorReference::get(Self[T]) -> T
+pub fn[T : PackedValue] PackedVectorReference::set(Self[T], T) -> Unit
+pub impl[T] Eq for PackedVectorReference[T]
+
+pub struct PackedVectorReverseIterator[T] {
+  // private fields
+}
+pub fn[T] PackedVectorReverseIterator::advance(Self[T], Int32) -> Self[T]
+pub fn[T : PackedValue] PackedVectorReverseIterator::difference(Self[T], Self[T]) -> Int32
+#alias("_[_]")
+pub fn[T : PackedValue] PackedVectorReverseIterator::get(Self[T], Int32) -> T
+pub fn[T : PackedValue] PackedVectorReverseIterator::next(Self[T]) -> Self[T]
+pub fn[T : PackedValue] PackedVectorReverseIterator::previous(Self[T]) -> Self[T]
+pub fn[T] PackedVectorReverseIterator::reference(Self[T], offset? : Int32) -> PackedVectorReference[T]
+pub fn[T : PackedValue] PackedVectorReverseIterator::set(Self[T], T) -> Unit
+#alias("_[_]=_")
+pub fn[T : PackedValue] PackedVectorReverseIterator::set_at(Self[T], Int32, T) -> Unit
+pub fn[T : PackedValue] PackedVectorReverseIterator::value(Self[T]) -> T
+pub impl[T] Compare for PackedVectorReverseIterator[T]
+pub impl[T] Eq for PackedVectorReverseIterator[T]
+
+pub struct QueryHeap[NodeID, Weight, Data] {
+  nodes : Array[HeapNode[NodeID, Weight, Data]]
+  heap : DAryHeap[HeapData[Weight]]
+  indices : QueryHeapIndexStorage[NodeID]
+}
+pub fn[NodeID, Weight, Data] QueryHeap::check_invariants(Self[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::clear(Self[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key(Self[NodeID, Weight, Data], NodeID, Weight) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_heap_node(Self[NodeID, Weight, Data], HeapNode[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::delete_all(Self[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min(Self[NodeID, Weight, Data]) -> NodeID
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_get_heap_node(Self[NodeID, Weight, Data]) -> HeapNode[NodeID, Weight, Data]
+pub fn[NodeID, Weight, Data] QueryHeap::empty(Self[NodeID, Weight, Data]) -> Bool
+pub fn[NodeID, Weight, Data] QueryHeap::get_data(Self[NodeID, Weight, Data], NodeID) -> Data
+pub fn[NodeID, Weight, Data] QueryHeap::get_heap_node(Self[NodeID, Weight, Data], NodeID) -> HeapNode[NodeID, Weight, Data]
+pub fn[NodeID : Eq, Weight, Data] QueryHeap::get_heap_node_if_was_inserted(Self[NodeID, Weight, Data], NodeID) -> HeapNode[NodeID, Weight, Data]?
+pub fn[NodeID, Weight, Data] QueryHeap::get_key(Self[NodeID, Weight, Data], NodeID) -> Weight
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::increase_key(Self[NodeID, Weight, Data], HeapNode[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::insert(Self[NodeID, Weight, Data], NodeID, Weight, Data) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::min(Self[NodeID, Weight, Data]) -> NodeID
+pub fn[NodeID, Weight, Data] QueryHeap::min_key(Self[NodeID, Weight, Data]) -> Weight
+pub fn[NodeID : QueryHeapNodeIndex, Weight, Data] QueryHeap::new(Int32) -> Self[NodeID, Weight, Data]
+pub fn[NodeID, Weight, Data] QueryHeap::new_with_index_storage(QueryHeapIndexStorage[NodeID]) -> Self[NodeID, Weight, Data]
+pub fn[NodeID, Weight, Data] QueryHeap::occupancy(Self[NodeID, Weight, Data]) -> Int32
+pub fn[NodeID, Weight, Data] QueryHeap::set_data(Self[NodeID, Weight, Data], NodeID, Data) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::size(Self[NodeID, Weight, Data]) -> Int32
+pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_inserted(Self[NodeID, Weight, Data], NodeID) -> Bool
+pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_removed(Self[NodeID, Weight, Data], NodeID) -> Bool
+
+pub(all) struct QueryHeapIndexStorage[NodeID] {
+  peek_index : (NodeID) -> Int32
+  set : (NodeID, Int32) -> Unit
+  clear : () -> Unit
+}
+
+pub struct RangeT {
+  // private fields
+}
+pub fn RangeT::back(Self) -> UInt32
+pub fn RangeT::front(Self) -> UInt32
+pub fn RangeT::iter(Self) -> Iter[UInt32]
+pub fn RangeT::size(Self) -> UInt32
+
+pub struct RangeTable {
+  block_size : Int32
+  block_offsets : Array[UInt32]
+  diff_blocks : Array[Array[Byte]]
+  sum_lengths : UInt32
+}
+pub fn RangeTable::block_size(Self) -> Int32
+pub fn RangeTable::default(block_size? : Int32) -> Self raise @base.Exception
+pub fn RangeTable::get_range(Self, UInt32) -> RangeT
+pub fn RangeTable::new(ArrayView[UInt32], block_size? : Int32) -> Self raise @base.Exception
+pub fn RangeTable::new_encoded(block_size~ : Int32, Array[UInt32], Array[Array[Byte]], UInt32) -> Self
+pub fn RangeTable::read(ArchiveReader, String, block_size? : Int32) -> Self raise
+pub fn RangeTable::write(Self, ArchiveWriter, String) -> Unit raise
+
+#alias(Base)
+pub(all) struct SortableEdgeBase {
+  source : UInt32
+  target : UInt32
+}
+pub impl Compare for SortableEdgeBase
+pub impl Eq for SortableEdgeBase
+
+#alias(Graph)
+pub struct StaticGraph[Data] {
+  number_of_nodes : Int32
+  number_of_edges : Int32
+  mut node_array : @base.VectorView[NodeArrayEntry]
+  edge_array : @base.VectorView[EdgeArrayEntry[Data]]
+}
+pub fn[Data] StaticGraph::begin_edges(Self[Data], UInt32) -> UInt32
+pub fn[Data] StaticGraph::empty() -> Self[Data]
+pub fn[Data] StaticGraph::end_edges(Self[Data], UInt32) -> UInt32
+pub fn[Data] StaticGraph::find_edge(Self[Data], UInt32, UInt32) -> UInt32
+pub fn[Data] StaticGraph::find_edge_in_either_direction(Self[Data], UInt32, UInt32) -> UInt32
+pub fn[Data] StaticGraph::find_edge_indicate_if_reverse(Self[Data], UInt32, UInt32, reverse? : Bool) -> (UInt32, Bool)
+pub fn[Data : StaticGraphWeight] StaticGraph::find_smallest_edge(Self[Data], UInt32, UInt32, (Data) -> Bool raise?) -> UInt32 raise?
+pub fn[Data] StaticGraph::from_arrays(Array[NodeArrayEntry], Array[EdgeArrayEntry[Data]]) -> Self[Data]
+pub fn[Data] StaticGraph::from_views(@base.VectorView[NodeArrayEntry], @base.VectorView[EdgeArrayEntry[Data]]) -> Self[Data]
+pub fn[Data] StaticGraph::get_adjacent_edge_range(Self[Data], UInt32) -> @base.IntegerRange
+pub fn[Data] StaticGraph::get_edge_data(Self[Data], UInt32) -> Data
+pub fn[Data] StaticGraph::get_number_of_edges(Self[Data]) -> Int32
+pub fn[Data] StaticGraph::get_number_of_nodes(Self[Data]) -> Int32
+pub fn[Data] StaticGraph::get_out_degree(Self[Data], UInt32) -> Int32
+pub fn[Data] StaticGraph::get_target(Self[Data], UInt32) -> UInt32
+pub fn[Data] StaticGraph::initialize_from_sorted_edge_range(UInt32, ArrayView[InputEdge[Data]]) -> Self[Data]
+pub fn[Data] StaticGraph::new(UInt32, ArrayView[InputEdge[Data]]) -> Self[Data]
+pub fn[Data] StaticGraph::read(ArchiveReader, String, (BytesView) -> Data raise, Int32) -> Self[Data] raise
+pub fn[Data] StaticGraph::renumber(Self[Data], ArrayView[UInt32]) -> Unit
+pub fn[Data] StaticGraph::set_edge_data(Self[Data], UInt32, Data) -> Unit
+pub fn[Data] StaticGraph::write(Self[Data], ArchiveWriter, String, (Data) -> Array[Byte], Int32) -> Unit raise
+
+pub struct StaticRTree[Data] {
+  coordinates : ArrayView[@geo.Coordinate]
+  objects : ArrayView[Data]
+  search_tree : ArrayView[TreeNode]
+  level_starts : ArrayView[UInt64]
+  branching_factor : Int32
+  leaf_node_size : Int32
+}
+pub fn[Data : RTreeEdgeData] StaticRTree::build_file(ArrayView[Data], @base.VectorView[@geo.Coordinate], String, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
+pub fn[Data : RTreeEdgeData] StaticRTree::from_file_parts(@base.VectorView[TreeNode], @base.VectorView[UInt64], String, @base.VectorView[@geo.Coordinate], (BytesView) -> Data raise, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
+pub fn[Data] StaticRTree::leaf_node_size(Self[Data]) -> Int32
+pub fn[Data : RTreeEdgeData] StaticRTree::nearest(Self[Data], @geo.Coordinate, Int32) -> Array[CandidateSegment[Data]]
+pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?) -> Array[CandidateSegment[Data]] raise?
+pub fn[Data : RTreeEdgeData] StaticRTree::new(ArrayView[Data], @base.VectorView[@geo.Coordinate], branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
+pub fn[Data : RTreeEdgeData] StaticRTree::open_file(String, @base.VectorView[@geo.Coordinate], (BytesView) -> Data raise, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
+pub fn[Data] StaticRTree::read(Self[Data], ArchiveReader, String) -> Self[Data] raise
+pub fn[Data : RTreeEdgeData] StaticRTree::search_in_box(Self[Data], @geo.RectangleInt2D) -> Array[Data]
+pub fn[Data : RTreeEdgeData] StaticRTree::search_in_range(Self[Data], @geo.Coordinate, Double, (CandidateSegment[Data]) -> (Bool, Bool) raise?) -> Array[CandidateSegment[Data]] raise?
+pub fn[Data] StaticRTree::write(Self[Data], ArchiveWriter, String) -> Unit raise
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Time {
+  event : Event
+  minutes : Int32
+}
+pub fn Time::new(Int32, Int32) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TimeSpan {
+  from : Time
+  to : Time
+}
+pub fn TimeSpan::is_in_range(Self, CivilTime, @ref.Ref[Bool], @ref.Ref[Bool]) -> Bool
+pub fn TimeSpan::new(Time, Time) -> Self
+
+pub struct Timezoner {
+  // private fields
+}
+pub fn Timezoner::from_file(String, Int64) -> Self raise @base.Exception
+pub fn Timezoner::from_geojson(String, Int64) -> Self raise @base.Exception
+pub fn Timezoner::lookup(Self, @geometry.Point) -> @sys.LocalTime?
+pub fn Timezoner::new() -> Self
+
+pub(all) struct TreeIndex {
+  level : Int32
+  offset : Int32
+}
+
+pub(all) struct TreeNode {
+  minimum_bounding_rectangle : @geo.RectangleInt2D
+}
+pub fn TreeNode::from_bytes(BytesView) -> Self raise
+pub fn TreeNode::to_bytes(Self) -> Bytes
+
+pub struct TwoLevelStorage[NodeID] {
+  overlay_count : Int64
+  base : QueryHeapIndexStorage[NodeID]
+  overlay : QueryHeapIndexStorage[NodeID]
+}
+pub fn[NodeID : QueryHeapNodeIndex] TwoLevelStorage::as_index_storage(Self[NodeID]) -> QueryHeapIndexStorage[NodeID]
+pub fn[NodeID] TwoLevelStorage::clear(Self[NodeID]) -> Unit
+pub fn[NodeID : QueryHeapNodeIndex + Eq + Hash] TwoLevelStorage::new(Int32, Int32) -> Self[NodeID]
+pub fn[NodeID] TwoLevelStorage::new_with_storages(Int32, QueryHeapIndexStorage[NodeID], QueryHeapIndexStorage[NodeID]) -> Self[NodeID]
+#alias("_[_]")
+pub fn[NodeID : QueryHeapNodeIndex] TwoLevelStorage::peek_index(Self[NodeID], NodeID) -> Int32
+#alias("_[_]=_")
+pub fn[NodeID : QueryHeapNodeIndex] TwoLevelStorage::set(Self[NodeID], NodeID, Int32) -> Unit
+
+pub struct UnorderedMapStorage[NodeID] {
+  positions : Map[NodeID, Int32]
+}
+pub fn[NodeID : Eq + Hash] UnorderedMapStorage::as_index_storage(Self[NodeID]) -> QueryHeapIndexStorage[NodeID]
+#alias("_[_]")
+pub fn[NodeID : Eq + Hash] UnorderedMapStorage::at(Self[NodeID], NodeID) -> Int32
+pub fn[NodeID] UnorderedMapStorage::clear(Self[NodeID]) -> Unit
+pub fn[NodeID : Eq + Hash] UnorderedMapStorage::new(Int32) -> Self[NodeID]
+pub fn[NodeID : Eq + Hash] UnorderedMapStorage::peek_index(Self[NodeID], NodeID) -> Int32
+#alias("_[_]=_")
+pub fn[NodeID : Eq + Hash] UnorderedMapStorage::set(Self[NodeID], NodeID, Int32) -> Unit
+
+pub struct VariableGroupBlock {
+  block_size : Int32
+}
+pub fn VariableGroupBlock::block_size(Self) -> Int32
+pub fn VariableGroupBlock::log256(Self, UInt32) -> UInt32
+pub fn VariableGroupBlock::new(block_size? : Int32) -> Self
+pub fn VariableGroupBlock::read_refrenced_block(Self, BlockReference, UInt32, ArrayView[Byte], Int32) -> (Int32, Int32)
+pub fn VariableGroupBlock::sum2bits(Self, UInt32) -> UInt32
+pub fn VariableGroupBlock::var_advance(Self, Int32, ArrayView[Byte], Int32, UInt32) -> (Int32, Int32)
+pub fn VariableGroupBlock::write_block_prefix(Self, ArrayView[UInt32], Int32, Int32) -> Array[Byte] raise @base.Exception
+pub fn VariableGroupBlock::write_block_reference(Self, ArrayView[UInt32], Int32, Int32, UInt64) -> (BlockReference, UInt64) raise @base.Exception
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WeekdayRange {
+  weekdays : Int32
+  overnight_weekdays : Int32
+}
+pub fn WeekdayRange::is_in_range(Self, CivilTime, Bool, Bool) -> Bool
+pub fn WeekdayRange::new(Int32, Int32) -> Self
+
+// Type aliases
+pub type BlockContainerT = Array[Array[Byte]]
+
+pub type BlockT = Array[Byte]
+
+pub type BlocksNumberType = UInt32
+
+pub using @geometry {type Box as BoxT}
+
+pub type CoordinateList = @base.VectorView[@geo.Coordinate]
+
+pub type DataSizeType = UInt64
+
+pub type EdgeIterator = UInt32
+
+pub using @base {type IntegerRange as EdgeRange}
+
+pub using @base {type FilteredRange as FilteredEdgeRange}
+
+pub type HeapHandle = Int32
+
+pub type LocalTimeT = (@geometry.Polygon[@geometry.Point], @sys.LocalTime)
+
+pub type NodeIterator = UInt32
+
+pub type OffsetContainerT = Array[UInt32]
+
+pub type PackedVectorBlock = UInt64
+
+pub type PackedVectorDifference = Int32
+
+pub using @geometry {type Point as PointT}
+
+pub type PolygonT = @geometry.Polygon[@geometry.Point]
+
+pub type RTreeT = @geometry.RTree[Int32]
+
+pub using @geo {type RectangleInt2D as Rectangle}
+
+pub type ResultType = Bytes
+
+pub type UnweightedEdgeArrayEntry = EdgeArrayEntry[NoEdgeData]
+
+pub type UnweightedInputEdge = InputEdge[NoEdgeData]
+
+pub type ValueType = Byte
+
+// Traits
+pub(open) trait DeallocatingVectorElement {
+  fn element_size(Self?) -> Int32
+  fn copy_value(Self) -> Self
+}
+pub impl DeallocatingVectorElement for Bool
+pub impl DeallocatingVectorElement for Byte
+pub impl DeallocatingVectorElement for Int32
+pub impl DeallocatingVectorElement for Int16
+pub impl DeallocatingVectorElement for Int64
+pub impl DeallocatingVectorElement for UInt32
+pub impl DeallocatingVectorElement for UInt16
+pub impl DeallocatingVectorElement for UInt64
+pub impl DeallocatingVectorElement for Float
+pub impl DeallocatingVectorElement for Double
+
+pub(open) trait DirectedGraphView {
+  fn number_of_nodes(Self) -> Int32
+  fn begin_edges(Self, UInt32) -> Int32
+  fn end_edges(Self, UInt32) -> Int32
+  fn target(Self, UInt32) -> UInt32
+}
+
+pub(open) trait DynamicGraphDirection {
+  fn is_reversed(Self) -> Bool
+}
+
+pub(open) trait DynamicGraphWeight {
+  fn distance(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+}
+
+pub(open) trait PackedValue {
+  fn to_word(Self) -> UInt64
+  fn from_word(UInt64) -> Self
+}
+pub impl PackedValue for Bool
+pub impl PackedValue for Byte
+pub impl PackedValue for Int32
+pub impl PackedValue for Int16
+pub impl PackedValue for Int64
+pub impl PackedValue for UInt32
+pub impl PackedValue for UInt16
+pub impl PackedValue for UInt64
+pub impl[T : PackedValue, Tag] PackedValue for @base.Alias[T, Tag]
+
+pub(open) trait QueryHeapNodeIndex {
+  fn node_index(Self) -> Int64
+}
+pub impl QueryHeapNodeIndex for Int32
+pub impl QueryHeapNodeIndex for UInt32
+
+pub(open) trait RTreeEdgeData {
+  fn endpoints(Self) -> (UInt32, UInt32)
+  fn mask_directions(Self, Bool, Bool) -> Self
+  fn byte_width() -> Int32
+  fn to_bytes(Self) -> Bytes
+  fn from_bytes(BytesView) -> Self raise
+}
+
+pub(open) trait StaticGraphWeight {
+  fn weight(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+}

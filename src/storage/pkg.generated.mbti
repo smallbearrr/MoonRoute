@@ -1,0 +1,200 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/storage"
+
+import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub fn get_lock_dir(linux_candidate? : String?) -> String raise
+
+pub fn get_required_files(ArrayView[@base.FeatureDataset]) -> Array[String]
+
+pub fn make_bool_vector_view(@io.SharedDataIndex, String) -> @base.PackedBoolVectorView raise
+
+pub fn make_cell_metric_view(@io.SharedDataIndex, String) -> Array[@mld_data.CellMetricView] raise
+
+pub fn make_cell_storage_view(@io.SharedDataIndex, String) -> @mld_data.CellStorageView raise
+
+pub fn make_contracted_metric_view(@io.SharedDataIndex, String) -> @ch_data.ContractedMetricView raise
+
+pub fn make_coordinates_view(@io.SharedDataIndex, String) -> @base.VectorView[@geo.Coordinate] raise
+
+pub fn make_ebn_data_view(@io.SharedDataIndex, String) -> @model.EdgeBasedNodeDataView raise
+
+pub fn make_entry_classes_view(@io.SharedDataIndex, String) -> @base.VectorView[@model.EntryClass] raise
+
+pub fn make_filtered_cell_metric_view(@io.SharedDataIndex, String, Int32) -> @mld_data.CellMetricView raise
+
+pub fn make_filtered_graph_view(@io.SharedDataIndex, String, Int32) -> @ds.FilteredGraphImpl[@ch_data.EdgeData] raise
+
+pub fn make_intersection_bearings_view(@io.SharedDataIndex, String) -> @model.IntersectionBearingsContainer raise
+
+pub fn make_lane_data_view(@io.SharedDataIndex, String) -> @base.VectorView[@model.LaneTupleIdPair] raise
+
+pub fn make_maneuver_overrides_views(@io.SharedDataIndex, String) -> (@base.VectorView[@model.StorageManeuverOverride], @base.VectorView[UInt32]) raise
+
+pub fn make_multi_level_graph_view(@io.SharedDataIndex, String) -> @mld_data.CustomizerMultiLevelGraph raise
+
+pub fn make_nbn_data_view(@io.SharedDataIndex, String) -> (@base.VectorView[@geo.Coordinate], PackedVectorView[@base.Alias[UInt64, @base.OsmNodeTag]]) raise
+
+pub fn make_open_area_tree_view(@io.SharedDataIndex, String) -> @ds.StaticRTree[OpenAreaTreeSegment] raise
+
+pub fn make_open_areas_view(@io.SharedDataIndex, String) -> (@base.VectorView[@model.AreaPolygonSegment], @base.VectorView[@geo.Coordinate], @base.VectorView[@geo.Coordinate], @base.VectorView[UInt32]) raise
+
+pub fn make_osm_ids_view(@io.SharedDataIndex, String) -> PackedVectorView[@base.Alias[UInt64, @base.OsmNodeTag]] raise
+
+pub fn[T : @ds.PackedValue] make_packed_vector_view(@io.SharedDataIndex, String, Int32) -> PackedVectorView[T] raise
+
+pub fn make_partition_view(@io.SharedDataIndex, String) -> @mld_data.MultiLevelPartitionView raise
+
+pub fn make_search_tree_view(@io.SharedDataIndex, String) -> @ds.StaticRTree[SearchTreeSegment] raise
+
+pub fn make_segment_data_view(@io.SharedDataIndex, String) -> @model.SegmentDataContainerImpl raise
+
+pub fn make_shared_memory(UInt16, size? : UInt64) -> SharedMemory raise
+
+pub fn make_string_table_view(@io.SharedDataIndex, String) -> @model.StringTable raise
+
+pub fn make_timestamp_view(@io.SharedDataIndex, String) -> String raise
+
+pub fn make_turn_data_view(@io.SharedDataIndex, String) -> @model.TurnDataView raise
+
+pub fn make_turn_duration_view(@io.SharedDataIndex, String) -> @base.VectorView[@base.Alias[Int16, @base.TurnPenaltyTag]] raise
+
+pub fn make_turn_lane_description_views(@io.SharedDataIndex, String) -> (@base.VectorView[UInt32], @base.VectorView[UInt16]) raise
+
+pub fn make_turn_weight_view(@io.SharedDataIndex, String) -> @base.VectorView[@base.Alias[Int16, @base.TurnPenaltyTag]] raise
+
+pub fn[T : @io.Bytewise] make_vector_view(@io.SharedDataIndex, String) -> @base.VectorView[T] raise
+
+pub fn parse_feature_dataset(@ref.Ref[String]) -> @base.FeatureDataset raise @base.RuntimeError
+
+pub fn populate_layout_from_file(String, &@io.BaseDataLayout) -> Unit raise
+
+pub fn read_storage_region(SharedMemory) -> @io.AllocatedRegion raise
+
+pub fn region_exists(UInt16) -> Bool
+
+pub fn remove(UInt16) -> Bool raise
+
+pub fn shared_region_register_shm_names() -> Array[String]
+
+pub fn wait_for_detach(UInt16, Int32) -> Unit raise
+
+pub fn[T : @io.Bytewise] write_block_from_view(@io.SharedDataIndex, String, @base.VectorView[T]) -> Unit raise
+
+// Errors
+
+// Types and methods
+pub struct MutexType {
+  // private fields
+}
+pub fn MutexType::lock(Self) -> Unit raise
+pub fn MutexType::unlock(Self) -> Unit raise
+
+pub struct OpenAreaTreeSegment {
+  data : @model.AreaPolygonSegment
+}
+pub fn OpenAreaTreeSegment::get_data(Self) -> @model.AreaPolygonSegment
+pub impl @ds.RTreeEdgeData for OpenAreaTreeSegment
+
+pub struct PackedVectorView[T] {
+  // private fields
+}
+pub fn[T : @ds.PackedValue] PackedVectorView::at(Self[T], Int32) -> T raise
+pub fn[T] PackedVectorView::data(Self[T]) -> @base.VectorView[UInt64]
+#alias("_[_]")
+pub fn[T : @ds.PackedValue] PackedVectorView::get(Self[T], Int32) -> T
+#alias("_[_]=_")
+pub fn[T : @ds.PackedValue] PackedVectorView::set(Self[T], Int32, T) -> Unit
+pub fn[T] PackedVectorView::size(Self[T]) -> UInt64
+pub fn[T : @ds.PackedValue] PackedVectorView::with_size(Self[T], Int32) -> Self[T] raise
+
+pub struct SearchTreeSegment {
+  data : @model.EdgeBasedNodeSegment
+}
+pub fn SearchTreeSegment::get_data(Self) -> @model.EdgeBasedNodeSegment
+pub impl @ds.RTreeEdgeData for SearchTreeSegment
+
+pub struct SharedDataView {
+  // private fields
+}
+pub fn SharedDataView::read(Self) -> Bytes raise
+pub fn SharedDataView::size(Self) -> Int32
+pub fn SharedDataView::write(Self, Bytes) -> Unit raise
+
+pub struct SharedMemory {
+  // private fields
+}
+pub fn SharedMemory::close(Self) -> Unit raise
+pub fn SharedMemory::new(UInt16, size? : UInt64) -> Self raise
+pub fn SharedMemory::ptr(Self) -> Int64
+pub fn SharedMemory::size(Self) -> UInt64
+
+pub struct SharedMonitor[D] {
+  // private fields
+}
+pub fn[D] SharedMonitor::close(Self[D]) -> Unit raise
+pub fn[D] SharedMonitor::data(Self[D]) -> SharedDataView
+pub fn[D : SharedMonitorData] SharedMonitor::exists(Self[D]) -> Bool
+pub fn[D] SharedMonitor::get_mutex(Self[D]) -> MutexType
+pub fn[D] SharedMonitor::named() -> SharedMonitorName[D]
+pub fn[D : SharedMonitorData] SharedMonitor::new(D) -> Self[D] raise
+pub fn[D] SharedMonitor::notify_all(Self[D]) -> Unit raise
+pub fn[D : SharedMonitorData] SharedMonitor::open() -> Self[D] raise
+pub fn[D : SharedMonitorData] SharedMonitor::read_data(Self[D]) -> D raise
+pub fn[D : SharedMonitorData] SharedMonitor::remove(Self[D]) -> Unit
+pub fn[D] SharedMonitor::wait(Self[D], MutexType) -> Unit raise
+pub fn[D : SharedMonitorData] SharedMonitor::write_data(Self[D], D) -> Unit raise
+
+pub struct SharedMonitorName[D] {
+  // private fields
+}
+pub fn[D : SharedMonitorData] SharedMonitorName::exists(Self[D]) -> Bool
+pub fn[D : SharedMonitorData] SharedMonitorName::remove(Self[D]) -> Unit
+
+pub struct Storage {
+  // private fields
+}
+pub fn Storage::get_static_files(Self) -> Array[(Bool, String)] raise
+pub fn Storage::get_updatable_files(Self) -> Array[(Bool, String)] raise
+pub fn Storage::new(StorageConfig) -> Self
+pub fn Storage::populate_layout(Self, &@io.BaseDataLayout, ArrayView[(Bool, String)]) -> Unit raise
+pub fn Storage::populate_layout_with_open_area_rtree(Self, &@io.BaseDataLayout) -> String raise
+pub fn Storage::populate_layout_with_rtree(Self, &@io.BaseDataLayout) -> String raise
+pub fn Storage::populate_static_data(Self, @io.SharedDataIndex) -> Unit raise
+pub fn Storage::populate_updatable_data(Self, @io.SharedDataIndex) -> Unit raise
+pub fn Storage::run(Self, Int32, String, Bool) -> Int32 raise
+
+pub struct StorageConfig {
+  io_config : @io.IOConfig
+}
+pub fn StorageConfig::from_path(String, disabled_feature_datasets? : ArrayView[@base.FeatureDataset]) -> Self
+pub fn StorageConfig::get_missing_files(Self) -> Array[String] raise
+pub fn StorageConfig::get_path(Self, String) -> String raise
+pub fn StorageConfig::is_required_configured_input(Self, String) -> Bool
+pub fn StorageConfig::is_valid(Self) -> Bool raise
+pub fn StorageConfig::list_input_files(Self) -> String
+pub fn StorageConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn StorageConfig::new(disabled_feature_datasets? : ArrayView[@base.FeatureDataset]) -> Self
+
+// Type aliases
+pub type ProjID = UInt16
+
+// Traits
+pub(open) trait SharedMonitorData {
+  fn name() -> String
+  fn size() -> Int32
+  fn alignment() -> Int32
+  fn from_bytes(BytesView) -> Self
+  fn to_bytes(Self) -> Bytes
+}
+pub impl SharedMonitorData for @io.SharedRegionRegister

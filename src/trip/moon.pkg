@@ -3,5 +3,3 @@ import {
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/platform",
 }
-
-supported_targets = "native"

@@ -1,0 +1,82 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_plugins"
+
+import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/map_matching",
+  "smallbearrr/moonroute/src/routing",
+}
+
+// Values
+pub const RADIUS_MULTIPLIER : Double = 3.0
+
+// Errors
+
+// Types and methods
+pub struct BasePlugin {
+  default_radius : Double?
+}
+pub fn BasePlugin::check_algorithms(Self, @engine_api.BaseParameters, &@routing.RoutingAlgorithmsInterface, @ref.Ref[@engine_api.ResultT]) -> Bool
+pub fn BasePlugin::check_all_coordinates(Self, ArrayView[@geo.Coordinate]) -> Bool
+pub fn BasePlugin::error(Self, String, String, @ref.Ref[@engine_api.ResultT]) -> @base.Status
+pub fn BasePlugin::get_phantom_nodes(Self, &@engine_datafacade.BaseDataFacade, @engine_api.BaseParameters, Int32) -> Array[Array[@engine_types.PhantomNodeWithDistance]]
+pub fn BasePlugin::get_phantom_nodes_in_range(Self, &@engine_datafacade.BaseDataFacade, @engine_api.BaseParameters, ArrayView[Double], use_all_edges? : Bool) -> Array[Array[@engine_types.PhantomNodeWithDistance]]
+pub fn BasePlugin::get_phantom_nodes_with_alternatives(Self, &@engine_datafacade.BaseDataFacade, @engine_api.BaseParameters) -> Array[(Array[@engine_types.PhantomNode], Array[@engine_types.PhantomNode])]
+pub fn BasePlugin::missing_phantom_error_message(Self, ArrayView[(Array[@engine_types.PhantomNode], Array[@engine_types.PhantomNode])], ArrayView[@geo.Coordinate]) -> String
+pub fn BasePlugin::new(default_radius? : Double) -> Self
+pub fn BasePlugin::snap_phantom_nodes(Self, ArrayView[(Array[@engine_types.PhantomNode], Array[@engine_types.PhantomNode])]) -> Array[Array[@engine_types.PhantomNode]]
+
+pub struct MatchPlugin {
+  base : BasePlugin
+  max_locations_map_matching : Int32
+  max_radius_map_matching : Double
+}
+pub fn MatchPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.MatchParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn MatchPlugin::new(Int32, Double, default_radius? : Double) -> Self
+
+pub struct NearestPlugin {
+  base : BasePlugin
+  max_results : Int32
+  max_locations_nearest : Int32
+}
+pub fn NearestPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.NearestParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn NearestPlugin::new(Int32, Int32, default_radius? : Double) -> Self
+
+pub struct TablePlugin {
+  base : BasePlugin
+  max_locations_distance_table : Int32
+}
+pub fn TablePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TableParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn TablePlugin::new(Int32, default_radius? : Double) -> Self
+
+pub struct TilePlugin {
+  base : BasePlugin
+}
+pub fn TilePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TileParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn TilePlugin::new() -> Self
+
+pub struct TripPlugin {
+  // private fields
+}
+pub fn TripPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TripParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn TripPlugin::new(Int32, default_radius? : Double) -> Self
+
+pub struct ViaRoutePlugin {
+  // private fields
+}
+pub fn ViaRoutePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.RouteParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn ViaRoutePlugin::new(Int32, Int32, default_radius? : Double) -> Self
+
+// Type aliases
+pub type CandidateLists = Array[Array[@engine_types.PhantomNodeWithDistance]]
+
+pub using @map_matching {type SubMatching}
+
+pub type SubMatchingList = Array[@map_matching.SubMatching]
+
+// Traits

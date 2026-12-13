@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/bench",
   "moonbitlang/core/buffer",
@@ -11,3 +9,10 @@ import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
 } for "test"
+
+options(
+  targets: {
+    "hardware_concurrency_native_test.mbt": [ "native" ],
+    "mmap_file_native_test.mbt": [ "native" ],
+  },
+)

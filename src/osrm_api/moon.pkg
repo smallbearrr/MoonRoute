@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/ref",
   "smallbearrr/moonroute/src/base",
@@ -24,3 +22,18 @@ import {
   "smallbearrr/moonroute/src/osrm_partition",
   "smallbearrr/moonroute/src/partition",
 } for "test"
+
+options(
+  targets: {
+    "algorithm_test.mbt": [ "native" ],
+    "fixture_test.mbt": [ "native" ],
+    "limits_test.mbt": [ "native" ],
+    "match_test.mbt": [ "native" ],
+    "nearest_test.mbt": [ "native" ],
+    "options_test.mbt": [ "native" ],
+    "route_test.mbt": [ "native" ],
+    "table_test.mbt": [ "native" ],
+    "tile_test.mbt": [ "native" ],
+    "trip_test.mbt": [ "native" ],
+  },
+)

@@ -1,0 +1,395 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_types"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+}
+
+// Values
+pub const DOUGLAS_PEUCKER_THRESHOLDS_SIZE : Int32 = 19
+
+pub fn algorithms() -> Array[Algorithm]
+
+pub fn candidatesHaveComponent(ArrayView[PhantomNode], UInt32) -> Bool
+
+pub fn candidatesInputLocation(ArrayView[PhantomNode]) -> @geo.Coordinate
+
+pub fn candidatesSnappedLocation(ArrayView[PhantomNode]) -> @geo.Coordinate
+
+pub fn collapse_internal_route_result(InternalRouteResult, ArrayView[Bool]) -> InternalRouteResult
+
+pub fn[T : CoordinateLookup] coordinate_of(T, PathData) -> @geo.Coordinate
+
+pub fn decodePolyline(String, precision? : UInt32) -> Array[@geo.Coordinate]
+
+pub fn decode_base64(String) -> Array[Byte] raise @base.Exception
+
+pub fn[T : Base64Bytewise] decode_base64_bytewise(String) -> T raise @base.Exception
+
+pub fn decode_polyline_integer(String, @ref.Ref[Int32]) -> Int32
+
+pub fn douglasPeucker(ArrayView[@geo.Coordinate], UInt32) -> Array[@geo.Coordinate]
+
+pub let douglas_peucker_thresholds : ReadOnlyArray[UInt64]
+
+pub fn encode(Int32, @ref.Ref[String]) -> Unit
+
+pub fn encodePolyline(ArrayView[@geo.Coordinate], precision? : UInt32) -> String
+
+pub fn encode_base64(Array[Byte]) -> String
+
+pub fn[T : Base64Bytewise] encode_base64_bytewise(T) -> String
+
+pub fn generateThreshold(Double, UInt32) -> Array[UInt64]
+
+pub fn has_alternative_path_search(Algorithm) -> Bool
+
+pub fn has_direct_shortest_path_search(Algorithm) -> Bool
+
+pub fn has_exclude_flags(Algorithm) -> Bool
+
+pub fn has_get_tile_turns(Algorithm) -> Bool
+
+pub fn has_many_to_many_search(Algorithm) -> Bool
+
+pub fn has_map_matching(Algorithm) -> Bool
+
+pub fn has_shortest_path_search(Algorithm) -> Bool
+
+pub fn identifier(Algorithm) -> String
+
+pub fn is_routing_algorithm(Algorithm) -> Bool
+
+pub let kPerEntryOverhead : Int32
+
+pub fn mld_unpacking_cache_cost(MLDUnpackingCacheValue) -> Int32
+
+pub fn name(Algorithm) -> String
+
+pub fn supports_distance_annotation_type(Algorithm) -> Bool
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum Algorithm {
+  CH
+  MLD
+}
+pub impl IsRoutingAlgorithm for Algorithm
+pub impl RoutingAlgorithm for Algorithm
+
+pub(all) struct CHSearchEngineData {
+  mut forward_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut reverse_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut forward_heap_2 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut reverse_heap_2 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut forward_heap_3 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut reverse_heap_3 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut many_to_many_heap : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ManyToManyHeapData]?
+  mut map_matching_forward_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+  mut map_matching_reverse_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+}
+pub fn CHSearchEngineData::initialize_or_clear_first_thread_local_storage(Self, Int32) -> Unit
+pub fn CHSearchEngineData::initialize_or_clear_many_to_many_thread_local_storage(Self, Int32) -> Unit
+pub fn CHSearchEngineData::initialize_or_clear_map_matching_thread_local_storage(Self, Int32) -> Unit
+pub fn CHSearchEngineData::initialize_or_clear_second_thread_local_storage(Self, Int32) -> Unit
+pub fn CHSearchEngineData::initialize_or_clear_third_thread_local_storage(Self, Int32) -> Unit
+pub fn CHSearchEngineData::new() -> Self
+
+pub struct GeospatialQuery[RTree, DataFacade] {
+  rtree : RTree
+  coordinates : ArrayView[@geo.Coordinate]
+  datafacade : DataFacade
+}
+pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQuery::nearest_candidates_with_alternative_from_big_component(Self[RTree, DataFacade], @geo.Coordinate, @geo.Approach, Double?, @geo.Bearing?, Bool?) -> (Array[PhantomNode], Array[PhantomNode])
+pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQuery::nearest_phantom_nodes(Self[RTree, DataFacade], @geo.Coordinate, @geo.Approach, Int32, Double?, @geo.Bearing?, Bool?) -> Array[PhantomNodeWithDistance]
+pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQuery::nearest_phantom_nodes_within_distance(Self[RTree, DataFacade], @geo.Coordinate, @geo.Approach, Double, @geo.Bearing?, Bool?) -> Array[PhantomNodeWithDistance]
+pub fn[RTree, DataFacade] GeospatialQuery::new(RTree, ArrayView[@geo.Coordinate], DataFacade) -> Self[RTree, DataFacade]
+pub fn[RTree : GeospatialRTree, DataFacade] GeospatialQuery::search(Self[RTree, DataFacade], @geo.RectangleInt2D) -> Array[&GeospatialEdgeData]
+
+pub(all) struct HeapData {
+  parent : UInt32
+}
+pub fn HeapData::new(UInt32) -> Self
+
+pub(all) struct InternalManyRoutesResult {
+  routes : Array[InternalRouteResult]
+}
+pub fn InternalManyRoutesResult::from_route(InternalRouteResult) -> Self
+pub fn InternalManyRoutesResult::from_routes(Array[InternalRouteResult]) -> Self
+pub fn InternalManyRoutesResult::new() -> Self
+
+pub(all) struct InternalRouteResult {
+  mut unpacked_path_segments : Array[Array[PathData]]
+  mut leg_endpoints : Array[PhantomEndpoints]
+  mut source_traversed_in_reverse : Array[Bool]
+  mut target_traversed_in_reverse : Array[Bool]
+  mut shortest_path_weight : @base.Alias[Int32, @base.EdgeWeightTag]
+}
+pub fn InternalRouteResult::duration(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn InternalRouteResult::is_valid(Self) -> Bool
+pub fn InternalRouteResult::is_via_leg(Self, Int32) -> Bool
+pub fn InternalRouteResult::new() -> Self
+
+pub(all) struct MLDSearchEngineData {
+  mut forward_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MultiLayerDijkstraHeapData]?
+  mut reverse_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MultiLayerDijkstraHeapData]?
+  mut many_to_many_heap : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ManyToManyMultiLayerDijkstraHeapData]?
+  mut map_matching_forward_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MapMatchingMultiLayerDijkstraHeapData]?
+  mut map_matching_reverse_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MapMatchingMultiLayerDijkstraHeapData]?
+  mut unpacking_cache : @ds.BrowseResistantCache[MLDUnpackingCacheKey, MLDUnpackingCacheValue]?
+  mut unpacking_cache_node_count : Int32
+  mut unpacking_cache_edge_count : Int32
+}
+pub fn MLDSearchEngineData::initialize_or_clear_first_thread_local_storage(Self, Int32, Int32) -> Unit
+pub fn MLDSearchEngineData::initialize_or_clear_many_to_many_thread_local_storage(Self, Int32, Int32) -> Unit
+pub fn MLDSearchEngineData::initialize_or_clear_map_matching_thread_local_storage(Self, Int32, Int32) -> Unit
+pub fn MLDSearchEngineData::initialize_unpacking_cache(Self, Int32, Int32) -> Unit
+pub fn MLDSearchEngineData::new() -> Self
+
+pub struct MLDUnpackingCacheCostFn {
+}
+pub fn MLDUnpackingCacheCostFn::call(Self, MLDUnpackingCacheValue) -> Int32
+
+#derive(Eq, Hash)
+pub(all) struct MLDUnpackingCacheKey {
+  source : UInt32
+  target : UInt32
+  level : Byte
+  cell_id : UInt32
+}
+
+pub struct MLDUnpackingCacheKeyHash {
+}
+pub fn MLDUnpackingCacheKeyHash::hash(Self, MLDUnpackingCacheKey) -> UInt64
+
+pub(all) struct MLDUnpackingCacheValue {
+  nodes : Array[UInt32]
+  edges : Array[UInt32]
+}
+
+pub(all) struct ManyToManyHeapData {
+  parent : UInt32
+  duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  approach : @base.Alias[Int32, @base.EdgeWeightTag]
+}
+pub fn ManyToManyHeapData::new(UInt32, @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Int32, @base.EdgeWeightTag]) -> Self
+pub fn ManyToManyHeapData::new_with_default_approach(UInt32, @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag]) -> Self
+
+pub(all) struct ManyToManyMultiLayerDijkstraHeapData {
+  parent : UInt32
+  from_clique_arc : Bool
+  duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  approach : @base.Alias[Int32, @base.EdgeWeightTag]
+}
+pub fn ManyToManyMultiLayerDijkstraHeapData::new(UInt32, Bool, @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Int32, @base.EdgeWeightTag]) -> Self
+pub fn ManyToManyMultiLayerDijkstraHeapData::new_from_parent(UInt32, @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag]) -> Self
+pub fn ManyToManyMultiLayerDijkstraHeapData::new_with_default_approach(UInt32, Bool, @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag]) -> Self
+
+pub(all) struct MapMatchingMultiLayerDijkstraHeapData {
+  parent : UInt32
+  from_clique_arc : Bool
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+}
+pub fn MapMatchingMultiLayerDijkstraHeapData::new(UInt32, Bool, @base.Alias[Float, @base.EdgeDistanceTag]) -> Self
+pub fn MapMatchingMultiLayerDijkstraHeapData::new_from_parent(UInt32) -> Self
+pub fn MapMatchingMultiLayerDijkstraHeapData::new_with_default_distance(UInt32, Bool) -> Self
+
+pub(all) struct MultiLayerDijkstraHeapData {
+  parent : UInt32
+  from_clique_arc : Bool
+}
+pub fn MultiLayerDijkstraHeapData::new(UInt32, Bool) -> Self
+pub fn MultiLayerDijkstraHeapData::new_from_parent(UInt32) -> Self
+
+pub(all) struct PathData {
+  from_edge_based_node : UInt32
+  turn_via_node : UInt32
+  weight_until_turn : @base.Alias[Int32, @base.EdgeWeightTag]
+  weight_of_turn : @base.Alias[Int32, @base.EdgeWeightTag]
+  duration_until_turn : @base.Alias[Int32, @base.EdgeDurationTag]
+  duration_of_turn : @base.Alias[Int32, @base.EdgeDurationTag]
+  datasource_id : Byte
+  turn_edge : UInt32?
+  mut coordinate : @geo.Coordinate
+}
+pub fn PathData::new(UInt32, UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Int32, @base.EdgeDurationTag], Byte, UInt32?) -> Self
+
+pub(all) struct PhantomCandidatesToTarget {
+  source_phantoms : Array[PhantomNode]
+  target_phantom : PhantomNode
+}
+
+pub(all) struct PhantomEndpointCandidates {
+  source_phantoms : Array[PhantomNode]
+  target_phantoms : Array[PhantomNode]
+}
+
+pub(all) struct PhantomEndpoints {
+  source_phantom : PhantomNode
+  target_phantom : PhantomNode
+}
+
+pub(all) struct PhantomNode {
+  mut forward_segment_id : @base.SegmentID
+  mut reverse_segment_id : @base.SegmentID
+  mut forward_weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut reverse_weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut forward_weight_offset : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut reverse_weight_offset : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut forward_distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut reverse_distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut forward_distance_offset : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut reverse_distance_offset : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut forward_duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut reverse_duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut forward_duration_offset : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut reverse_duration_offset : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut approach_weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut approach_duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut approach_distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut component : @base.ComponentID
+  mut location : @geo.Coordinate
+  mut input_location : @geo.Coordinate
+  mut fwd_segment_position : UInt16
+  mut is_valid_forward_source : Bool
+  mut is_valid_forward_target : Bool
+  mut is_valid_reverse_source : Bool
+  mut is_valid_reverse_target : Bool
+  mut bearing : UInt16
+}
+pub fn PhantomNode::from_segment_data(@base.SegmentID, @base.SegmentID, @base.ComponentID, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Int32, @base.EdgeDurationTag], Bool, Bool, Bool, Bool, @geo.Coordinate, @geo.Coordinate, UInt16, UInt16) -> Self
+pub fn PhantomNode::get_bearing(Self, Bool) -> Int32
+pub fn PhantomNode::get_forward_distance(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_forward_distance_as_source(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_forward_distance_as_target(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_forward_duration(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_forward_duration_as_source(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_forward_duration_as_target(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_forward_weight_as_source(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::get_forward_weight_as_target(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::get_forward_weight_plus_offset(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::get_reverse_distance(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_reverse_distance_as_source(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_reverse_distance_as_target(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn PhantomNode::get_reverse_duration(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_reverse_duration_as_source(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_reverse_duration_as_target(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn PhantomNode::get_reverse_weight_as_source(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::get_reverse_weight_as_target(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::get_reverse_weight_plus_offset(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn PhantomNode::is_bidirected(Self) -> Bool
+pub fn PhantomNode::is_valid(Self) -> Bool
+pub fn PhantomNode::is_valid_for_coordinate(Self, UInt32, @geo.Coordinate) -> Bool
+pub fn PhantomNode::is_valid_forward_source(Self) -> Bool
+pub fn PhantomNode::is_valid_forward_target(Self) -> Bool
+pub fn PhantomNode::is_valid_reverse_source(Self) -> Bool
+pub fn PhantomNode::is_valid_reverse_target(Self) -> Bool
+pub fn PhantomNode::is_valid_with_node_count(Self, UInt32) -> Bool
+pub fn PhantomNode::new() -> Self
+pub impl Eq for PhantomNode
+
+pub(all) struct PhantomNodeWithDistance {
+  phantom_node : PhantomNode
+  distance : Double
+}
+
+pub(all) enum SearchEngineData {
+  CH(CHSearchEngineData)
+  MLD(MLDSearchEngineData)
+}
+
+// Type aliases
+pub type CoordVectorForwardIter = ArrayView[@geo.Coordinate]
+
+pub type MLDQueryHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MultiLayerDijkstraHeapData]
+
+pub type MLDUnpackingCache = @ds.BrowseResistantCache[MLDUnpackingCacheKey, MLDUnpackingCacheValue]
+
+pub type ManyToManyHeapPtr = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ManyToManyHeapData]?
+
+pub type ManyToManyMLDQueryHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ManyToManyMultiLayerDijkstraHeapData]
+
+pub type ManyToManyQueryHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ManyToManyHeapData]
+
+pub type MapMatchingHeapPtr = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MapMatchingMultiLayerDijkstraHeapData]?
+
+pub type MapMatchingQueryHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MapMatchingMultiLayerDijkstraHeapData]
+
+pub type PhantomCandidateAlternatives = (Array[PhantomNode], Array[PhantomNode])
+
+pub type PhantomNodeCandidates = Array[PhantomNode]
+
+pub type QueryHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]
+
+pub type SearchEngineHeapPtr = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]?
+
+pub type UnpackingCachePtr = @ds.BrowseResistantCache[MLDUnpackingCacheKey, MLDUnpackingCacheValue]?
+
+// Traits
+pub(open) trait Base64Bytewise {
+  fn to_base64_bytes(Self) -> Array[Byte]
+  fn from_base64_bytes(Array[Byte]) -> Self
+}
+pub impl Base64Bytewise for UInt32
+pub impl Base64Bytewise for Array[Byte]
+
+pub(open) trait CoordinateLookup {
+  fn get_coordinate_of_node(Self, UInt32) -> @geo.Coordinate
+}
+
+pub(open) trait GeospatialCandidateSegment {
+  fn data(Self) -> &GeospatialEdgeData
+  fn fixed_projected_coordinate(Self) -> @geo.FloatCoordinate
+}
+
+pub(open) trait GeospatialDataFacade {
+  fn get_geometry_index(Self, UInt32) -> @base.GeometryID
+  fn get_component_id(Self, UInt32) -> @base.ComponentID
+  fn get_uncompressed_forward_geometry(Self, UInt32) -> ArrayView[UInt32]
+  fn get_uncompressed_forward_weights(Self, UInt32) -> ArrayView[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  fn get_uncompressed_reverse_weights(Self, UInt32) -> ArrayView[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  fn get_uncompressed_forward_durations(Self, UInt32) -> ArrayView[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  fn get_uncompressed_reverse_durations(Self, UInt32) -> ArrayView[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  fn get_coordinate_of_node(Self, UInt32) -> @geo.Coordinate
+  fn exclude_node(Self, UInt32) -> Bool
+  fn is_left_hand_driving(Self, UInt32) -> Bool
+}
+
+pub(open) trait GeospatialEdgeData {
+  fn u(Self) -> UInt32
+  fn v(Self) -> UInt32
+  fn forward_segment_id(Self) -> @base.SegmentID
+  fn reverse_segment_id(Self) -> @base.SegmentID
+  fn fwd_segment_position(Self) -> UInt16
+  fn is_startpoint(Self) -> Bool
+}
+
+pub(open) trait GeospatialRTree {
+  fn search_in_box(Self, @geo.RectangleInt2D) -> Array[&GeospatialEdgeData]
+  fn search_in_range(Self, @geo.Coordinate, Double, (&GeospatialCandidateSegment) -> (Bool, Bool)) -> Array[&GeospatialCandidateSegment]
+  fn nearest(Self, @geo.Coordinate, (&GeospatialCandidateSegment) -> (Bool, Bool), (Int32, &GeospatialCandidateSegment) -> Bool) -> Array[&GeospatialCandidateSegment]
+}
+
+pub trait IsRoutingAlgorithm {
+}
+
+pub(open) trait RoutingAlgorithm : IsRoutingAlgorithm {
+  fn name(Self) -> String
+  fn identifier(Self) -> String
+  fn has_alternative_path_search(Self) -> Bool
+  fn has_shortest_path_search(Self) -> Bool
+  fn has_direct_shortest_path_search(Self) -> Bool
+  fn has_map_matching(Self) -> Bool
+  fn has_many_to_many_search(Self) -> Bool
+  fn supports_distance_annotation_type(Self) -> Bool
+  fn has_get_tile_turns(Self) -> Bool
+  fn has_exclude_flags(Self) -> Bool
+}
