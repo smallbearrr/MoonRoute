@@ -1,0 +1,116 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/contract"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/updater",
+}
+
+// Values
+pub const DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD : UInt64 = 3994967295
+
+pub const EDGE_LIST_COMPACTION_SLACK : UInt64 = 300000000
+
+pub const EDGE_LIST_LIMIT : UInt64 = 4294967295
+
+pub const FULL_SEARCH_SPACE_SIZE : Int32 = 2000
+
+pub const HASH_MAP_CAPACITY : Int32 = 8192
+
+pub const RELAXED_NODE_LIMIT : Int32 = 6144
+
+pub const SIMULATION_SEARCH_SPACE_SIZE : Int32 = 1000
+
+pub fn contract_excludable_graph(@ds.DynamicGraph[ContractorEdgeData], Array[Array[Bool]]) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
+
+pub fn contract_full_graph(@ds.DynamicGraph[ContractorEdgeData]) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
+
+pub fn contract_graph(@ds.DynamicGraph[ContractorEdgeData], node_is_uncontracted? : Array[Bool], node_is_contractible? : Array[Bool], core_factor? : Double, edge_list_compaction_threshold? : UInt64) -> Array[Bool] raise @base.Exception
+
+pub fn search(@ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Bool], @ds.DynamicGraph[ContractorEdgeData], UInt32, Array[Bool], UInt32, Int32, @base.Alias[Int32, @base.EdgeWeightTag], UInt32) -> Unit
+
+pub fn[Input : ContractorInputEdge] to_contractor_graph(UInt32, ArrayView[Input]) -> @ds.DynamicGraph[ContractorEdgeData]
+
+pub fn[Edge : ContractorOutputEdge, Graph : ContractorGraphView] to_edges(Graph) -> Array[Edge]
+
+// Errors
+
+// Types and methods
+pub(all) struct ContractedEdgeContainer {
+  mut index : Int32
+  mut flags : Array[Byte]
+  mut edges : Array[@ch_data.QueryEdge]
+}
+pub fn ContractedEdgeContainer::filter(Self, Array[Bool], Int32) -> Unit
+pub fn ContractedEdgeContainer::insert(Self, Array[@ch_data.QueryEdge]) -> Unit
+pub fn ContractedEdgeContainer::make_edge_filters(Self) -> Array[Array[Bool]]
+pub fn ContractedEdgeContainer::merge(Self, Array[@ch_data.QueryEdge]) -> Unit
+pub fn ContractedEdgeContainer::new() -> Self
+
+pub struct Contractor {
+  // private fields
+}
+pub fn Contractor::new(ContractorConfig) -> Self
+pub fn Contractor::run(Self) -> Int32 raise
+
+pub(all) struct ContractorConfig {
+  mut base_path : String
+  updater_config : @updater.UpdaterConfig
+  mut output_path : String
+  mut requested_num_threads : UInt32
+}
+pub fn ContractorConfig::get_missing_files(Self) -> Array[String] raise
+pub fn ContractorConfig::get_output_path(Self, String) -> String raise
+pub fn ContractorConfig::get_path(Self, String) -> String raise
+pub fn ContractorConfig::is_required_configured_input(Self, String) -> Bool
+pub fn ContractorConfig::is_valid(Self) -> Bool raise
+pub fn ContractorConfig::list_input_files(Self) -> String
+pub fn ContractorConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn ContractorConfig::new() -> Self
+pub fn ContractorConfig::use_default_output_names(Self, String) -> Unit
+
+pub(all) struct ContractorEdgeData {
+  weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  id : UInt32
+  original_edges : UInt32
+  shortcut : Bool
+  forward : Bool
+  backward : Bool
+}
+pub fn ContractorEdgeData::default() -> Self
+pub fn ContractorEdgeData::new(@base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], UInt32, UInt32, Bool, Bool, Bool) -> Self
+
+// Type aliases
+pub type ContractorEdge = @ds.InputEdge[ContractorEdgeData]
+
+pub type ContractorGraph = @ds.DynamicGraph[ContractorEdgeData]
+
+pub type ContractorHeap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Bool]
+
+pub type GraphAndFilter = (@ch_data.QueryGraph, Array[Array[Bool]])
+
+// Traits
+pub(open) trait ContractorGraphView {
+  fn node_count(Self) -> Int32
+  fn edge_count(Self) -> Int32
+  fn adjacent_edges(Self, UInt32) -> @base.IntegerRange
+  fn edge_target(Self, UInt32) -> UInt32
+  fn contractor_edge_data(Self, UInt32) -> ContractorEdgeData
+}
+pub impl ContractorGraphView for @ds.DynamicGraph[ContractorEdgeData]
+
+pub(open) trait ContractorInputEdge {
+  fn as_contractor_edge(Self) -> @ds.InputEdge[ContractorEdgeData]
+}
+pub impl ContractorInputEdge for @ds.InputEdge[ContractorEdgeData]
+
+pub(open) trait ContractorOutputEdge : Compare {
+  fn byte_width() -> Int32
+  fn default_edge() -> Self
+  fn from_contractor_edge(UInt32, UInt32, ContractorEdgeData) -> Self
+}
+pub impl ContractorOutputEdge for @ch_data.QueryEdge

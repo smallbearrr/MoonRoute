@@ -1,0 +1,137 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/extractor_main"
+
+import {
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/profile_api",
+}
+
+// Values
+pub fn parse_mode(String) -> Mode?
+
+// Errors
+
+// Types and methods
+pub(all) enum Classification {
+  Yes
+  No
+  Partially
+}
+
+pub struct DrivingSideIndex {
+  // private fields
+}
+pub fn DrivingSideIndex::enabled(Self) -> Bool
+pub fn DrivingSideIndex::is_left_hand_traffic(Self, DrivingWay) -> Bool?
+pub fn DrivingSideIndex::needs_way_lookups(Self) -> Bool
+pub fn DrivingSideIndex::new(Mode, classifier? : &Index?, create_index? : () -> &Index?) -> Self
+pub fn DrivingSideIndex::observe_nodes(Self, Array[(Double, Double)?]) -> Unit
+pub fn DrivingSideIndex::observes_nodes(Self) -> Bool
+
+pub(all) struct DrivingWay {
+  nodes : Array[WayNode]
+}
+pub fn DrivingWay::new(Array[WayNode]) -> Self
+
+pub struct Extractor {
+  // private fields
+}
+pub fn Extractor::new(ExtractorConfig) -> Self
+pub fn Extractor::run(Self, &@profile_api.ScriptingEnvironment) -> Int32 raise
+
+pub struct ExtractorCallbacks {
+  external_memory : @ebg.ExtractionContainers
+  // private fields
+}
+pub fn ExtractorCallbacks::new(@ebg.ExtractionContainers, Map[String, Byte], @ds.ConcurrentIDMap[Array[UInt16]], @model.ProfileProperties) -> Self
+pub fn ExtractorCallbacks::process_maneuver_override(Self, @model.InputManeuverOverride) -> Unit
+pub fn ExtractorCallbacks::process_node(Self, @osmium.Node, @profile_api.ExtractionNode) -> Unit raise
+pub fn ExtractorCallbacks::process_restriction(Self, @model.InputTurnRestriction) -> Unit
+pub fn ExtractorCallbacks::process_way(Self, @osmium.Way, @profile_api.ExtractionWay) -> Unit raise @base.Exception
+
+pub(all) struct ExtractorConfig {
+  io_config : @io.IOConfig
+  mut input_path : String
+  mut profile_path : String
+  mut location_dependent_data_paths : Array[String]
+  mut output_path : String
+  mut data_version : String
+  mut requested_num_threads : UInt32
+  mut small_component_size : UInt32
+  mut use_metadata : Bool
+  mut parse_conditionals : Bool
+  mut use_locations_cache : Bool
+  mut dump_nbg_graph : Bool
+  mut driving_side_index : String
+}
+pub fn ExtractorConfig::get_missing_files(Self) -> Array[String] raise
+pub fn ExtractorConfig::get_path(Self, String) -> String raise
+pub fn ExtractorConfig::is_required_configured_input(Self, String) -> Bool
+pub fn ExtractorConfig::is_valid(Self) -> Bool raise
+pub fn ExtractorConfig::list_input_files(Self) -> String
+pub fn ExtractorConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn ExtractorConfig::new() -> Self
+pub fn ExtractorConfig::use_default_output_names(Self, String) -> Unit
+
+type ExtractorInput
+pub impl @osmium.ByteSource for ExtractorInput
+
+type ExtractorRTreeSegment
+pub impl @ds.RTreeEdgeData for ExtractorRTreeSegment
+
+type ExtractorTarjanGraph
+pub impl @model.TarjanGraph for ExtractorTarjanGraph
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Mode {
+  Off
+  Auto
+  Always
+}
+
+pub struct NodeLocationsForWays {
+  // private fields
+}
+pub fn NodeLocationsForWays::error(Self) -> Bool
+pub fn NodeLocationsForWays::new(Array[@model.QueryNode]) -> Self
+pub fn NodeLocationsForWays::prepare_for_lookup(Self) -> Unit
+pub fn NodeLocationsForWays::set_error(Self, Bool) -> Unit
+pub fn NodeLocationsForWays::way(Self, Way) -> Unit
+
+pub(all) struct QueryResult {
+  available : Bool
+  classification : Classification
+}
+pub fn QueryResult::ok(Self) -> Bool
+
+pub(all) struct Way {
+  mut nodes : Array[WayNodeRef]
+}
+pub fn Way::new(Array[WayNodeRef]) -> Self
+
+pub(all) struct WayNode {
+  location : (Double, Double)?
+}
+pub fn WayNode::new((Double, Double)?) -> Self
+
+pub(all) struct WayNodeRef {
+  node_id : @base.Alias[UInt64, @base.OsmNodeTag]
+  mut location : @geo.FloatCoordinate?
+}
+pub fn WayNodeRef::new(@base.Alias[UInt64, @base.OsmNodeTag]) -> Self
+
+// Type aliases
+pub type ClassesMap = Map[String, Byte]
+
+// Traits
+pub(open) trait Index {
+  fn classify_point(Self, Double, Double) -> QueryResult
+  fn classify_bbox(Self, Double, Double, Double, Double) -> QueryResult
+}

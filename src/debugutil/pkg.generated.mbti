@@ -1,0 +1,116 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/debugutil"
+
+import {
+  "smallbearrr/moonroute/src/engine_guidance",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub fn debug_connected_road(@model.ConnectedRoad) -> String
+
+pub fn debug_coordinate(@geo.Coordinate) -> String
+
+pub fn debug_edge_based_edge(@model.EdgeBasedEdge) -> String
+
+pub fn debug_intersection(ArrayView[@model.ConnectedRoad]) -> String
+
+pub fn debug_intersection_edge_geometry(@model.IntersectionEdgeGeometry) -> String
+
+pub fn debug_intersection_view_data(@model.IntersectionViewData) -> String
+
+pub fn debug_lane_data_vector(ArrayView[@model.TurnLaneData]) -> String
+
+pub fn debug_route_step(@engine_guidance.RouteStep) -> String
+
+pub fn debug_route_steps(ArrayView[@engine_guidance.RouteStep]) -> String
+
+pub fn debug_turn_lane_mask(UInt16) -> String
+
+pub fn make_feature(String, @json.JsonArray, properties? : @json.Object) -> @json.Object
+
+pub fn make_json_array(ArrayView[@geo.Coordinate]) -> @json.JsonArray
+
+pub fn make_style(GeojsonStyleSize, GeojsonStyleColors) -> @json.Object
+
+pub fn[Policy, Input, R] with_geojson_logger(String, String, Policy, (Policy, Input) -> @json.Value raise, (ScopedGeojsonLoggerGuard[Policy, Input]) -> R raise?, scenario? : LoggingScenario) -> R raise?
+
+// Errors
+
+// Types and methods
+pub(all) struct CoordinateToJsonArray {
+}
+pub fn CoordinateToJsonArray::convert(Self, @geo.Coordinate) -> @json.Value
+pub fn CoordinateToJsonArray::new() -> Self
+
+pub(all) struct CoordinateVectorToLineString {
+}
+pub fn CoordinateVectorToLineString::convert(Self, ArrayView[@geo.Coordinate], properties? : @json.Object) -> @json.Object
+pub fn CoordinateVectorToLineString::new() -> Self
+
+pub(all) struct CoordinateVectorToMultiPoint {
+}
+pub fn CoordinateVectorToMultiPoint::convert(Self, ArrayView[@geo.Coordinate], properties? : @json.Object) -> @json.Object
+pub fn CoordinateVectorToMultiPoint::new() -> Self
+
+pub struct GeojsonLogger[Policy] {
+}
+
+pub(all) enum GeojsonStyleColors {
+  Red
+  Purple
+  Blue
+  Green
+  Yellow
+  Cyan
+  Brown
+  Pink
+  NumColors
+}
+
+pub(all) enum GeojsonStyleSize {
+  Tiny
+  Small
+  Medium
+  Large
+  ExtraLarge
+  NumStyles
+}
+
+pub(all) enum LoggingScenario {
+  EDefault
+}
+
+pub(all) struct NodeIdToCoordinate {
+  node_coordinates : ArrayView[@geo.Coordinate]
+}
+pub fn NodeIdToCoordinate::convert(Self, UInt32) -> @json.Value
+pub fn NodeIdToCoordinate::new(ArrayView[@geo.Coordinate]) -> Self
+
+pub(all) struct NodeIdVectorToLineString {
+  node_coordinates : ArrayView[@geo.Coordinate]
+}
+pub fn NodeIdVectorToLineString::convert(Self, ArrayView[UInt32], properties? : @json.Object) -> @json.Object
+pub fn NodeIdVectorToLineString::new(ArrayView[@geo.Coordinate]) -> Self
+
+pub(all) struct NodeIdVectorToMultiPoint {
+  node_coordinates : ArrayView[@geo.Coordinate]
+}
+pub fn NodeIdVectorToMultiPoint::convert(Self, ArrayView[UInt32], properties? : @json.Object) -> @json.Object
+pub fn NodeIdVectorToMultiPoint::new(ArrayView[@geo.Coordinate]) -> Self
+
+pub struct ScopedGeojsonLoggerGuard[Policy, Input] {
+  policy : Policy
+  converter : (Policy, Input) -> @json.Value raise
+  state_key : String
+}
+pub fn[Policy, Input] ScopedGeojsonLoggerGuard::close(Self[Policy, Input]) -> Bool
+pub fn[Policy, Input] ScopedGeojsonLoggerGuard::new(String, String, Policy, (Policy, Input) -> @json.Value raise, scenario? : LoggingScenario) -> Self[Policy, Input]
+pub fn[Policy, Input] ScopedGeojsonLoggerGuard::write(Self[Policy, Input], Input) -> Bool raise
+pub fn[Policy, Input] ScopedGeojsonLoggerGuard::write_feature(Self[Policy, Input], Input) -> Bool raise
+
+// Type aliases
+
+// Traits

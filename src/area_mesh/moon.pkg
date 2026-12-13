@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/encoding/utf8",
   "moonbitlang/core/sorted_set",
@@ -28,6 +26,6 @@ options(
   targets: {
     "diagnostics_debug.mbt": [ "debug" ],
     "diagnostics_release.mbt": [ "release" ],
-    "mesh_diagnostics_test.mbt": [ "debug" ],
+    "mesh_diagnostics_test.mbt": [ "and", "native", "debug" ],
   },
 )

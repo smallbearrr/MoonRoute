@@ -11,5 +11,3 @@ import {
   "smallbearrr/moonroute/lib/sys",
   "moonbitlang/core/ref",
 }
-
-supported_targets = "native"

@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/encoding/utf8",
@@ -31,3 +29,10 @@ import {
   "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/src/profile_api",
 } for "test"
+
+options(
+  targets: {
+    "car_profile_width_penalty_test.mbt": [ "native" ],
+    "scripting_environment_lua_native_test.mbt": [ "native" ],
+  },
+)

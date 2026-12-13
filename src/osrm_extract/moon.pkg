@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "smallbearrr/moonroute/src/extractor_main",
   "smallbearrr/moonroute/src/lua_runtime",
@@ -10,3 +8,7 @@ import {
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/lib/sys",
 } for "test"
+
+options(
+  targets: { "extract_native_test.mbt": [ "native" ] },
+)

@@ -1,0 +1,112 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/updater"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub fn read_segment_values(Array[String]) -> LookupTable[Segment, SpeedSource] raise
+
+pub fn read_turn_values(Array[String]) -> LookupTable[Turn, PenaltySource] raise
+
+// Errors
+
+// Types and methods
+pub struct CSVFilesParser[Key, Value] {
+  start_index : Int32
+  parse_fn : (Bytes, Int32, Int32, Array[(Key, Value)]) -> (Bool, Int32)
+}
+pub fn[Key, Value] CSVFilesParser::new(Int32, (Bytes, Int32) -> (Key, Int32)?, (Bytes, Int32) -> (Value, Int32)?) -> Self[Key, Value]
+pub fn[Key : Compare + Eq, Value : HasSource] CSVFilesParser::parse_files(Self[Key, Value], Array[String]) -> LookupTable[Key, Value] raise
+
+pub(all) struct LookupTable[Key, Value] {
+  lookup : Array[(Key, Value)]
+}
+pub fn[Key : Compare, Value] LookupTable::get(Self[Key, Value], Key) -> Value?
+pub fn[Key, Value] LookupTable::new() -> Self[Key, Value]
+
+pub(all) struct PenaltySource {
+  duration : Double
+  weight : Double
+  source : Byte
+}
+pub fn PenaltySource::default() -> Self
+pub impl HasSource for PenaltySource
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct Segment {
+  from : UInt64
+  to : UInt64
+}
+pub fn Segment::default() -> Self
+pub fn Segment::from_osm_node_ids(@base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[UInt64, @base.OsmNodeTag]) -> Self
+pub fn Segment::new(UInt64, UInt64) -> Self
+
+pub(all) struct SpeedSource {
+  speed : Double
+  rate : Double?
+  source : Byte
+}
+pub fn SpeedSource::default() -> Self
+pub impl HasSource for SpeedSource
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct Turn {
+  from : UInt64
+  via : UInt64
+  to : UInt64
+}
+pub fn Turn::default() -> Self
+pub fn Turn::from_osm_node_ids(@base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[UInt64, @base.OsmNodeTag]) -> Self
+pub fn Turn::new(UInt64, UInt64, UInt64) -> Self
+
+pub struct Updater {
+  // private fields
+}
+pub fn Updater::load_and_update_edge_expanded_graph(Self, Array[@model.EdgeBasedEdge], Array[@base.Alias[Int32, @base.EdgeWeightTag]], @ref.Ref[UInt32]) -> UInt32 raise
+pub fn Updater::load_and_update_edge_expanded_graph_with_distances(Self, Array[@model.EdgeBasedEdge], Array[@base.Alias[Int32, @base.EdgeWeightTag]], Array[@base.Alias[Int32, @base.EdgeDurationTag]], Array[@base.Alias[Float, @base.EdgeDistanceTag]], @ref.Ref[UInt32]) -> UInt32 raise
+pub fn Updater::load_and_update_edge_expanded_graph_with_durations(Self, Array[@model.EdgeBasedEdge], Array[@base.Alias[Int32, @base.EdgeWeightTag]], Array[@base.Alias[Int32, @base.EdgeDurationTag]], @ref.Ref[UInt32]) -> UInt32 raise
+pub fn Updater::new(UpdaterConfig) -> Self
+
+pub(all) struct UpdaterConfig {
+  mut io_config : @io.IOConfig
+  mut base_path : String
+  mut log_edge_updates_factor : Double
+  mut valid_now : Int64
+  mut segment_speed_lookup_paths : Array[String]
+  mut turn_penalty_lookup_paths : Array[String]
+  mut tz_file_path : String
+}
+pub fn UpdaterConfig::as_io_config(Self) -> @io.IOConfig
+pub fn UpdaterConfig::get_missing_files(Self) -> Array[String] raise
+pub fn UpdaterConfig::get_path(Self, String) -> String raise
+pub fn UpdaterConfig::is_required_configured_input(Self, String) -> Bool
+pub fn UpdaterConfig::is_valid(Self) -> Bool raise
+pub fn UpdaterConfig::list_input_files(Self) -> String
+pub fn UpdaterConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn UpdaterConfig::new() -> Self
+pub fn UpdaterConfig::use_default_output_names(Self, String) -> Unit
+
+// Type aliases
+pub type Iterator = Int32
+
+pub type KeyParser[Key] = (Bytes, Int32) -> (Key, Int32)?
+
+pub type ParseFn[Key, Value] = (Bytes, Int32, Int32, Array[(Key, Value)]) -> (Bool, Int32)
+
+pub type SegmentLookupTable = LookupTable[Segment, SpeedSource]
+
+pub type TurnLookupTable = LookupTable[Turn, PenaltySource]
+
+pub type ValueParser[Value] = (Bytes, Int32) -> (Value, Int32)?
+
+// Traits
+pub(open) trait HasSource {
+  fn source(Self) -> Byte
+  fn with_source(Self, Byte) -> Self
+}

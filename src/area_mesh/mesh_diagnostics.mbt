@@ -27,7 +27,11 @@ fn debug_directory() -> String {
       return path
     }
   }
-  "/tmp"
+  if @sys.vfs_enabled() {
+    "."
+  } else {
+    "/tmp"
+  }
 }
 
 ///|

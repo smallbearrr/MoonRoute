@@ -1,0 +1,75 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/lua_runtime"
+
+import {
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/lua",
+  "smallbearrr/moonroute/lib/lua/vm",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/profile_api",
+}
+
+// Values
+pub const SUPPORTED_MAX_API_VERSION : Int32 = 4
+
+pub const SUPPORTED_MIN_API_VERSION : Int32 = 0
+
+pub async fn lua_add_script_folder_to_load_path(@lua.State, String) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) struct LuaScriptingContext {
+  properties : @model.ProfileProperties
+  raster_sources : @profile_api.RasterContainer
+  state : @lua.State
+  mut has_turn_penalty_function : Bool
+  mut has_node_function : Bool
+  mut has_way_function : Bool
+  mut has_segment_function : Bool
+  mut has_relation_function : Bool
+  mut api_version : Int32
+  mut profile_table : @vm.Table
+  mut turn_function : @vm.Value
+  mut way_function : @vm.Value
+  mut node_function : @vm.Value
+  mut segment_function : @vm.Value
+  mut relation_function : @vm.Value
+  location_dependent_data : @profile_api.LocationDependentData
+  driving_side_index : @extractor_main.DrivingSideIndex
+  mut last_location_point : @geometry.Point
+  mut last_location_indexes : Array[Int32]
+  // private fields
+}
+pub fn LuaScriptingContext::new(@profile_api.LocationDependentData, @extractor_main.DrivingSideIndex) -> Self
+pub fn LuaScriptingContext::process_node(Self, @osmium.Node, @profile_api.ExtractionNode, @osm_ext.ExtractionRelationContainer) -> Unit raise
+pub fn LuaScriptingContext::process_relation(Self, @osmium.Relation, @osm_ext.ExtractionRelationContainer) -> Unit raise
+pub fn LuaScriptingContext::process_way(Self, @osmium.Way, @profile_api.ExtractionWay, @osm_ext.ExtractionRelationContainer) -> Unit raise
+
+pub struct Sol2ScriptingEnvironment {
+  // private fields
+}
+pub fn Sol2ScriptingEnvironment::get_class_names(Self) -> Array[String] raise
+pub fn Sol2ScriptingEnvironment::get_excludable_classes(Self) -> Array[Array[String]] raise
+pub fn Sol2ScriptingEnvironment::get_name_suffix_list(Self) -> Array[String] raise
+pub fn Sol2ScriptingEnvironment::get_profile_properties(Self) -> @model.ProfileProperties raise
+pub fn Sol2ScriptingEnvironment::get_relations(Self) -> Array[String] raise
+pub fn Sol2ScriptingEnvironment::get_restrictions(Self) -> Array[String] raise
+pub fn Sol2ScriptingEnvironment::has_location_dependent_data(Self) -> Bool
+pub fn Sol2ScriptingEnvironment::needs_way_locations(Self) -> Bool
+pub fn Sol2ScriptingEnvironment::new(String, Array[String], driving_side_mode? : @extractor_main.Mode) -> Self raise
+pub fn Sol2ScriptingEnvironment::observe_nodes_for_driving_side(Self, @osmium.Buffer) -> Unit
+pub fn Sol2ScriptingEnvironment::observes_nodes_for_driving_side(Self) -> Bool
+pub fn Sol2ScriptingEnvironment::process_elements(Self, @profile_api.ScriptingResults, @profile_api.RestrictionParser, @profile_api.ManeuverOverrideRelationParser) -> Unit raise
+pub fn Sol2ScriptingEnvironment::process_relation(Self, @profile_api.ScriptingResults) -> Unit raise
+pub fn Sol2ScriptingEnvironment::process_segment(Self, @profile_api.ExtractionSegment) -> Unit raise
+pub fn Sol2ScriptingEnvironment::process_turn(Self, @profile_api.ExtractionTurn) -> Unit raise
+pub fn Sol2ScriptingEnvironment::state(Self) -> @profile_api.ScriptingEnvironmentState
+pub impl @profile_api.ScriptingEnvironment for Sol2ScriptingEnvironment
+
+// Type aliases
+
+// Traits
