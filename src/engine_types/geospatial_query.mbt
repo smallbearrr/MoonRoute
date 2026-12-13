@@ -169,9 +169,7 @@ pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQue
       let is_big_component = !self.datafacade.get_component_id(
           GeospatialEdgeData::forward_segment_id(data).id,
         ).is_tiny
-      let coordinate = @geo.Coordinate::from_float_coordinate(
-        segment.fixed_projected_coordinate(),
-      )
+      let coordinate = fixed_candidate_coordinate(segment)
       let not_nearest = has_nearest && coordinate != nearest_coord
       let not_big_component = has_big_component &&
         coordinate != big_component_coord
@@ -240,11 +238,19 @@ fn segment_distance(
   input_coordinate : @geo.Coordinate,
   segment : &GeospatialCandidateSegment,
 ) -> Double {
-  let wgs84 = @geo.to_wgs84(segment.fixed_projected_coordinate())
+  let projected = fixed_candidate_coordinate(segment)
+  let wgs84 = @geo.to_wgs84(@geo.FloatCoordinate::from_coordinate(projected))
   @geo.great_circle_distance(
     input_coordinate,
     @geo.Coordinate::from_float_coordinate(wgs84),
   )
+}
+
+///|
+fn fixed_candidate_coordinate(
+  segment : &GeospatialCandidateSegment,
+) -> @geo.Coordinate {
+  @geo.Coordinate::from_float_coordinate(segment.fixed_projected_coordinate())
 }
 
 ///|
@@ -257,9 +263,7 @@ fn[RTree, DataFacade : GeospatialDataFacade] GeospatialQuery::make_alternative_b
   let nearest_phantoms : PhantomNodeCandidates = []
   let big_component_phantoms : PhantomNodeCandidates = []
   for segment in results {
-    let fixed_coordinate = @geo.Coordinate::from_float_coordinate(
-      segment.fixed_projected_coordinate(),
-    )
+    let fixed_coordinate = fixed_candidate_coordinate(segment)
     let candidates = if fixed_coordinate == nearest_coord {
       nearest_phantoms
     } else {
@@ -445,6 +449,7 @@ fn[RTree, DataFacade : GeospatialDataFacade] GeospatialQuery::make_phantom_node(
 ) -> PhantomNodeWithDistance {
   let u = GeospatialEdgeData::u(data)
   let v = GeospatialEdgeData::v(data)
+  // Reproject in floating point for the WGS84 location and the cost ratio.
   let (distance, point_on_segment, raw_ratio) = @geo.perpendicular_distance_with_nearest(
     self.coordinates[u.reinterpret_as_int()],
     self.coordinates[v.reinterpret_as_int()],

@@ -114,6 +114,152 @@ fn[Data : RTreeEdgeData] rtree_endpoints(
 }
 
 ///|
+const HILBERT_SORT_GRAIN_SIZE : Int32 = 500
+
+///|
+// With one worker, the initial split and five levels of local partitioning
+// precede the serial sort. The cutoff affects the order of equal keys.
+const HILBERT_SORT_PARTITION_DEPTH : Int32 = 6
+
+///|
+fn hilbert_median_index(
+  keys : Array[(UInt64, Int32)],
+  left : Int32,
+  middle : Int32,
+  right : Int32,
+) -> Int32 {
+  let a = keys[left].0
+  let b = keys[middle].0
+  let c = keys[right].0
+  if a < b {
+    if b < c {
+      middle
+    } else if a < c {
+      right
+    } else {
+      left
+    }
+  } else if c < b {
+    middle
+  } else if c < a {
+    right
+  } else {
+    left
+  }
+}
+
+///|
+fn partition_hilbert_keys(
+  keys : Array[(UInt64, Int32)],
+  first : Int32,
+  end : Int32,
+) -> Int32 {
+  let step = (end - first) / 8
+  let sample_left = hilbert_median_index(
+    keys,
+    first,
+    first + step,
+    first + 2 * step,
+  )
+  let sample_middle = hilbert_median_index(
+    keys,
+    first + 3 * step,
+    first + 4 * step,
+    first + 5 * step,
+  )
+  let sample_right = hilbert_median_index(
+    keys,
+    first + 6 * step,
+    first + 7 * step,
+    end - 1,
+  )
+  let pivot_index = hilbert_median_index(
+    keys, sample_left, sample_middle, sample_right,
+  )
+  keys.swap(first, pivot_index)
+  let pivot = keys[first].0
+  let mut low = first
+  let mut high = end
+  // Scan from the right first. Both scans stop on equal keys, which can
+  // exchange positions before the pivot is placed between the subranges.
+  for ;; {
+    high -= 1
+    while pivot < keys[high].0 {
+      high -= 1
+    }
+    while low < high {
+      low += 1
+      if keys[low].0 >= pivot {
+        break
+      }
+    }
+    if low == high {
+      break
+    }
+    keys.swap(low, high)
+  }
+  keys.swap(first, high)
+  high
+}
+
+///|
+fn sort_hilbert_subranges(
+  keys : Array[(UInt64, Int32)],
+  scratch : Array[(UInt64, Int32)],
+  start : Int32,
+  stop : Int32,
+  partition_depth : Int32,
+) -> Unit {
+  let mut first = start
+  let mut end = stop
+  let mut remaining_depth = partition_depth
+  while remaining_depth > 0 && end - first >= HILBERT_SORT_GRAIN_SIZE {
+    remaining_depth -= 1
+    let pivot = partition_hilbert_keys(keys, first, end)
+    // Recurse on the smaller side to bound the stack on skewed partitions.
+    if pivot - first < end - pivot - 1 {
+      sort_hilbert_subranges(keys, scratch, first, pivot, remaining_depth)
+      first = pivot + 1
+    } else {
+      sort_hilbert_subranges(keys, scratch, pivot + 1, end, remaining_depth)
+      end = pivot
+    }
+  }
+  if end - first > 1 {
+    scratch.clear()
+    for index in first..<end {
+      scratch.push(keys[index])
+    }
+    @base.std_sort(scratch, (left, right) => left.0 < right.0)
+    for index, item in scratch {
+      keys[first + index] = item
+    }
+  }
+}
+
+///|
+fn sort_hilbert_keys(keys : Array[(UInt64, Int32)]) -> Unit {
+  if keys.length() < HILBERT_SORT_GRAIN_SIZE {
+    @base.std_sort(keys, (left, right) => left.0 < right.0)
+    return
+  }
+  // Preserve equal keys in an already sorted input. A descending pair
+  // triggers partitioning of the entire range before the serial sorts.
+  for index in 1..<keys.length() {
+    if keys[index].0 < keys[index - 1].0 {
+      sort_hilbert_subranges(
+        keys,
+        Array(capacity=HILBERT_SORT_GRAIN_SIZE - 1),
+        0,
+        keys.length(),
+        HILBERT_SORT_PARTITION_DEPTH,
+      )
+      return
+    }
+  }
+}
+
+///|
 pub fn[Data : RTreeEdgeData] StaticRTree::new(
   input : ArrayView[Data],
   coordinates : CoordinateList,
@@ -137,7 +283,7 @@ pub fn[Data : RTreeEdgeData] StaticRTree::new(
     )
     ordering.push((@geo.get_hilbert_code(projected), index))
   }
-  ordering.sort_by((left, right) => left.0.compare(right.0))
+  sort_hilbert_keys(ordering)
   let objects = ordering.map(item => input[item.1])
   let leaves : Array[TreeNode] = []
   for start = 0; start < objects.length(); {
@@ -496,6 +642,7 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
         let (start, end) = self.child_indexes(index)
         if self.is_leaf(index) {
           for child in start..<end {
+            // Rank by the squared distance between the fixed Mercator points.
             let nearest = self.project_onto_segment(
               projected,
               self.objects[child],
