@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/osrm_contract"
+
+import {
+  "smallbearrr/moonroute/src/contract",
+}
+
+// Values
+pub fn contract(@contract.ContractorConfig) -> Unit raise
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+pub using @contract {type ContractorConfig}
+
+// Traits

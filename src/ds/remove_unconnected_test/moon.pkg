@@ -2,5 +2,3 @@ import {
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/partition",
 }
-
-supported_targets = "native"

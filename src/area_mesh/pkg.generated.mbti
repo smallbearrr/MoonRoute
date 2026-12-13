@@ -1,0 +1,45 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/area_mesh"
+
+import {
+  "moonbitlang/core/sorted_set",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/osm_ext",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) struct AreaMesher {
+  mut added_ways : Int32
+  mut max_vertices : Int32
+  mut area_walking_speed : Double
+  mut area_simplify_threshold : Double
+  mut emit_visibility_graph : Bool
+  // private fields
+}
+pub fn AreaMesher::area_builder(Self, @osmium.Area) -> Array[@geometry.Polygon[@osmium.NodeRef]]
+pub fn AreaMesher::collector(Self) -> @area_core.AreaDataCollector
+pub fn AreaMesher::get_entry_points(Self, @geometry.Polygon[@osmium.NodeRef]) -> @sorted_set.SortedSet[@osmium.NodeRef]
+pub fn AreaMesher::get_obstacle_vertices(Self, @geometry.Polygon[@osmium.NodeRef]) -> @sorted_set.SortedSet[@osmium.NodeRef]
+pub fn AreaMesher::init(Self, @area_core.AreaManager, @ebg.ExtractionContainers) -> Unit
+pub fn AreaMesher::mesh_area(Self, @osmium.Area, @osmium.Buffer, @osm_ext.ExtractionRelationContainer) -> Unit raise
+pub fn AreaMesher::mesh_buffer(Self, @osmium.Buffer, @osmium.Buffer, @osm_ext.ExtractionRelationContainer) -> Unit raise
+pub fn AreaMesher::new() -> Self
+pub fn AreaMesher::read(Self) -> @osmium.Buffer raise @base.Exception
+
+pub struct BufferReader {
+  // private fields
+}
+pub fn BufferReader::new(@osmium.Buffer) -> Self
+pub fn BufferReader::read(Self) -> @osmium.Buffer? raise @base.Exception
+
+// Type aliases
+
+// Traits

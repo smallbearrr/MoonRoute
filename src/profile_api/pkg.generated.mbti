@@ -1,0 +1,281 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/profile_api"
+
+import {
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/area_core",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+}
+
+// Values
+pub fn applyAccessTokens(String, String) -> String
+
+pub fn canonicalizeStringList(String, String) -> String
+
+pub fn durationIsValid(String) -> Bool
+
+pub fn is_false_value(String?) -> Bool
+
+pub fn is_true_value(String?) -> Bool
+
+pub fn parseDuration(String) -> UInt32
+
+pub fn trimLaneString(String, Int32, Int32) -> String
+
+// Errors
+
+// Types and methods
+pub(all) struct ExtractionNode {
+  node : @osmium.Node?
+}
+pub fn ExtractionNode::new() -> Self
+
+pub(all) struct ExtractionSegment {
+  source : @geo.Coordinate
+  target : @geo.Coordinate
+  distance : Double
+  mut weight : Double
+  mut duration : Double
+  flags : @model.NodeBasedEdgeClassification
+}
+pub fn ExtractionSegment::new(@geo.Coordinate, @geo.Coordinate, Double, Double, Double, @model.NodeBasedEdgeClassification) -> Self
+
+pub(all) struct ExtractionTurn {
+  angle : Double
+  number_of_roads : Int32
+  is_u_turn : Bool
+  has_traffic_light : Bool
+  is_left_hand_driving : Bool
+  source_restricted : Bool
+  source_mode : Byte
+  source_is_motorway : Bool
+  source_is_link : Bool
+  source_is_roundabout : Bool
+  source_number_of_lanes : Int32
+  source_highway_turn_classification : Int32
+  source_access_turn_classification : Int32
+  source_speed : Int32
+  source_priority_class : Byte
+  target_restricted : Bool
+  target_mode : Byte
+  target_is_motorway : Bool
+  target_is_link : Bool
+  target_is_roundabout : Bool
+  target_number_of_lanes : Int32
+  target_highway_turn_classification : Int32
+  target_access_turn_classification : Int32
+  target_speed : Int32
+  target_priority_class : Byte
+  from : UInt32
+  via : UInt32
+  to : UInt32
+  source_road : ExtractionTurnLeg
+  target_road : ExtractionTurnLeg
+  roads_on_the_right : Array[ExtractionTurnLeg]
+  roads_on_the_left : Array[ExtractionTurnLeg]
+  mut weight : Double
+  mut duration : Double
+}
+pub fn ExtractionTurn::from_edges(UInt32, UInt32, UInt32, @model.NodeBasedEdgeData, @model.NodeBasedEdgeData, Array[ExtractionTurnLeg], Array[ExtractionTurnLeg], Bool) -> Self
+pub fn ExtractionTurn::new(Double, Int32, Bool, Bool, Bool, Bool, Byte, Bool, Bool, Bool, Int32, Int32, Int32, Int32, Byte, Bool, Byte, Bool, Bool, Bool, Int32, Int32, Int32, Int32, Byte, ExtractionTurnLeg, ExtractionTurnLeg, Array[ExtractionTurnLeg], Array[ExtractionTurnLeg], UInt32, UInt32, UInt32) -> Self
+
+pub(all) struct ExtractionTurnLeg {
+  mut is_restricted : Bool
+  mut is_motorway : Bool
+  mut is_link : Bool
+  mut number_of_lanes : Int32
+  mut highway_turn_classification : Int32
+  mut access_turn_classification : Int32
+  mut speed : Int32
+  mut distance : Double
+  mut priority_class : Byte
+  mut is_incoming : Bool
+  mut is_outgoing : Bool
+}
+pub fn ExtractionTurnLeg::from_edge(@model.NodeBasedEdgeData, Bool, Bool) -> Self
+pub fn ExtractionTurnLeg::new(Bool, Bool, Bool, Int32, Int32, Int32, Int32, Double, Byte, Bool, Bool) -> Self
+
+pub(all) struct ExtractionWay {
+  mut forward_classes : Map[String, Bool]
+  mut backward_classes : Map[String, Bool]
+  mut forward_speed : Double
+  mut backward_speed : Double
+  mut forward_rate : Double
+  mut backward_rate : Double
+  mut duration : Double
+  mut weight : Double
+  mut name : String
+  mut forward_ref : String
+  mut backward_ref : String
+  mut pronunciation : String
+  mut destinations : String
+  mut exits : String
+  mut turn_lanes_forward : String
+  mut turn_lanes_backward : String
+  mut road_classification : @model.RoadClassification
+  mut forward_travel_mode : Byte
+  mut backward_travel_mode : Byte
+  mut roundabout : Bool
+  mut circular : Bool
+  mut is_startpoint : Bool
+  mut forward_restricted : Bool
+  mut backward_restricted : Bool
+  mut is_left_hand_driving : Bool
+  mut highway_turn_classification : Byte
+  mut access_turn_classification : Byte
+}
+pub fn ExtractionWay::clear(Self) -> Unit
+pub fn ExtractionWay::get_backward_ref(Self) -> String
+pub fn ExtractionWay::get_destinations(Self) -> String
+pub fn ExtractionWay::get_exits(Self) -> String
+pub fn ExtractionWay::get_forward_ref(Self) -> String
+pub fn ExtractionWay::get_name(Self) -> String
+pub fn ExtractionWay::get_pronunciation(Self) -> String
+pub fn ExtractionWay::get_turn_lanes_backward(Self) -> String
+pub fn ExtractionWay::get_turn_lanes_forward(Self) -> String
+pub fn ExtractionWay::new() -> Self
+pub fn ExtractionWay::set_backward_ref(Self, String?) -> Unit
+pub fn ExtractionWay::set_destinations(Self, String?) -> Unit
+pub fn ExtractionWay::set_exits(Self, String?) -> Unit
+pub fn ExtractionWay::set_forward_ref(Self, String?) -> Unit
+pub fn ExtractionWay::set_name(Self, String?) -> Unit
+pub fn ExtractionWay::set_pronunciation(Self, String?) -> Unit
+pub fn ExtractionWay::set_turn_lanes_backward(Self, String?) -> Unit
+pub fn ExtractionWay::set_turn_lanes_forward(Self, String?) -> Unit
+
+type IndexedPolygon
+
+pub(all) struct LocationDependentData {
+  polygons : Array[IndexedPolygon]
+  properties : Array[Map[String, PropertyT]]
+  mut tree : @geometry.RTree[Int32]
+}
+pub fn LocationDependentData::empty(Self) -> Bool
+pub fn LocationDependentData::find_by_key(Self, Array[Int32], String) -> PropertyT
+pub fn LocationDependentData::from_geojson(String) -> Self raise
+pub fn LocationDependentData::get_property_indexes(Self, @geometry.Point) -> Array[Int32]
+pub fn LocationDependentData::new(Array[String]) -> Self raise
+
+pub struct ManeuverOverrideRelationParser {
+}
+pub fn ManeuverOverrideRelationParser::new() -> Self
+pub fn ManeuverOverrideRelationParser::try_parse(Self, @osmium.Relation) -> @model.InputManeuverOverride?
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PropertyT {
+  Empty
+  Number(Double)
+  String(String)
+  Bool(Bool)
+}
+
+pub struct RasterCache {
+  loaded_sources : Array[RasterSource]
+  loaded_source_paths : Array[(String, Int32)]
+}
+pub fn RasterCache::get_instance() -> Self
+pub fn RasterCache::get_loaded_source_paths(Self) -> Array[(String, Int32)]
+pub fn RasterCache::get_loaded_sources(Self) -> Array[RasterSource]
+
+pub struct RasterContainer {
+  unit : Unit
+}
+pub fn RasterContainer::get_raster_data_from_source(Self, UInt32, Double, Double) -> RasterDatum raise
+pub fn RasterContainer::get_raster_interpolate_from_source(Self, UInt32, Double, Double) -> RasterDatum raise
+pub fn RasterContainer::load_raster_source(Self, String, Double, Double, Double, Double, Int32, Int32) -> Int32 raise
+pub fn RasterContainer::new() -> Self
+
+pub(all) struct RasterDatum {
+  datum : Int32
+}
+pub fn RasterDatum::default() -> Self
+pub fn RasterDatum::get_invalid() -> Int32
+pub fn RasterDatum::new(Int32) -> Self
+
+pub struct RasterGrid {
+  data : Array[Int32]
+  xdim : Int32
+  ydim : Int32
+}
+pub fn RasterGrid::get(Self, Int32, Int32) -> Int32
+pub fn RasterGrid::new(String, Int32, Int32) -> Self raise
+
+pub(all) struct RasterSource {
+  raster_data : RasterGrid
+  width : Int32
+  height : Int32
+  xmin : Int32
+  xmax : Int32
+  ymin : Int32
+  ymax : Int32
+}
+pub fn RasterSource::get_raster_data(Self, Int32, Int32) -> RasterDatum
+pub fn RasterSource::get_raster_interpolate(Self, Int32, Int32) -> RasterDatum
+pub fn RasterSource::new(RasterGrid, Int32, Int32, Int32, Int32, Int32, Int32) -> Self
+
+pub struct RestrictionParser {
+  use_turn_restrictions : Bool
+  parse_conditionals : Bool
+  restrictions : Array[String]
+  filter : @osmium.KeyFilter
+}
+pub fn RestrictionParser::new(Bool, Bool, Array[String]) -> Self
+pub fn RestrictionParser::try_parse(Self, @osmium.Relation) -> Array[@model.InputTurnRestriction]
+
+pub struct ScriptingEnvironmentState {
+  relations_stash : @osm_ext.ExtractionRelationContainer
+  obstacle_map : @osm_ext.ObstacleMap
+  area_manager : @area_core.AreaManager
+}
+pub fn ScriptingEnvironmentState::new() -> Self
+
+pub(all) struct ScriptingResults {
+  mut osmium_buffer : @osmium.Buffer?
+  mut resulting_nodes : Array[(@osmium.Node, ExtractionNode)]
+  mut resulting_ways : Array[(@osmium.Way, ExtractionWay)]
+  mut resulting_restrictions : Array[@model.InputTurnRestriction]
+  mut resulting_maneuver_overrides : Array[@model.InputManeuverOverride]
+}
+pub fn ScriptingResults::new(osmium_buffer? : @osmium.Buffer) -> Self
+
+// Type aliases
+pub using @geometry {type Box as BoxT}
+
+pub using @model {type NodeBasedEdgeData as EdgeData}
+
+pub using @geometry {type Point as PointT}
+
+pub type PolygonBandsT = Array[Array[@geometry.Segment]]
+
+pub type PolygonPositionT = Int32
+
+pub type PolygonT = @geometry.Polygon[@geometry.Point]
+
+pub type PropertiesT = Map[String, PropertyT]
+
+pub type RTreeT = @geometry.RTree[Int32]
+
+pub using @geometry {type Segment as SegmentT}
+
+// Traits
+pub(open) trait ScriptingEnvironment {
+  fn state(Self) -> ScriptingEnvironmentState
+  fn get_profile_properties(Self) -> @model.ProfileProperties raise
+  fn get_excludable_classes(Self) -> Array[Array[String]] raise
+  fn get_class_names(Self) -> Array[String] raise
+  fn get_name_suffix_list(Self) -> Array[String] raise
+  fn get_restrictions(Self) -> Array[String] raise
+  fn get_relations(Self) -> Array[String] raise
+  fn process_turn(Self, ExtractionTurn) -> Unit raise
+  fn process_segment(Self, ExtractionSegment) -> Unit raise
+  fn process_relation(Self, ScriptingResults) -> Unit raise
+  fn process_elements(Self, ScriptingResults, RestrictionParser, ManeuverOverrideRelationParser) -> Unit raise
+  fn has_location_dependent_data(Self) -> Bool
+  fn needs_way_locations(Self) -> Bool
+  fn observes_nodes_for_driving_side(Self) -> Bool
+  fn observe_nodes_for_driving_side(Self, @osmium.Buffer) -> Unit
+}

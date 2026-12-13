@@ -1,0 +1,294 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/partition"
+
+import {
+  "moonbitlang/core/builtin",
+  "moonbitlang/core/set",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/platform",
+}
+
+// Values
+pub fn[T : BisectionSourceAndTarget] adapt_to_bisection_edge(Array[T]) -> Array[GraphConstructionWrapper[BisectionEdge]]
+
+pub fn bisection_to_partition(ArrayView[UInt32], ArrayView[Int32]) -> (Array[Array[UInt32]], Array[UInt32])
+
+pub fn compute_inertial_flow_cut(BisectionGraphView, Int32, Double, Double) -> MinCut
+
+pub fn[T : GraphEdgeSource] group_edges_by_source(Array[T]) -> Unit
+
+pub fn make_bisection_graph(Array[@geo.Coordinate], Array[GraphConstructionWrapper[BisectionEdge]]) -> RemappableGraph[BisectionNode, BisectionEdge]
+
+pub fn make_permutation(@mld_data.DynamicEdgeBasedGraph, Array[Array[UInt32]]) -> Array[UInt32]
+
+pub fn[Graph : BoundaryGraph] remove_unconnected_boundary_nodes(Graph, Array[Array[UInt32]]) -> Int32
+
+pub fn renumber_dynamic_edge_based_graph(@mld_data.DynamicEdgeBasedGraph, ArrayView[UInt32]) -> Unit raise @base.Exception
+
+pub fn[T] renumber_dynamic_graph(@ds.DynamicGraph[T], ArrayView[UInt32]) -> Unit raise @base.Exception
+
+pub fn renumber_edge_based_node_data_container(@model.EdgeBasedNodeDataContainer, ArrayView[UInt32]) -> Unit
+
+pub fn renumber_edge_based_node_segments(@base.VectorView[@model.EdgeBasedNodeSegment], ArrayView[UInt32]) -> Unit
+
+pub fn renumber_maneuver_overrides(Array[@model.StorageManeuverOverride], ArrayView[UInt32]) -> Unit
+
+pub fn renumber_nbg_to_ebg_mapping(Array[@model.NBGToEBG], ArrayView[UInt32]) -> Unit
+
+pub fn renumber_node_ids(Array[UInt32], ArrayView[UInt32]) -> Unit
+
+pub fn renumber_partitions(Array[Array[UInt32]], ArrayView[UInt32]) -> Unit
+
+pub fn[T] renumber_static_graph(@ds.StaticGraph[T], ArrayView[UInt32]) -> Unit
+
+pub fn[T] reorder_first_last(Array[T], Int32, (T, T) -> Bool) -> Unit
+
+pub fn[T] reorder_first_last_iterators(Int32, Int32, Int32, (Int32) -> T, (Int32, T) -> Unit, (T, T) -> Bool) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) struct BisectionEdge {
+  target : UInt32
+}
+pub fn BisectionEdge::new(target? : UInt32) -> Self
+
+pub struct BisectionGraphView {
+  // private fields
+}
+pub fn BisectionGraphView::begin(Self) -> Int32
+pub fn BisectionGraphView::begin_edges(Self, UInt32) -> Int32
+pub fn BisectionGraphView::edge(Self, UInt32) -> EdgeEntryWrapper[BisectionEdge]
+pub fn BisectionGraphView::edges(Self, UInt32) -> ArrayView[EdgeEntryWrapper[BisectionEdge]]
+pub fn BisectionGraphView::edges_of_node(Self, NodeEntryWrapper[BisectionNode]) -> ArrayView[EdgeEntryWrapper[BisectionEdge]]
+pub fn BisectionGraphView::end(Self) -> Int32
+pub fn BisectionGraphView::end_edges(Self, UInt32) -> Int32
+pub fn BisectionGraphView::from_view(Self, Int32, Int32) -> Self
+pub fn BisectionGraphView::get_id(Self, NodeEntryWrapper[BisectionNode]) -> UInt32
+pub fn BisectionGraphView::new(RemappableGraph[BisectionNode, BisectionEdge]) -> Self
+pub fn BisectionGraphView::new_range(RemappableGraph[BisectionNode, BisectionEdge], Int32, Int32) -> Self
+pub fn BisectionGraphView::node(Self, UInt32) -> NodeEntryWrapper[BisectionNode]
+pub fn BisectionGraphView::nodes(Self) -> ArrayView[NodeEntryWrapper[BisectionNode]]
+pub fn BisectionGraphView::number_of_nodes(Self) -> Int32
+
+pub(all) struct BisectionNode {
+  coordinate : @geo.Coordinate
+  original_id : UInt32
+}
+pub fn BisectionNode::new(coordinate? : @geo.Coordinate, original_id? : UInt32) -> Self
+
+pub struct DinicMaxFlow(Unit)
+pub fn DinicMaxFlow::call(Self, BisectionGraphView, @set.Set[UInt32], @set.Set[UInt32]) -> MinCut
+pub fn DinicMaxFlow::new() -> Self
+pub fn DinicMaxFlow::validate(Self, BisectionGraphView, @set.Set[UInt32], @set.Set[UInt32]) -> Bool
+
+#alias(EdgeT)
+pub(all) struct EdgeEntryWrapper[Base] {
+  value : Base
+  mut graph_index : Int32
+}
+pub fn[Base] EdgeEntryWrapper::new(Base) -> Self[Base]
+pub impl[Base] GraphEntryPosition for EdgeEntryWrapper[Base]
+
+#derive(Eq)
+pub struct EdgeIDIterator {
+  // private fields
+}
+pub fn EdgeIDIterator::advance(Self, Int32) -> Self
+pub fn EdgeIDIterator::distance(Self, Self) -> Int32
+pub fn EdgeIDIterator::next(Self) -> Self
+pub fn EdgeIDIterator::previous(Self) -> Self
+pub fn EdgeIDIterator::value(Self) -> UInt32
+
+pub struct EdgeIDRange {
+  // private fields
+}
+pub fn EdgeIDRange::back(Self) -> UInt32
+pub fn EdgeIDRange::begin(Self) -> EdgeIDIterator
+pub fn EdgeIDRange::end(Self) -> EdgeIDIterator
+pub fn EdgeIDRange::front(Self) -> UInt32
+pub fn EdgeIDRange::iter(Self) -> Iter[UInt32]
+pub fn EdgeIDRange::size(Self) -> Int32
+pub fn EdgeIDRange::to_array(Self) -> Array[UInt32]
+
+pub(all) struct GraphConstructionWrapper[Base] {
+  value : Base
+  source : UInt32
+}
+pub fn[Base] GraphConstructionWrapper::new(UInt32, Base) -> Self[Base]
+pub fn[Base] GraphConstructionWrapper::reduce(Self[Base]) -> Base
+pub impl BisectionSourceAndTarget for GraphConstructionWrapper[BisectionEdge]
+
+pub(all) struct MinCut {
+  num_nodes_source : Int32
+  num_edges : Int32
+  flags : Array[Bool]
+}
+
+#alias(NodeT)
+pub(all) struct NodeEntryWrapper[Base] {
+  value : Base
+  mut edges_begin : Int32
+  mut edges_end : Int32
+  mut graph_index : Int32
+}
+pub fn[Base] NodeEntryWrapper::new(Int32, Int32, Base) -> Self[Base]
+pub impl[Base] GraphEntryPosition for NodeEntryWrapper[Base]
+pub impl[Base] GraphNodeSelector for NodeEntryWrapper[Base]
+
+type PartitionSegment
+pub impl @platform.Bytewise for PartitionSegment
+
+pub struct Partitioner {
+}
+pub fn Partitioner::new() -> Self
+pub fn Partitioner::run(Self, PartitionerConfig) -> Int32 raise
+
+pub(all) struct PartitionerConfig {
+  mut base_path : String
+  mut output_path : String
+  mut requested_num_threads : UInt32
+  mut balance : Double
+  mut boundary_factor : Double
+  mut num_optimizing_cuts : Int32
+  mut small_component_size : Int32
+  mut max_cell_sizes : Array[Int32]
+}
+pub fn PartitionerConfig::get_output_path(Self, String) -> String raise
+pub fn PartitionerConfig::list_input_files(Self) -> String
+pub fn PartitionerConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn PartitionerConfig::new() -> Self
+pub fn PartitionerConfig::set_balance(Self, Double) -> Unit
+pub fn PartitionerConfig::set_boundary_factor(Self, Double) -> Unit
+pub fn PartitionerConfig::set_max_cell_sizes(Self, Array[Int32]) -> Unit
+pub fn PartitionerConfig::set_num_optimizing_cuts(Self, Int32) -> Unit
+pub fn PartitionerConfig::set_output_path(Self, String) -> Unit
+pub fn PartitionerConfig::set_requested_num_threads(Self, UInt32) -> Unit
+pub fn PartitionerConfig::set_small_component_size(Self, Int32) -> Unit
+pub fn PartitionerConfig::use_default_output_names(Self, String) -> Unit
+
+pub struct RecursiveBisection {
+  // private fields
+}
+pub fn RecursiveBisection::bisection_ids(Self) -> ArrayView[UInt32]
+pub fn RecursiveBisection::new(RemappableGraph[BisectionNode, BisectionEdge], Int32, Double, Double, Int32, Int32) -> Self
+pub fn RecursiveBisection::scc_depth(Self) -> UInt32
+
+pub struct RecursiveBisectionState {
+  // private fields
+}
+pub fn RecursiveBisectionState::apply_bisection(Self, Int32, Int32, Int32, ArrayView[Bool]) -> Int32
+pub fn RecursiveBisectionState::bisection_ids(Self) -> ArrayView[UInt32]
+pub fn RecursiveBisectionState::get_bisection_id(Self, UInt32) -> UInt32
+pub fn RecursiveBisectionState::new(RemappableGraph[BisectionNode, BisectionEdge]) -> Self
+pub fn RecursiveBisectionState::pre_partition_with_scc(Self, Int32) -> Array[BisectionGraphView]
+pub fn RecursiveBisectionState::scc_depth(Self) -> UInt32
+
+pub struct RemappableGraph[NodeEntry, EdgeEntry] {
+  nodes : Array[NodeEntryWrapper[NodeEntry]]
+  edges : Array[EdgeEntryWrapper[EdgeEntry]]
+}
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::begin(Self[NodeEntry, EdgeEntry]) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::begin_edge_id(Self[NodeEntry, EdgeEntry], UInt32) -> UInt32
+pub fn[NodeEntry, EdgeEntry, Selector : GraphNodeSelector] RemappableGraph::begin_edges(Self[NodeEntry, EdgeEntry], Selector) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::c_begin(Self[NodeEntry, EdgeEntry]) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::c_end(Self[NodeEntry, EdgeEntry]) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::edge(Self[NodeEntry, EdgeEntry], UInt32) -> EdgeEntryWrapper[EdgeEntry]
+pub fn[NodeEntry, EdgeEntry, Selector : GraphNodeSelector] RemappableGraph::edges(Self[NodeEntry, EdgeEntry], Selector) -> ArrayView[EdgeEntryWrapper[EdgeEntry]]
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::end(Self[NodeEntry, EdgeEntry]) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::end_edge_id(Self[NodeEntry, EdgeEntry], UInt32) -> UInt32
+pub fn[NodeEntry, EdgeEntry, Selector : GraphNodeSelector] RemappableGraph::end_edges(Self[NodeEntry, EdgeEntry], Selector) -> Int32
+pub fn[NodeEntry, EdgeEntry, Entry : GraphEntryPosition] RemappableGraph::get_id(Self[NodeEntry, EdgeEntry], Entry) -> UInt32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::new(Array[NodeEntryWrapper[NodeEntry]], Array[EdgeEntryWrapper[EdgeEntry]]) -> Self[NodeEntry, EdgeEntry]
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::node(Self[NodeEntry, EdgeEntry], UInt32) -> NodeEntryWrapper[NodeEntry]
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::nodes(Self[NodeEntry, EdgeEntry]) -> ArrayView[NodeEntryWrapper[NodeEntry]]
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::number_of_nodes(Self[NodeEntry, EdgeEntry]) -> Int32
+pub fn[NodeEntry, EdgeEntry] RemappableGraph::remove_edges(Self[NodeEntry, EdgeEntry], NodeEntryWrapper[NodeEntry], (EdgeEntryWrapper[EdgeEntry]) -> Bool) -> Int32
+
+pub(all) struct RemappableGraphNode {
+  mut edges_begin : Int32
+  mut edges_end : Int32
+}
+
+pub struct TarjanGraphWrapper {
+  bisection_graph : RemappableGraph[BisectionNode, BisectionEdge]
+}
+pub fn TarjanGraphWrapper::get_adjacent_edge_range(Self, UInt32) -> EdgeIDRange
+pub fn TarjanGraphWrapper::get_number_of_nodes(Self) -> Int32
+pub fn TarjanGraphWrapper::get_target(Self, UInt32) -> UInt32
+pub fn TarjanGraphWrapper::new(RemappableGraph[BisectionNode, BisectionEdge]) -> Self
+
+// Type aliases
+pub type Begin = Int32
+
+pub type BeginEdgeID = Int32
+
+pub type BisectionGraph = RemappableGraph[BisectionNode, BisectionEdge]
+
+pub type BisectionGraphNode = NodeEntryWrapper[BisectionNode]
+
+pub type BisectionInputEdge = GraphConstructionWrapper[BisectionEdge]
+
+pub type CBegin = Int32
+
+pub type CEnd = Int32
+
+pub type ConstEdgeIterator = Int32
+
+pub type ConstNodeIterator = Int32
+
+pub type EdgeIterator = Int32
+
+pub using @builtin {type Array as Edges}
+
+pub type End = Int32
+
+pub type EndEdgeID = Int32
+
+pub type Level = UInt32
+
+pub type NodeIterator = Int32
+
+pub using @builtin {type Array as Nodes}
+
+pub type Partition = Array[UInt32]
+
+pub type SourceSinkNodes = @set.Set[UInt32]
+
+// Traits
+pub(open) trait BisectionSourceAndTarget {
+  fn source(Self) -> UInt32
+  fn target(Self) -> UInt32
+}
+
+pub(open) trait BoundaryEdgeData {
+  fn forward(Self) -> Bool
+  fn backward(Self) -> Bool
+}
+pub impl BoundaryEdgeData for @model.EdgeData
+
+pub(open) trait BoundaryGraph {
+  fn get_number_of_nodes(Self) -> Int32
+  fn get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+  fn get_edge_data(Self, Int32) -> &BoundaryEdgeData
+  fn get_target(Self, Int32) -> UInt32
+}
+pub impl BoundaryGraph for @mld_data.DynamicEdgeBasedGraph
+
+pub(open) trait GraphEdgeSource {
+  fn source(Self) -> UInt32
+}
+pub impl GraphEdgeSource for @model.CompressedNodeBasedGraphEdge
+
+pub(open) trait GraphEntryPosition {
+  fn graph_entry_position(Self) -> UInt32
+}
+
+pub(open) trait GraphNodeSelector {
+  fn graph_node_index(Self) -> Int32
+}
+pub impl GraphNodeSelector for UInt32

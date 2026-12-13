@@ -1,0 +1,155 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/guidance_analysis"
+
+import {
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/intersection",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/restriction_graph",
+}
+
+// Values
+pub fn annotate_turns(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @osm_ext.ObstacleMap, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.WayRestrictionMap, @model.StringTable, @model.SuffixTable, @model.TurnLanesIndexedArray, @ds.ConcurrentIDMap[Array[UInt16]], Array[@model.LaneTupleIdPair], @model.TurnDataContainer, Array[UInt32], @ds.ConcurrentIDMap[@model.BearingClass], @ds.ConcurrentIDMap[@model.EntryClass], @ref.Ref[UInt32]) -> Unit raise @base.Exception
+
+pub fn can_match_trivially(Array[@model.ConnectedRoad], Array[@model.TurnLaneData]) -> Bool
+
+pub fn classify_intersection(Array[@model.ConnectedRoad], @geo.Coordinate) -> (@model.EntryClass, @model.BearingClass)
+
+pub fn find_best_match(UInt16, Array[@model.ConnectedRoad]) -> Int32
+
+pub fn find_best_match_for_reverse(UInt16, Array[@model.ConnectedRoad]) -> Int32
+
+pub fn find_previous_intersection(UInt32, UInt32, Array[@model.ConnectedRoad], @ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray) -> (UInt32, UInt32, Array[@model.IntersectionViewData])? raise @base.Exception
+
+pub fn find_segregated_nodes(@ebg.NodeBasedGraphFactory, @model.StringTable) -> @hashset.HashSet[UInt32] raise @base.Exception
+
+pub fn get_matching_modifier(UInt16) -> Byte
+
+pub fn get_matching_quality(UInt16, @model.ConnectedRoad) -> Double
+
+pub fn handle_none_value_at_simple_turn(Array[@model.TurnLaneData], Array[@model.ConnectedRoad]) -> Array[@model.TurnLaneData]
+
+pub fn is_valid_match(UInt16, @model.TurnInstruction) -> Bool
+
+pub fn process(&IntersectionHandler, UInt32, UInt32, Array[@model.ConnectedRoad]) -> Array[@model.ConnectedRoad] raise @base.Exception
+
+pub fn trivially_match_lanes_to_turns(Array[@model.ConnectedRoad], Array[@model.TurnLaneData], @ds.DynamicGraph[@model.NodeBasedEdgeData], UInt16, Array[@model.LaneTupleIdPair]) -> Array[@model.ConnectedRoad]
+
+// Errors
+
+// Types and methods
+pub struct DrivewayHandler {
+  // private fields
+}
+pub fn DrivewayHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn DrivewayHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for DrivewayHandler
+
+pub struct IntersectionHandlerContext {
+  node_based_graph : @ds.DynamicGraph[@model.NodeBasedEdgeData]
+  node_data_container : @model.EdgeBasedNodeDataContainer
+  node_coordinates : Array[@geo.Coordinate]
+  compressed_geometries : @model.CompressedEdgeContainer
+  node_restriction_map : @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly]
+  obstacle_nodes : @osm_ext.ObstacleMap
+  turn_lanes_data : @model.TurnLanesIndexedArray
+  string_table : @model.StringTable
+  street_name_suffix_table : @model.SuffixTable
+  graph_walker : @intersection.NodeBasedGraphWalker
+}
+pub fn IntersectionHandlerContext::are_same_classes(Self, UInt32, @model.ConnectedRoad) -> Byte
+pub fn IntersectionHandlerContext::assign_fork(Self, UInt32, @model.ConnectedRoad, @model.ConnectedRoad) -> Unit
+pub fn IntersectionHandlerContext::assign_fork_three_way(Self, UInt32, @model.ConnectedRoad, @model.ConnectedRoad, @model.ConnectedRoad) -> Unit
+pub fn IntersectionHandlerContext::assign_trivial_turns(Self, UInt32, Array[@model.ConnectedRoad], Int32, Int32) -> Unit
+pub fn IntersectionHandlerContext::find_basic_turn_type(Self, UInt32, @model.ConnectedRoad) -> Byte
+pub fn[Road : @model.EnableIntersectionOps] IntersectionHandlerContext::find_obvious_turn(Self, UInt32, ArrayView[Road]) -> Int32?
+pub fn IntersectionHandlerContext::get_instruction_for_obvious(Self, Int32, UInt32, Bool, @model.ConnectedRoad) -> @model.TurnInstruction
+pub fn IntersectionHandlerContext::get_next_intersection(Self, UInt32, UInt32) -> IntersectionViewAndNode? raise @base.Exception
+pub fn[Road : @model.EnableIntersectionOps] IntersectionHandlerContext::is_distinct_narrow_turn(Self, UInt32, Int32, ArrayView[Road]) -> Bool
+pub fn[Road : @model.EnableIntersectionOps] IntersectionHandlerContext::is_distinct_turn(Self, UInt32, Int32, ArrayView[Road]) -> Bool
+pub fn[Road : @model.EnableIntersectionOps] IntersectionHandlerContext::is_distinct_wide_turn(Self, UInt32, Int32, ArrayView[Road]) -> Bool
+pub fn IntersectionHandlerContext::is_same_name(Self, UInt32, UInt32) -> Bool
+pub fn IntersectionHandlerContext::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @model.StringTable, @model.SuffixTable) -> Self
+
+pub(all) struct IntersectionViewAndNode {
+  intersection : Array[@model.IntersectionViewData]
+  node : UInt32
+}
+
+pub struct MotorwayHandler {
+  // private fields
+}
+pub fn MotorwayHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn MotorwayHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for MotorwayHandler
+
+pub struct RoundaboutHandler {
+  // private fields
+}
+pub fn RoundaboutHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool raise @base.Exception
+pub fn RoundaboutHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for RoundaboutHandler
+
+pub struct SliproadHandler {
+  // private fields
+}
+pub fn SliproadHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn SliproadHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for SliproadHandler
+
+pub struct StatisticsHandler {
+  // private fields
+}
+pub fn StatisticsHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn StatisticsHandler::close(Self) -> Unit
+pub fn StatisticsHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for StatisticsHandler
+
+pub struct SuppressModeHandler {
+  // private fields
+}
+pub fn SuppressModeHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn SuppressModeHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for SuppressModeHandler
+
+pub struct TurnAnalysis {
+  // private fields
+}
+pub fn TurnAnalysis::assign_turn_types(Self, UInt32, UInt32, ArrayView[@model.IntersectionViewData]) -> Array[@model.ConnectedRoad] raise @base.Exception
+pub fn TurnAnalysis::close(Self) -> Unit
+pub fn TurnAnalysis::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @model.StringTable, @model.SuffixTable) -> Self
+
+pub struct TurnHandler {
+  // private fields
+}
+pub fn TurnHandler::can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool
+pub fn TurnHandler::new(IntersectionHandlerContext) -> Self
+pub impl IntersectionHandler for TurnHandler
+
+pub struct TurnLaneHandler {
+  // private fields
+}
+pub fn TurnLaneHandler::assign_turn_lanes(Self, UInt32, UInt32, Array[@model.ConnectedRoad]) -> Array[@model.ConnectedRoad] raise @base.Exception
+pub fn TurnLaneHandler::close(Self) -> Unit
+pub fn TurnLaneHandler::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @ds.ConcurrentIDMap[Array[UInt16]], TurnAnalysis, Array[@model.LaneTupleIdPair]) -> Self
+
+// Type aliases
+pub type BearingClassesMap = @ds.ConcurrentIDMap[@model.BearingClass]
+
+pub type BearingClassesVector = Array[UInt32]
+
+pub type EntryClassesMap = @ds.ConcurrentIDMap[@model.EntryClass]
+
+pub type LaneDataVector = Array[@model.TurnLaneData]
+
+// Traits
+pub(open) trait IntersectionHandler {
+  fn can_process(Self, UInt32, UInt32, ArrayView[@model.ConnectedRoad]) -> Bool raise @base.Exception
+  fn process_owned(Self, UInt32, UInt32, Array[@model.ConnectedRoad]) -> Array[@model.ConnectedRoad] raise @base.Exception
+}

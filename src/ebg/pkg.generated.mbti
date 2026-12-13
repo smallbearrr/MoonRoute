@@ -1,0 +1,114 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/ebg"
+
+import {
+  "moonbitlang/core/hashset",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/profile_api",
+  "smallbearrr/moonroute/src/restriction_graph",
+}
+
+// Values
+pub fn[T : TurnRelation] remove_invalid_turn_paths(Array[T], @ds.DynamicGraph[@model.NodeBasedEdgeData]) -> Array[T]
+
+// Errors
+
+// Types and methods
+pub struct EdgeBasedGraphFactory {
+  // private fields
+}
+pub fn EdgeBasedGraphFactory::get_connectivity_checksum(Self) -> UInt32
+pub fn EdgeBasedGraphFactory::get_edge_based_edges(Self, @ds.DeallocatingVector[@model.EdgeBasedEdge]) -> Unit raise @base.Exception
+pub fn EdgeBasedGraphFactory::get_edge_based_node_distances(Self, @ref.Ref[Array[@base.Alias[Float, @base.EdgeDistanceTag]]]) -> Unit
+pub fn EdgeBasedGraphFactory::get_edge_based_node_durations(Self, @ref.Ref[Array[@base.Alias[Int32, @base.EdgeDurationTag]]]) -> Unit
+pub fn EdgeBasedGraphFactory::get_edge_based_node_segments(Self, @ref.Ref[Array[@model.EdgeBasedNodeSegment]]) -> Unit
+pub fn EdgeBasedGraphFactory::get_edge_based_node_weights(Self, @ref.Ref[Array[@base.Alias[Int32, @base.EdgeWeightTag]]]) -> Unit
+pub fn EdgeBasedGraphFactory::get_number_of_edge_based_nodes(Self) -> UInt64
+pub fn EdgeBasedGraphFactory::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @model.CompressedEdgeContainer, Array[@geo.Coordinate], @model.StringTable, @hashset.HashSet[UInt32], @ds.ConcurrentIDMap[Array[UInt16]]) -> Self
+pub fn EdgeBasedGraphFactory::run(Self, &@profile_api.ScriptingEnvironment, String, String, String, String, String, String, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.NodeRestrictionMap[@restriction_graph.ConditionalOnly], @restriction_graph.WayRestrictionMap, ArrayView[@model.UnresolvedManeuverOverride]) -> Unit raise
+
+pub(all) struct ExtractionContainers {
+  used_node_id_list : Array[@base.Alias[UInt64, @base.OsmNodeTag]]
+  all_nodes_list : Array[@model.QueryNode]
+  all_edges_list : Array[@model.InternalExtractorEdge]
+  all_edges_annotation_data_list : Array[@model.NodeBasedEdgeAnnotation]
+  name_char_data : Array[Byte]
+  name_offsets : Array[Int32]
+  ways_list : Array[@base.Alias[UInt64, @base.OsmWayTag]]
+  way_node_id_offsets : Array[Int32]
+  mut max_internal_node_id : UInt32
+  used_edges : Array[@model.NodeBasedEdge]
+  restrictions_list : Array[@model.InputTurnRestriction]
+  turn_restrictions : Array[@model.TurnRestriction]
+  external_maneuver_overrides_list : Array[@model.InputManeuverOverride]
+  internal_maneuver_overrides : Array[@model.UnresolvedManeuverOverride]
+  used_nodes : Array[@model.QueryNode]
+}
+pub fn ExtractionContainers::new() -> Self
+pub fn ExtractionContainers::prepare_data(Self, &@profile_api.ScriptingEnvironment, String) -> Unit raise
+
+pub struct GraphCompressor {
+}
+pub fn GraphCompressor::compress(Self, &@profile_api.ScriptingEnvironment, @profile_api.ScriptingEnvironmentState, Array[@model.TurnRestriction], Array[@model.UnresolvedManeuverOverride], @ds.DynamicGraph[@model.NodeBasedEdgeData], ArrayView[@model.NodeBasedEdgeAnnotation], @model.CompressedEdgeContainer) -> Unit raise
+pub fn GraphCompressor::new() -> Self
+
+pub struct NodeBasedGraphFactory {
+  graph : @ds.DynamicGraph[@model.NodeBasedEdgeData]
+  mut annotation_data : Array[@model.NodeBasedEdgeAnnotation]
+  coordinates : Array[@geo.Coordinate]
+  osm_node_ids : @model.PackedOSMIDs
+  compressed_edge_container : @model.CompressedEdgeContainer
+}
+pub fn NodeBasedGraphFactory::get_annotation_data(Self) -> Array[@model.NodeBasedEdgeAnnotation]
+pub fn NodeBasedGraphFactory::get_compressed_edges(Self) -> @model.CompressedEdgeContainer
+pub fn NodeBasedGraphFactory::get_coordinates(Self) -> Array[@geo.Coordinate]
+pub fn NodeBasedGraphFactory::get_graph(Self) -> @ds.DynamicGraph[@model.NodeBasedEdgeData]
+pub fn NodeBasedGraphFactory::get_osm_nodes(Self) -> @model.PackedOSMIDs
+pub fn NodeBasedGraphFactory::new(&@profile_api.ScriptingEnvironment, Array[@model.TurnRestriction], Array[@model.UnresolvedManeuverOverride], Array[@geo.Coordinate], @model.PackedOSMIDs, ArrayView[@model.NodeBasedEdge], Array[@model.NodeBasedEdgeAnnotation]) -> Self raise
+pub fn NodeBasedGraphFactory::release_osm_nodes(Self) -> Unit
+
+pub(all) struct TurnIndexBlock {
+  from_id : UInt32
+  via_id : UInt32
+  to_id : UInt32
+}
+pub impl @io.Bytewise for TurnIndexBlock
+
+pub struct TurnPathCompressor {
+  // private fields
+}
+pub fn TurnPathCompressor::TurnPathCompressor(Array[@model.TurnRestriction], Array[@model.UnresolvedManeuverOverride]) -> Self
+pub fn TurnPathCompressor::compress(Self, UInt32, UInt32, UInt32) -> Unit
+
+// Type aliases
+pub type AnnotationDataVector = Array[@model.NodeBasedEdgeAnnotation]
+
+pub using @model {type NodeBasedEdgeData as EdgeData}
+
+pub type EdgeVector = Array[@model.InternalExtractorEdge]
+
+pub type NameCharData = Array[Byte]
+
+pub type NameOffsets = Array[Int32]
+
+pub type NodeIDVector = Array[@base.Alias[UInt64, @base.OsmNodeTag]]
+
+pub type NodeVector = Array[@model.QueryNode]
+
+pub type WayIDVector = Array[@base.Alias[UInt64, @base.OsmWayTag]]
+
+pub type WayNodeIDOffsets = Array[Int32]
+
+// Traits
+pub(open) trait TurnRelation {
+  fn turn_path(Self) -> @model.TurnPath
+  fn set_turn_path(Self, @model.TurnPath) -> Unit
+  fn name() -> String
+}
+pub impl TurnRelation for @model.TurnRestriction
+pub impl TurnRelation for @model.UnresolvedManeuverOverride

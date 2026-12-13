@@ -1,0 +1,59 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/customize"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/updater",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct CellCustomizer {
+  // private fields
+}
+pub fn[Graph : CustomizerGraph] CellCustomizer::customize(Self, Graph, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData], @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl, Byte, UInt32) -> Unit
+pub fn[Graph : CustomizerGraph] CellCustomizer::customize_all(Self, Graph, @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl) -> Unit
+pub fn CellCustomizer::new(@mld_data.MultiLevelPartitionImpl) -> Self
+
+pub(all) struct CustomizationConfig {
+  mut base_path : String
+  mut output_path : String
+  mut requested_num_threads : UInt32
+  mut updater_config : @updater.UpdaterConfig
+  // private fields
+}
+pub fn CustomizationConfig::get_missing_files(Self) -> Array[String] raise
+pub fn CustomizationConfig::get_output_path(Self, String) -> String raise
+pub fn CustomizationConfig::get_path(Self, String) -> String raise
+pub fn CustomizationConfig::is_required_configured_input(Self, String) -> Bool
+pub fn CustomizationConfig::is_valid(Self) -> Bool raise
+pub fn CustomizationConfig::list_input_files(Self) -> String
+pub fn CustomizationConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn CustomizationConfig::new() -> Self
+pub fn CustomizationConfig::use_default_output_names(Self, String) -> Unit
+
+pub struct Customizer {
+}
+pub fn Customizer::new() -> Self
+pub fn Customizer::run(Self, CustomizationConfig) -> Int32 raise
+
+type HeapData
+
+// Type aliases
+pub type Heap = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]
+
+pub type HeapPtr = @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData]
+
+// Traits
+pub(open) trait CustomizerGraph {
+  fn get_number_of_nodes(Self) -> Int32
+  fn get_internal_edge_range(Self, Byte, UInt32) -> ArrayView[UInt32]
+  fn get_target(Self, UInt32) -> UInt32
+  fn get_edge_data(Self, UInt32) -> @model.EdgeData
+}

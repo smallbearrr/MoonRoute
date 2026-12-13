@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/hashset",
   "moonbitlang/core/sorted_set",

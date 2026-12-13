@@ -1,0 +1,95 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/restriction_graph"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub fn construct_restriction_graph(Array[@model.TurnRestriction]) -> RestrictionGraph
+
+pub fn new_conditional_restriction_map(RestrictionGraph) -> NodeRestrictionMap[ConditionalOnly]
+
+pub fn new_restriction_map(RestrictionGraph) -> NodeRestrictionMap[UnconditionalOnly]
+
+// Errors
+
+// Types and methods
+pub(all) enum ConditionalOnly {
+  ConditionalOnly
+}
+pub impl RestrictionIndexFilter for ConditionalOnly
+
+pub struct NodeRestrictionMap[Filter] {
+  restriction_graph : RestrictionGraph
+  index_filter : Filter
+}
+pub fn[Filter : RestrictionIndexFilter] NodeRestrictionMap::new(RestrictionGraph) -> Self[Filter]
+pub fn[Filter : RestrictionIndexFilter] NodeRestrictionMap::restrictions(Self[Filter], UInt32, UInt32) -> Iter[@model.TurnRestriction]
+pub fn[Filter : RestrictionIndexFilter] NodeRestrictionMap::restrictions_to(Self[Filter], UInt32, UInt32, UInt32) -> Iter[@model.TurnRestriction]
+
+#derive(Compare, Eq, Hash)
+pub(all) struct RestrictionEdge {
+  node_based_to : UInt32
+  target : UInt64
+  is_transfer : Bool
+}
+
+pub(all) struct RestrictionGraph {
+  start_edge_to_node : Map[(UInt32, UInt32), UInt64]
+  via_edge_to_node : Map[(UInt32, UInt32), Array[UInt64]]
+  nodes : Array[RestrictionNode]
+  edges : Array[RestrictionEdge]
+  restrictions : Array[@model.TurnRestriction]
+  mut num_via_nodes : Int32
+}
+pub fn RestrictionGraph::get_edges(Self, UInt64) -> ArrayView[RestrictionEdge]
+pub fn RestrictionGraph::get_restrictions(Self, UInt64) -> ArrayView[@model.TurnRestriction]
+
+pub(all) struct RestrictionNode {
+  restrictions_begin_idx : Int32
+  num_restrictions : Int32
+  edges_begin_idx : Int32
+  num_edges : Int32
+}
+
+pub(all) enum UnconditionalOnly {
+  UnconditionalOnly
+}
+pub impl RestrictionIndexFilter for UnconditionalOnly
+
+pub(all) struct ViaEdge {
+  from : UInt32
+  to : UInt32
+}
+
+pub struct WayRestrictionMap {
+  restriction_graph : RestrictionGraph
+}
+pub fn WayRestrictionMap::duplicated_node_ids(Self, UInt32, UInt32) -> Array[UInt64]
+pub fn WayRestrictionMap::duplicated_via_edges(Self) -> Array[ViaEdge]
+pub fn WayRestrictionMap::get_restrictions(Self, UInt64, UInt32) -> Array[@model.TurnRestriction] raise @base.Exception
+pub fn WayRestrictionMap::is_restricted(Self, UInt64, UInt32) -> Bool
+pub fn WayRestrictionMap::is_via_way_edge(Self, UInt32, UInt32) -> Bool
+pub fn WayRestrictionMap::new(RestrictionGraph) -> Self
+pub fn WayRestrictionMap::number_of_duplicated_nodes(Self) -> Int32
+pub fn WayRestrictionMap::remap_if_restriction_start(Self, UInt32, UInt32, UInt32, UInt32, UInt32) -> UInt32
+pub fn WayRestrictionMap::remap_if_restriction_via(Self, UInt32, UInt32, UInt32, UInt32) -> UInt32
+
+// Type aliases
+pub type ConditionalRestrictionMap = NodeRestrictionMap[ConditionalOnly]
+
+pub type EdgeKey = (UInt32, UInt32)
+
+pub type EdgeRange = ArrayView[RestrictionEdge]
+
+pub type RestrictionMap = NodeRestrictionMap[UnconditionalOnly]
+
+pub type RestrictionRange = ArrayView[@model.TurnRestriction]
+
+// Traits
+pub(open) trait RestrictionIndexFilter {
+  fn default() -> Self
+  fn matches(Self, @model.TurnRestriction) -> Bool
+}

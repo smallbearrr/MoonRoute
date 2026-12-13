@@ -1,0 +1,133 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/intersection"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/restriction_graph",
+}
+
+// Values
+pub fn convert_to_intersection_view(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, ArrayView[@model.IntersectionEdge], ArrayView[UInt32]) -> Array[@model.IntersectionViewData] raise @base.Exception
+
+pub fn find_edge_bearing(ArrayView[@model.IntersectionEdgeGeometry], UInt32) -> Double raise @base.Exception
+
+pub fn find_edge_length(ArrayView[@model.IntersectionEdgeGeometry], UInt32) -> Double raise @base.Exception
+
+pub fn get_connected_roads(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, ArrayView[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @model.IntersectionEdge, use_close_coordinate? : Bool) -> Array[@model.IntersectionViewData] raise @base.Exception
+
+pub fn get_connected_roads_for_edge_geometries(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @model.IntersectionEdge, ArrayView[@model.IntersectionEdgeGeometry], ArrayView[UInt32]) -> Array[@model.IntersectionViewData] raise @base.Exception
+
+pub fn get_incoming_edges(@ds.DynamicGraph[@model.NodeBasedEdgeData], UInt32) -> Array[@model.IntersectionEdge]
+
+pub fn get_intersection_geometries(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.CompressedEdgeContainer, ArrayView[@geo.Coordinate], MergableRoadDetector, UInt32) -> (Array[@model.IntersectionEdgeGeometry], Array[UInt32]) raise @base.Exception
+
+pub fn get_outgoing_edges(@ds.DynamicGraph[@model.NodeBasedEdgeData], UInt32) -> Array[@model.IntersectionEdge]
+
+pub fn have_identical_names(UInt32, UInt32, @model.StringTable, @model.SuffixTable) -> Bool
+
+pub fn[Road : @model.EnableIntersectionOps] is_through_street(Int32, ArrayView[Road], @ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @model.StringTable, @model.SuffixTable) -> Bool
+
+pub fn is_turn_allowed(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, @model.IntersectionEdge) -> Bool raise @base.Exception
+
+pub fn skip_degree_two_nodes(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.IntersectionEdge) -> @model.IntersectionEdge
+
+// Errors
+
+// Types and methods
+pub struct CoordinateExtractor {
+  // private fields
+}
+pub fn CoordinateExtractor::extract_coordinate_at_length(Self, Double, ArrayView[@geo.Coordinate]) -> @geo.Coordinate
+pub fn CoordinateExtractor::extract_coordinate_at_length_with_cache(Self, Double, ArrayView[@geo.Coordinate], FixedArray[Double]) -> @geo.Coordinate
+pub fn CoordinateExtractor::extract_representative_coordinate(Self, UInt32, UInt32, Bool, UInt32, Byte, ArrayView[@geo.Coordinate]) -> @geo.Coordinate
+pub fn CoordinateExtractor::get_coordinate_along_road(Self, UInt32, UInt32, Bool, UInt32, Byte) -> @geo.Coordinate raise @base.Exception
+pub fn CoordinateExtractor::get_coordinate_close_to_turn(Self, UInt32, UInt32, Bool, UInt32) -> @geo.Coordinate raise @base.Exception
+pub fn CoordinateExtractor::get_coordinates_along_road(Self, UInt32, UInt32, Bool, UInt32) -> Array[@geo.Coordinate] raise @base.Exception
+pub fn CoordinateExtractor::get_corrected_coordinate(Self, @geo.Coordinate, @geo.Coordinate, @geo.Coordinate) -> @geo.Coordinate
+pub fn CoordinateExtractor::get_forward_coordinates_along_road(Self, UInt32, UInt32) -> Array[@geo.Coordinate] raise @base.Exception
+pub fn CoordinateExtractor::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.CompressedEdgeContainer, Array[@geo.Coordinate]) -> Self
+pub fn CoordinateExtractor::prepare_length_cache(Self, ArrayView[@geo.Coordinate], Double) -> FixedArray[Double]
+pub fn CoordinateExtractor::sample_coordinates(Self, ArrayView[@geo.Coordinate], Double, Double) -> Array[@geo.Coordinate]
+pub fn CoordinateExtractor::trim_coordinates_by_length_front(Self, ArrayView[@geo.Coordinate], Double) -> Array[@geo.Coordinate]
+pub fn CoordinateExtractor::trim_coordinates_to_length(Self, ArrayView[@geo.Coordinate], Double, length_cache? : FixedArray[Double]) -> Array[@geo.Coordinate]
+
+pub(all) struct DistanceToNextIntersectionAccumulator {
+  extractor : CoordinateExtractor
+  graph : @ds.DynamicGraph[@model.NodeBasedEdgeData]
+  threshold : Double
+  mut too_far_away : Bool
+  mut distance : Double
+}
+pub fn DistanceToNextIntersectionAccumulator::new(CoordinateExtractor, @ds.DynamicGraph[@model.NodeBasedEdgeData], Double) -> Self
+pub impl RoadAccumulator for DistanceToNextIntersectionAccumulator
+
+pub struct IntersectionFinderAccumulator {
+  mut hops : Byte
+  hop_limit : Byte
+  mut nid : UInt32
+  mut via_edge_id : UInt32
+  mut intersection : Array[@model.IntersectionViewData]
+  // private fields
+}
+pub fn IntersectionFinderAccumulator::new(Byte, @ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray) -> Self
+pub fn IntersectionFinderAccumulator::set_hops(Self, Byte) -> Unit
+pub fn IntersectionFinderAccumulator::set_intersection(Self, Array[@model.IntersectionViewData]) -> Unit
+pub fn IntersectionFinderAccumulator::set_nid(Self, UInt32) -> Unit
+pub fn IntersectionFinderAccumulator::set_via_edge_id(Self, UInt32) -> Unit
+pub impl RoadAccumulator for IntersectionFinderAccumulator
+
+pub struct LengthLimitedCoordinateAccumulator {
+  mut accumulated_length : Double
+  mut coordinates : Array[@geo.Coordinate]
+  // private fields
+}
+pub fn LengthLimitedCoordinateAccumulator::new(CoordinateExtractor, Double) -> Self
+pub fn LengthLimitedCoordinateAccumulator::set_accumulated_length(Self, Double) -> Unit
+pub fn LengthLimitedCoordinateAccumulator::set_coordinates(Self, Array[@geo.Coordinate]) -> Unit
+pub impl RoadAccumulator for LengthLimitedCoordinateAccumulator
+
+pub struct MergableRoadDetector {
+  // private fields
+}
+pub fn MergableRoadDetector::can_merge_road(Self, UInt32, @model.IntersectionEdgeGeometry, @model.IntersectionEdgeGeometry) -> Bool raise @base.Exception
+pub fn MergableRoadDetector::is_distinct_from(Self, @model.IntersectionEdgeGeometry, @model.IntersectionEdgeGeometry) -> Bool
+pub fn MergableRoadDetector::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray, @model.StringTable, @model.SuffixTable) -> Self
+
+pub struct NodeBasedGraphWalker {
+  // private fields
+}
+pub fn NodeBasedGraphWalker::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, @model.TurnLanesIndexedArray) -> Self
+pub fn[A : RoadAccumulator, S : RoadSelector] NodeBasedGraphWalker::traverse_road(Self, UInt32, UInt32, A, S) -> (UInt32, UInt32)? raise @base.Exception
+
+pub struct SelectRoadByNameOnlyChoiceAndStraightness {
+  // private fields
+}
+pub fn SelectRoadByNameOnlyChoiceAndStraightness::new(UInt32, Bool) -> Self
+pub impl RoadSelector for SelectRoadByNameOnlyChoiceAndStraightness
+
+pub struct SelectStraightmostRoadByNameAndOnlyChoice {
+  // private fields
+}
+pub fn SelectStraightmostRoadByNameAndOnlyChoice::new(UInt32, Double, Bool, Bool) -> Self
+pub impl RoadSelector for SelectStraightmostRoadByNameAndOnlyChoice
+
+pub(all) struct SkipObstacleRoadSelector {
+}
+pub impl RoadSelector for SkipObstacleRoadSelector
+
+// Type aliases
+pub using @model {type IntersectionEdgeGeometry as MergableRoadData}
+
+// Traits
+pub(open) trait RoadAccumulator {
+  fn terminate(Self) -> Bool
+  fn update(Self, UInt32, UInt32, UInt32) -> Unit raise @base.Exception
+}
+
+pub(open) trait RoadSelector {
+  fn select(Self, UInt32, UInt32, Array[@model.IntersectionViewData], @ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer) -> UInt32?
+}
