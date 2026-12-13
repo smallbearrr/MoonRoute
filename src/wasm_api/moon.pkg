@@ -1,0 +1,54 @@
+// MoonRoute infrastructure, no OSRM source.
+
+import {
+  "moonbitlang/core/double",
+  "moonbitlang/core/json" @core_json,
+  "moonbitlang/core/string",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osrm_api" @routing_api,
+  "smallbearrr/moonroute/src/storage",
+}
+
+import {
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/mld_data",
+} for "wbtest"
+
+supported_targets = "wasm-gc"
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: {
+    "wasm-gc": {
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
+      "exports": [
+        "file_begin",
+        "file_append",
+        "file_end",
+        "file_abort",
+        "file_list",
+        "file_clear",
+        "open",
+        "close",
+        "route",
+        "table",
+        "nearest",
+        "match_query:match",
+        "trip",
+        "network",
+        "version",
+      ],
+    },
+  },
+)
