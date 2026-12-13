@@ -78,11 +78,10 @@ pub impl @platform.Bytewise for PartitionSegment with fn to_bytes(record) {
   writer.write_from(reverse)
   writer.write_from(value.u)
   writer.write_from(value.v)
-  writer.write_from(value.fwd_segment_position)
-  let startpoint : Byte = if value.is_startpoint { 1 } else { 0 }
-  writer.write_from(startpoint)
-  let padding_byte : Byte = 0
-  writer.write_from(padding_byte)
+  // The leaf stores the startpoint flag in bit 15 of the position word.
+  let position = value.fwd_segment_position.to_uint() |
+    (if value.is_startpoint { 0x8000U } else { 0U })
+  writer.write_from(position)
   writer.get_buffer()
 }
 
@@ -96,17 +95,15 @@ pub impl @platform.Bytewise for PartitionSegment with fn from_bytes(bytes) {
   let reverse : UInt32 = reader.read_into()
   let u : UInt32 = reader.read_into()
   let v : UInt32 = reader.read_into()
-  let position : UInt16 = reader.read_into()
-  let startpoint : Byte = reader.read_into()
-  let _padding : Byte = reader.read_into()
+  let position : UInt32 = reader.read_into()
   {
     value: @model.EdgeBasedNodeSegment::with_values(
       @base.SegmentID::new(forward & 0x7fffffffU, forward >> 31 != 0U),
       @base.SegmentID::new(reverse & 0x7fffffffU, reverse >> 31 != 0U),
       u,
       v,
-      position & 0x7fffU.to_uint16(),
-      startpoint != 0,
+      (position & 0x7fffU).to_uint16(),
+      (position & 0x8000U) != 0U,
     ),
   }
 }
