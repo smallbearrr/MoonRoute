@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/async" @signal_async,
   "moonbitlang/core/encoding/utf8",
   "smallbearrr/moonroute/src/base",
 }
@@ -9,6 +10,11 @@ import {
   "moonbitlang/core/async/process",
   "smallbearrr/moonroute/src/base",
 } for "test"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/process",
+} for "wbtest"
 
 options(
   targets: {
@@ -29,6 +35,9 @@ options(
     "platform_info_portable.mbt": [ "not", "native" ],
     "hardware_concurrency_native.mbt": [ "native" ],
     "hardware_concurrency_portable.mbt": [ "not", "native" ],
+    "routed_signals_native.mbt": [ "native" ],
+    "routed_signals_native_wbtest.mbt": [ "native" ],
+    "routed_signals_portable.mbt": [ "not", "native" ],
     "tz_native.mbt": [ "native" ],
     "tz_portable.mbt": [ "not", "native" ],
     "shm_native.mbt": [ "native" ],
@@ -48,6 +57,7 @@ options(
     "isatty_stub.c",
     "platform_info.c",
     "hardware_concurrency_stub.c",
+    "routed_signals_stub.c",
     "meminfo_stub.c",
     "fileio_stub.c",
     "tz_stub.c",

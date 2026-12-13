@@ -1,0 +1,28 @@
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
+  "moonbitlang/core/ref",
+  "moonbitlang/core/string",
+  "smallbearrr/moonroute/lib/cli",
+  "smallbearrr/moonroute/lib/lua/syntax",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/src/server",
+  "smallbearrr/moonroute/src/osrm_api",
+  "smallbearrr/moonroute/src/storage",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
+  "smallbearrr/moonroute/src/contract",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/osrm_contract",
+  "smallbearrr/moonroute/src/osrm_extract",
+} for "wbtest"
