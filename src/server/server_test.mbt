@@ -1,6 +1,18 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/server/server.hpp
 
 ///|
+// The dataset fixture runs synchronous work on the same event loop as these tests.
+let server_test_io_lock : @async.Mutex = @async.Mutex()
+
+///|
+async fn with_server_test_timeout(run : async () -> Unit) -> Unit {
+  server_test_io_lock.acquire()
+  defer server_test_io_lock.release()
+  // Start the watchdog after the fixture has finished its synchronous work.
+  @async.with_timeout(60000, run)
+}
+
+///|
 async fn read_server_reply(client : @socket.Tcp) -> (String, Bytes) {
   let headers = @buffer.Buffer()
   while !@utf8.decode_lossy(headers.to_bytes()[:]).has_suffix("\r\n\r\n") {
@@ -24,8 +36,7 @@ async test "server dispatches connections with compression version and request l
   defer server.stop()
   let service = StubRequestService::new()
   server.register_service_handler(Some(service))
-  // 这里只用作防止测试挂起的上限。
-  @async.with_timeout(60000, () => {
+  with_server_test_timeout(() => {
     @async.with_task_group(group => {
       let running = group.spawn(() => server.run())
       let client = @socket.Tcp::connect(
@@ -116,8 +127,7 @@ async test "server accepts active connections beside idle clients and stops idle
   let server = @server.Server::new("127.0.0.1", 0, 1U, 0, 4096U, 1024UL)
   defer server.stop()
   server.register_service_handler(Some(StubRequestService::new()))
-  // 这里只用作防止测试挂起的上限。
-  @async.with_timeout(60000, () => {
+  with_server_test_timeout(() => {
     @async.with_task_group(group => {
       let running = group.spawn(() => server.run())
       let address = @socket.Addr::parse(server.local_address())

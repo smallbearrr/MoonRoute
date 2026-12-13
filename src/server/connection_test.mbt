@@ -38,6 +38,8 @@ impl @http.Transport for ConnectionTestStream with fn remote_address(_) {
 
 ///|
 async test "connection negotiates compression for nonempty responses" {
+  server_test_io_lock.acquire()
+  defer server_test_io_lock.release()
   let handler = @server.RequestHandler::new(emit_log=_ => ())
   handler.register_service_handler(Some(StubRequestService::new()))
   let input = b"GET /route/v1/driving/1,2;3,4 HTTP/1.1\r\nAccept-Encoding: deflate, gzip;q=0\r\n\r\n" +
@@ -95,8 +97,7 @@ async test "starting an idle connection leaves the caller free to start another"
     writes: [],
     closed: false,
   }
-  // 这里只用作防止测试挂起的上限。
-  @async.with_timeout(60000, () => {
+  with_server_test_timeout(() => {
     @async.with_task_group(group => {
       @server.Connection::new(idle, handler, 4096, 65536, 0).start(group)
       @server.Connection::new(active, handler, 4096, 65536, 0).start(group)
