@@ -1,145 +1,69 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
-fn argument_value(args : Array[String], option : String) -> String? {
-  for index, item in args {
-    if item == option && index + 1 < args.length() {
-      return Some(args[index + 1])
-    }
-    if item.has_prefix(option + "=") {
-      return Some(item[option.length() + 1:].to_owned())
-    }
+fn usage(command : String) -> String {
+  let synopsis = match command {
+    "gen" =>
+      "gen --bbox WEST,SOUTH,EAST,NORTH --seed SEED --count COUNT --out FILE [--services LIST] [--profile NAME]"
+    "run" => "run --data PATH --algorithm ch|mld --queries FILE --out FILE"
+    "compare" =>
+      "compare --queries FILE --reference FILE --candidate FILE --out-dir DIR [--abs-tol N] [--rel-tol N] [--coordinate-tol N] [--confidence-tol N]"
+    _ => "<gen|run|compare> [options]"
   }
-  None
+  "Usage: osrm-difftest " + synopsis
 }
 
 ///|
-fn validate_command_options(
+fn report_error(
   command : String,
-  args : Array[String],
-) -> Unit raise {
-  let mut options = @cli.OptionsDescription::new(caption=command + " options")
-  if command == "gen" {
-    options = options.add_option(
-      "bbox",
-      @cli.ValueSpec::string().required(),
-      "Coordinate bounds",
-    )
-    options = options.add_option(
-      "seed",
-      @cli.ValueSpec::int64().required(),
-      "Deterministic seed",
-    )
-    options = options.add_option(
-      "count",
-      @cli.ValueSpec::int().required(),
-      "Query count",
-    )
-    options = options.add_option(
-      "services",
-      @cli.ValueSpec::string(),
-      "Services",
-    )
-    options = options.add_option("profile", @cli.ValueSpec::string(), "Profile")
-    options = options.add_option(
-      "out",
-      @cli.ValueSpec::path().required(),
-      "Output JSONL",
-    )
-  } else if command == "run" {
-    options = options.add_option(
+  message : String,
+  write_error : (String) -> Unit,
+  status~ : Int32 = 2,
+) -> Int32 {
+  let message = message
+    .replace_all(old="\r", new=" ")
+    .replace_all(old="\n", new=" ")
+  write_error("Error: " + message)
+  write_error(usage(command))
+  status
+}
+
+///|
+fn parse_run_options(args : Array[String]) -> @cli.VariablesMap raise {
+  let options = @cli.OptionsDescription::new(caption="run options")
+    .add_option(
       "data",
       @cli.ValueSpec::path().required(),
       "Prepared data base path",
     )
-    options = options.add_option(
+    .add_option(
       "algorithm",
       @cli.ValueSpec::string().required(),
       "Routing algorithm",
     )
-    options = options.add_option(
+    .add_option(
       "queries",
       @cli.ValueSpec::path().required(),
       "Input query JSONL",
     )
-    options = options.add_option(
-      "out",
-      @cli.ValueSpec::path().required(),
-      "Output JSONL",
-    )
-  } else {
-    options = options.add_option(
-      "queries",
-      @cli.ValueSpec::path().required(),
-      "Input query JSONL",
-    )
-    options = options.add_option(
-      "reference",
-      @cli.ValueSpec::path().required(),
-      "Reference JSONL",
-    )
-    options = options.add_option(
-      "candidate",
-      @cli.ValueSpec::path().required(),
-      "Candidate JSONL",
-    )
-    options = options.add_option(
-      "out-dir",
-      @cli.ValueSpec::path().required(),
-      "Report directory",
-    )
-    options = options.add_option(
-      "abs-tol",
-      @cli.ValueSpec::double(),
-      "Absolute tolerance",
-    )
-    options = options.add_option(
-      "rel-tol",
-      @cli.ValueSpec::double(),
-      "Relative tolerance",
-    )
-    options = options.add_option(
-      "coordinate-tol",
-      @cli.ValueSpec::double(),
-      "Coordinate tolerance",
-    )
-    options = options.add_option(
-      "confidence-tol",
-      @cli.ValueSpec::double(),
-      "Confidence tolerance",
-    )
-  }
+    .add_option("out", @cli.ValueSpec::path().required(), "Output JSONL")
   let values = @cli.VariablesMap::new()
-  @cli.parse_command_line(
-    args,
-    options,
-    positional=@cli.PositionalOptions::new(),
-    values,
-  )
+  @cli.parse_command_line(args, options, values)
+  @cli.notify(values, options)
+  values
 }
 
 ///|
-async fn run_queries(args : Array[String]) -> Int32 {
-  let data = argument_value(args, "--data").unwrap_or("")
-  let algorithm = argument_value(args, "--algorithm").unwrap_or("ch")
-  let query_path = argument_value(args, "--queries").unwrap_or("")
-  let output_path = argument_value(args, "--out").unwrap_or("")
-  if data == "" ||
-    query_path == "" ||
-    output_path == "" ||
-    (algorithm != "ch" && algorithm != "mld") {
-    return 2
-  }
+async fn run_queries(
+  data : String,
+  algorithm : @osrm_api.Algorithm,
+  query_path : String,
+  output_path : String,
+) -> Unit {
   let config = @osrm_api.EngineConfig::new()
-  config.algorithm = if algorithm == "mld" {
-    @osrm_api.Algorithm::MLD
-  } else {
-    @osrm_api.Algorithm::CH
-  }
+  config.algorithm = algorithm
+  config.use_shared_memory = false
   config.storage_config = @osrm_api.StorageConfig::from_path(data)
-  if !config.is_valid() {
-    return 2
-  }
   let handler = @server.ServiceHandler::new(config)
   defer (handler.close() catch { _ => () })
   let input = @fs.read_text(query_path)
@@ -194,43 +118,107 @@ async fn run_queries(args : Array[String]) -> Int32 {
     output.write_char('\n')
   }
   @fs.write_text(output_path, output.to_string())
-  0
+}
+
+///|
+async fn run_python_command(
+  command : String,
+  options : ArrayView[String],
+  tool_path : String,
+  write_error : (String) -> Unit,
+) -> Int32 {
+  if !@fs.exists(tool_path) {
+    return report_error(
+      command,
+      "cannot find Python helper '\{tool_path}'. Run from the project root.",
+      write_error,
+      status=1,
+    )
+  }
+  let python_args = [tool_path, command]
+  // argparse needs an attached value for a comma-separated bbox starting with '-'.
+  for index = 0; index < options.length(); {
+    match options[index:] {
+      ["--bbox", value, ..] if command == "gen" &&
+        value.has_prefix("-") &&
+        !value.has_prefix("--") &&
+        value.contains(",") => {
+        python_args.push("--bbox=" + value)
+        continue index + 2
+      }
+      [option, ..] => python_args.push(option)
+      [] => break
+    }
+    continue index + 1
+  }
+  let result = @process.run("python3", python_args[:], stderr=Collect)
+  let stderr = @utf8.decode_lossy(result.stderr_binary()).trim().to_owned()
+  if result.exit_code == 0 {
+    if stderr != "" {
+      write_error(stderr)
+    }
+    return 0
+  }
+  // argparse includes its own usage block before the error reason.
+  let message = match stderr {
+    "" => "Python helper exited with status \{result.exit_code}"
+    _ if stderr.has_prefix("usage: ") =>
+      match stderr.split_once(": error: ") {
+        Some((_, reason)) => reason.to_owned()
+        None => stderr
+      }
+    _ => stderr
+  }
+  report_error(command, message, write_error, status=result.exit_code)
+}
+
+///|
+async fn run_difftest(
+  args : ArrayView[String],
+  write_error : (String) -> Unit,
+  tool_path~ : String = "scripts/difftest/tool.py",
+) -> Int32 {
+  guard args is [command, .. options] else {
+    return report_error("", "a subcommand is required", write_error)
+  }
+  try {
+    match command {
+      "gen" | "compare" =>
+        run_python_command(command, options, tool_path, write_error)
+      "run" => {
+        let values = parse_run_options(options.to_owned())
+        let algorithm : @osrm_api.Algorithm = match
+          values.get("algorithm").unwrap().as_string() {
+          "ch" => CH
+          "mld" => MLD
+          value =>
+            return report_error(
+              command,
+              "invalid value '\{value}' for '--algorithm' (expected ch or mld)",
+              write_error,
+            )
+        }
+        run_queries(
+          values.get("data").unwrap().as_string(),
+          algorithm,
+          values.get("queries").unwrap().as_string(),
+          values.get("out").unwrap().as_string(),
+        )
+        0
+      }
+      _ => report_error(command, "unknown subcommand '\{command}'", write_error)
+    }
+  } catch {
+    @cli.CliError(_, _, _, message) =>
+      report_error(command, message, write_error)
+    @base.Exception(message) =>
+      report_error(command, message, write_error, status=1)
+    error => report_error(command, "\{error}", write_error, status=1)
+  }
 }
 
 ///|
 async fn main {
   let args = @env.args()
-  if args.length() < 2 {
-    @env.exit(2)
-  }
-  let options = @cli.OptionsDescription::new()
-  let positional = @cli.PositionalOptions::new().add("command", 1)
-  let variables = @cli.VariablesMap::new()
-  @cli.parse_command_line([args[1]], options, positional~, variables) catch {
-    _ => @env.exit(2)
-  }
-  let command = match variables.get("command") {
-    Some(value) => value.as_string()
-    None => @env.exit(2)
-  }
-  if command == "run" {
-    validate_command_options(command, args[2:].to_owned()) catch {
-      _ => @env.exit(2)
-    }
-    let status = run_queries(args[2:].to_owned()) catch { _ => 1 }
-    if status != 0 {
-      @env.exit(status)
-    }
-  } else if command == "gen" || command == "compare" {
-    validate_command_options(command, args[2:].to_owned()) catch {
-      _ => @env.exit(2)
-    }
-    let python_args = ["scripts/difftest/tool.py", ..args[1:]]
-    let result = @process.run("python3", python_args)
-    if result.exit_code != 0 {
-      @env.exit(result.exit_code)
-    }
-  } else {
-    @env.exit(2)
-  }
+  @env.exit(run_difftest(args[1:], message => eprintln(message)))
 }

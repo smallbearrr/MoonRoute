@@ -18,3 +18,11 @@ import {
 }
 
 supported_targets = "native"
+
+import {
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/contract",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/osrm_contract",
+  "smallbearrr/moonroute/src/osrm_extract",
+} for "wbtest"
