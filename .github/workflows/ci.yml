@@ -20,6 +20,7 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - name: Verify MoonBit version
         run: moon version | grep -F '0.1.20261207'
+      - run: moon update
       - run: moon fmt --check
       - run: moon check --target native
       - run: moon test --target native
@@ -38,6 +39,7 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
       - name: Verify MoonBit version
         run: moon version | grep -F '0.1.20261207'
+      - run: moon update
       - run: moon fmt --check
       - run: moon check --target wasm-gc
       - run: moon test --target wasm-gc
