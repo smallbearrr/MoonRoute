@@ -48,24 +48,8 @@ fn inflate_raw(
         output.push(reader.read_bits(8).to_byte())
       }
     } else if kind == 1 {
-      let literal_lengths = Array::makei(288, i => {
-        if i <= 143 {
-          8
-        } else if i <= 255 {
-          9
-        } else if i <= 279 {
-          7
-        } else {
-          8
-        }
-      })
-      let distance_lengths = Array::make(32, 5)
       decode_compressed_block(
-        reader,
-        output,
-        max_output,
-        make_huffman(literal_lengths),
-        make_huffman(distance_lengths),
+        reader, output, max_output, fixed_literal_tree, fixed_distance_tree,
       )
     } else if kind == 2 {
       let (literal_tree, distance_tree) = read_dynamic_trees(reader)
@@ -136,6 +120,48 @@ fn decode_symbol(
 }
 
 ///|
+let fixed_literal_tree : Huffman = make_huffman(
+  Array::makei(288, i => {
+    if i <= 143 {
+      8
+    } else if i <= 255 {
+      9
+    } else if i <= 279 {
+      7
+    } else {
+      8
+    }
+  }),
+)
+
+///|
+let fixed_distance_tree : Huffman = make_huffman(Array::make(32, 5))
+
+///|
+let length_bases : Array[Int32] = [
+  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83,
+  99, 115, 131, 163, 195, 227, 258,
+]
+
+///|
+let length_extra : Array[Int32] = [
+  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5,
+  5, 0,
+]
+
+///|
+let distance_bases : Array[Int32] = [
+  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
+  1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+]
+
+///|
+let distance_extra : Array[Int32] = [
+  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11,
+  12, 12, 13, 13,
+]
+
+///|
 fn decode_compressed_block(
   reader : BitReader,
   output : Array[Byte],
@@ -143,22 +169,6 @@ fn decode_compressed_block(
   literal_tree : Huffman,
   distance_tree : Huffman,
 ) -> Unit raise InflateError {
-  let length_bases : Array[Int32] = [
-    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67,
-    83, 99, 115, 131, 163, 195, 227, 258,
-  ]
-  let length_extra : Array[Int32] = [
-    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5,
-    5, 5, 0,
-  ]
-  let distance_bases : Array[Int32] = [
-    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769,
-    1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
-  ]
-  let distance_extra : Array[Int32] = [
-    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11,
-    11, 12, 12, 13, 13,
-  ]
   let mut ended = false
   while !ended {
     let symbol = decode_symbol(

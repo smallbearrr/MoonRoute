@@ -229,6 +229,39 @@ async test "pipeline responses advertise the remaining request budget" {
 }
 
 ///|
+async test "the final persistent response advertises one request before closing" {
+  let request = b"GET / HTTP/1.1\r\n\r\n"
+  let stream = memory_stream(request.repeat(513), max_chunk=request.length())
+  let mut handled = 0
+  @http.serve_connection(
+    stream,
+    memory_config(keepalive_timeout=7),
+    _ => {
+      handled += 1
+      let response = @http.Response::new()
+      if handled == 1 {
+        response.headers.set("connection", "Keep-Alive")
+        response.headers.set("keep-alive", "timeout=7, max=123")
+      }
+      response
+    },
+    keep_alive_at_limit=true,
+  )
+  assert_true(stream.closed)
+  assert_eq(handled, 512)
+  assert_eq(stream.offset, request.length() * 512)
+  assert_eq(stream.writes.length(), 512)
+  assert_eq(
+    stream.writes[0],
+    b"HTTP/1.1 200 OK\r\nconnection: Keep-Alive\r\nkeep-alive: timeout=7, max=123\r\nContent-Length: 0\r\n\r\n",
+  )
+  assert_eq(
+    stream.writes[511],
+    b"HTTP/1.1 200 OK\r\nConnection: keep-alive\r\nKeep-Alive: timeout=7, max=1\r\nContent-Length: 0\r\n\r\n",
+  )
+}
+
+///|
 async test "HTTP old version requires an explicit keep-alive token" {
   let input = b"GET /one HTTP/1.0\r\nConnection: upgrade\r\nconnection: Keep-Alive\r\n\r\n" +
     b"GET /two HTTP/1.0\r\n\r\n" +
