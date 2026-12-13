@@ -64,6 +64,8 @@ pub fn mmap_file_readonly(String) -> (Int64, Int64) raise
 
 pub fn munmap_file(Int64, Int64) -> Unit raise
 
+pub fn notify_parent_ready() -> Unit
+
 pub fn operating_system() -> Int32
 
 pub fn peak_resident_memory_bytes() -> UInt64?
@@ -139,6 +141,8 @@ pub fn vfs_list() -> Array[String]
 pub fn vfs_put(String, Bytes) -> Unit
 
 pub fn vfs_remove(String) -> Bool
+
+pub async fn[T] with_termination_signals(async (async () -> Int32) -> T) -> T
 
 // Errors
 

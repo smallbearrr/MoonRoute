@@ -12,6 +12,7 @@ pub(open) trait ServiceHandlerInterface {
 ///|
 pub struct ServiceHandler {
   priv service_map : Map[String, &BaseService]
+  priv routing_machine : @osrm_api.OSRM
 }
 
 ///|
@@ -27,7 +28,13 @@ pub fn ServiceHandler::new(
     "match": MatchService::new(routing_machine),
     "tile": TileService::new(routing_machine),
   }
-  { service_map, }
+  { service_map, routing_machine, }
+}
+
+///|
+/// Releases the routing engine after requests have finished. Repeated calls are safe.
+pub fn ServiceHandler::close(self : ServiceHandler) -> Unit raise {
+  self.routing_machine.close()
 }
 
 ///|
