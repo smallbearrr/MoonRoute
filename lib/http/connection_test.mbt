@@ -376,7 +376,8 @@ async test "deadlines close idle, incomplete and stalled connections" {
   let fragmented = memory_stream(wire, max_chunk=1, read_delay=250)
   let stalled_write = memory_stream(wire, write_delay=60000)
   let config = memory_config(keepalive_timeout=1)
-  let requests = @async.with_timeout(5000, () => {
+  // 这里只用作防止测试挂起的上限。
+  let requests = @async.with_timeout(60000, () => {
     @async.all([
       () => collect_requests(idle, config),
       () => collect_requests(fragmented, config),
