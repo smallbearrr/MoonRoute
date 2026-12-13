@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/double",
   "smallbearrr/moonroute/lib/sys",
@@ -13,3 +11,12 @@ import {
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/storage",
 }
+
+options(
+  targets: {
+    "contiguous_internalmem_datafacade_wbtest.mbt": [ "native" ],
+    "mmap_memory_allocator_test.mbt": [ "native" ],
+    "process_memory_allocator_test.mbt": [ "native" ],
+    "shared_memory_allocator_test.mbt": [ "native" ],
+  },
+)

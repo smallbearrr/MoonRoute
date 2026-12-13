@@ -4,5 +4,3 @@ import {
   "moonbitlang/core/uint64",
   "smallbearrr/moonroute/src/engine_types",
 }
-
-supported_targets = "native"

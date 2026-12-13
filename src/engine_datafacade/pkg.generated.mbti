@@ -1,0 +1,308 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_datafacade"
+
+import {
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ch_data",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/storage",
+}
+
+// Values
+pub const DATASET_ENTRY_CLASS : String = "EntryClass"
+
+pub const DATASET_INTERSECTION_BEARINGS : String = "IntersectionBearings"
+
+pub const DATASET_STRING_DATA : String = "StringData"
+
+pub const DATASET_TURN_DATA : String = "TurnData"
+
+pub const DATASET_TURN_LANE_DATA : String = "NameLaneData"
+
+pub const ENCODED_SEGMENT_HINT_SIZE : Int32 = 112
+
+// Errors
+
+// Types and methods
+pub(all) struct CH {
+}
+
+pub struct ContiguousInternalMemoryCHAlgorithmDataFacade {
+  // private fields
+}
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::find_edge(Self, UInt32, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::find_edge_indicate_if_reverse(Self, UInt32, UInt32) -> (UInt32, Bool)
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::find_smallest_edge(Self, UInt32, UInt32, (@ch_data.EdgeData) -> Bool raise?) -> UInt32 raise?
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_adjacent_edge_range(Self, UInt32) -> @base.FilteredRange
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_edge_data(Self, UInt32) -> @ch_data.EdgeData
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_number_of_edges(Self) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_number_of_nodes(Self) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_out_degree(Self, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::get_target(Self, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::initialize_internal_pointers(Self, @io.SharedDataIndex, String, Int32) -> Unit raise
+pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::new(&ContiguousBlockAllocator, String, Int32) -> Self raise
+pub impl AlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
+pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
+
+#alias(DataFacade)
+pub struct ContiguousInternalMemoryDataFacade[Algorithm] {
+  base : ContiguousInternalMemoryDataFacadeBase
+  algorithm : Algorithm
+}
+pub fn ContiguousInternalMemoryDataFacade::new_ch(&ContiguousBlockAllocator, String, Int32) -> Self[ContiguousInternalMemoryCHAlgorithmDataFacade] raise
+pub fn ContiguousInternalMemoryDataFacade::new_mld(&ContiguousBlockAllocator, String, Int32) -> Self[ContiguousInternalMemoryMLDAlgorithmDataFacade] raise
+pub impl[Algorithm : AlgorithmDataFacade] AlgorithmDataFacade for ContiguousInternalMemoryDataFacade[Algorithm]
+pub impl[Algorithm] BaseDataFacade for ContiguousInternalMemoryDataFacade[Algorithm]
+pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[Algorithm]
+pub impl[Algorithm : MLDAlgorithmDataFacade] MLDAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[Algorithm]
+
+#alias(DataFacadeBase)
+pub struct ContiguousInternalMemoryDataFacadeBase {
+  // private fields
+}
+pub fn ContiguousInternalMemoryDataFacadeBase::exclude_node(Self, UInt32) -> Bool
+pub fn ContiguousInternalMemoryDataFacadeBase::get_bearing_class(Self, UInt32) -> @model.BearingClass raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_check_sum(Self) -> UInt32
+pub fn ContiguousInternalMemoryDataFacadeBase::get_class_data(Self, UInt32) -> Byte
+pub fn ContiguousInternalMemoryDataFacadeBase::get_classes(Self, Byte) -> Array[String]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_component_id(Self, UInt32) -> @base.ComponentID
+pub fn ContiguousInternalMemoryDataFacadeBase::get_continue_straight_default(Self) -> Bool
+pub fn ContiguousInternalMemoryDataFacadeBase::get_coordinate_of_node(Self, UInt32) -> @geo.Coordinate
+pub fn ContiguousInternalMemoryDataFacadeBase::get_datasource_name(Self, Byte) -> String
+pub fn ContiguousInternalMemoryDataFacadeBase::get_destinations_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_duration_penalty_for_edge_id(Self, UInt32) -> @base.Alias[Int16, @base.TurnPenaltyTag]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_edges_in_box(Self, @geo.Coordinate, @geo.Coordinate) -> Array[@model.EdgeBasedNodeSegment]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_entry_class(Self, UInt32) -> @model.EntryClass raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_exits_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_geometry_index(Self, UInt32) -> @base.GeometryID
+pub fn ContiguousInternalMemoryDataFacadeBase::get_lane_data(Self, UInt32) -> @model.LaneTupleIdPair raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_map_matching_max_speed(Self) -> Double
+pub fn ContiguousInternalMemoryDataFacadeBase::get_max_collapse_distance(Self) -> Double
+pub fn ContiguousInternalMemoryDataFacadeBase::get_name_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_name_index(Self, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryDataFacadeBase::get_open_area_rings(Self, @model.AreaPolygonSegment) -> Array[ArrayView[@geo.Coordinate]]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_open_areas_at(Self, @geo.Coordinate) -> Array[@model.AreaPolygonSegment]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_osm_node_id_of_node(Self, UInt32) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_overrides_that_start_at(Self, UInt32) -> Array[@model.ManeuverOverride]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_pronunciation_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_ref_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_timestamp(Self) -> String
+pub fn ContiguousInternalMemoryDataFacadeBase::get_travel_mode(Self, UInt32) -> Byte
+pub fn ContiguousInternalMemoryDataFacadeBase::get_turn_description(Self, UInt16) -> Array[UInt16] raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_turn_instruction_for_edge_id(Self, UInt32) -> @model.TurnInstruction raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_durations(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_geometry(Self, UInt32) -> @model.SegmentRange[UInt32]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_weights(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_durations(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_geometry(Self, UInt32) -> @model.SegmentRange[UInt32]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_weights(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_multiplier(Self) -> Double
+pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_name(Self) -> String
+pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_penalty_for_edge_id(Self, UInt32) -> @base.Alias[Int16, @base.TurnPenaltyTag]
+pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_precision(Self) -> UInt32
+pub fn ContiguousInternalMemoryDataFacadeBase::has_lane_data(Self, UInt32) -> Bool raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::is_left_hand_driving(Self, UInt32) -> Bool
+pub fn ContiguousInternalMemoryDataFacadeBase::is_segregated(Self, UInt32) -> Bool
+pub fn ContiguousInternalMemoryDataFacadeBase::nearest_candidates_with_alternative_from_big_component(Self, @geo.Coordinate, Double?, @geo.Bearing?, @geo.Approach, Bool) -> (Array[@engine_types.PhantomNode], Array[@engine_types.PhantomNode])
+pub fn ContiguousInternalMemoryDataFacadeBase::nearest_phantom_nodes(Self, @geo.Coordinate, Int32, Double?, @geo.Bearing?, @geo.Approach) -> Array[@engine_types.PhantomNodeWithDistance]
+pub fn ContiguousInternalMemoryDataFacadeBase::nearest_phantom_nodes_in_range(Self, @geo.Coordinate, Double, @geo.Bearing?, @geo.Approach, Bool) -> Array[@engine_types.PhantomNodeWithDistance]
+pub fn ContiguousInternalMemoryDataFacadeBase::new(&ContiguousBlockAllocator, String, Int32) -> Self raise
+pub fn ContiguousInternalMemoryDataFacadeBase::post_turn_bearing(Self, UInt32) -> @model.TurnBearing raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::pre_turn_bearing(Self, UInt32) -> @model.TurnBearing raise @base.DisabledDatasetException
+pub impl BaseDataFacade for ContiguousInternalMemoryDataFacadeBase
+
+pub struct ContiguousInternalMemoryMLDAlgorithmDataFacade {
+  // private fields
+}
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::find_edge(Self, UInt32, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_border_edge_range(Self, Byte, UInt32) -> @base.IntegerRange
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_cell_metric(Self) -> @mld_data.CellMetricView
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_cell_storage(Self) -> @mld_data.CellStorageView
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_edge_data(Self, UInt32) -> @mld_data.EdgeBasedGraphEdgeData
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_max_border_node_id(Self) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_multi_level_partition(Self) -> @mld_data.MultiLevelPartitionView
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_node_distance(Self, UInt32) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_node_duration(Self, UInt32) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_node_weight(Self, UInt32) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_number_of_edges(Self) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_number_of_nodes(Self) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_out_degree(Self, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::get_target(Self, UInt32) -> UInt32
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::is_backward_edge(Self, UInt32) -> Bool
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::is_forward_edge(Self, UInt32) -> Bool
+pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::new(&ContiguousBlockAllocator, String, Int32) -> Self raise
+pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade
+pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Hint {
+  segment_hints : Array[SegmentHint]
+}
+pub fn Hint::from_base64(String) -> Self raise @base.Exception
+pub fn Hint::is_valid(Self, @geo.Coordinate, &BaseDataFacade) -> Bool
+pub fn Hint::new(segment_hints? : Array[SegmentHint]) -> Self
+pub fn Hint::to_base64(Self) -> String
+
+pub(all) struct MLD {
+}
+
+pub struct MMapMemoryAllocator {
+  // private fields
+}
+pub fn MMapMemoryAllocator::close(Self) -> Unit raise
+pub fn MMapMemoryAllocator::get_index(Self) -> @io.SharedDataIndex
+pub fn MMapMemoryAllocator::new(@storage.StorageConfig) -> Self raise
+pub impl ContiguousBlockAllocator for MMapMemoryAllocator
+
+pub struct ProcessMemoryAllocator {
+  // private fields
+}
+pub fn ProcessMemoryAllocator::close(Self) -> Unit
+pub fn ProcessMemoryAllocator::get_index(Self) -> @io.SharedDataIndex
+pub fn ProcessMemoryAllocator::new(@storage.StorageConfig) -> Self raise
+pub impl ContiguousBlockAllocator for ProcessMemoryAllocator
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SegmentHint {
+  deprecated_data : Bytes
+  data_checksum : UInt32
+}
+pub fn SegmentHint::from_base64(String) -> Self raise @base.Exception
+pub fn SegmentHint::is_valid(Self, @geo.Coordinate, &BaseDataFacade) -> Bool
+pub fn SegmentHint::new(deprecated_data? : Bytes, data_checksum? : UInt32) -> Self raise @base.Exception
+pub fn SegmentHint::to_base64(Self) -> String
+pub impl Show for SegmentHint
+
+pub struct SharedMemoryAllocator {
+  // private fields
+}
+pub fn SharedMemoryAllocator::close(Self) -> Unit raise
+pub fn SharedMemoryAllocator::get_index(Self) -> @io.SharedDataIndex
+pub fn SharedMemoryAllocator::new(ArrayView[UInt16]) -> Self raise
+pub impl ContiguousBlockAllocator for SharedMemoryAllocator
+
+// Type aliases
+pub using @ch_data {type EdgeData as CHEdgeData}
+
+pub using @base {type FilteredRange as CHEdgeRange}
+
+pub type DatasourceForwardRange = @model.SegmentRange[Byte]
+
+pub type DatasourceReverseRange = @model.SegmentRange[Byte]
+
+pub type DurationForwardRange = @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+
+pub type DurationReverseRange = @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+
+pub using @mld_data {type EdgeBasedGraphEdgeData as MLDEdgeData}
+
+pub using @base {type IntegerRange as MLDEdgeRange}
+
+pub type NodeForwardRange = @model.SegmentRange[UInt32]
+
+pub type NodeReverseRange = @model.SegmentRange[UInt32]
+
+pub using @model {type EdgeBasedNodeSegment as RTreeLeaf}
+
+pub type WeightForwardRange = @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+
+pub type WeightReverseRange = @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+
+// Traits
+pub(open) trait AlgorithmDataFacade {
+  fn get_number_of_nodes(Self) -> UInt32
+  fn get_number_of_edges(Self) -> UInt32
+  fn get_out_degree(Self, UInt32) -> UInt32
+  fn get_target(Self, UInt32) -> UInt32
+}
+
+pub(open) trait BaseDataFacade {
+  fn get_check_sum(Self) -> UInt32
+  fn get_timestamp(Self) -> String
+  fn get_coordinate_of_node(Self, UInt32) -> @geo.Coordinate
+  fn get_osm_node_id_of_node(Self, UInt32) -> @base.Alias[UInt64, @base.OsmNodeTag]
+  fn get_geometry_index(Self, UInt32) -> @base.GeometryID
+  fn get_component_id(Self, UInt32) -> @base.ComponentID
+  fn get_uncompressed_forward_geometry(Self, UInt32) -> @model.SegmentRange[UInt32]
+  fn get_uncompressed_reverse_geometry(Self, UInt32) -> @model.SegmentRange[UInt32]
+  fn get_weight_penalty_for_edge_id(Self, UInt32) -> @base.Alias[Int16, @base.TurnPenaltyTag]
+  fn get_duration_penalty_for_edge_id(Self, UInt32) -> @base.Alias[Int16, @base.TurnPenaltyTag]
+  fn get_uncompressed_forward_weights(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  fn get_uncompressed_reverse_weights(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  fn get_uncompressed_forward_durations(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  fn get_uncompressed_reverse_durations(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  fn get_uncompressed_forward_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
+  fn get_uncompressed_reverse_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
+  fn get_datasource_name(Self, Byte) -> String
+  fn get_turn_instruction_for_edge_id(Self, UInt32) -> @model.TurnInstruction raise @base.DisabledDatasetException
+  fn get_travel_mode(Self, UInt32) -> Byte
+  fn get_class_data(Self, UInt32) -> Byte
+  fn exclude_node(Self, UInt32) -> Bool
+  fn get_classes(Self, Byte) -> Array[String]
+  fn get_edges_in_box(Self, @geo.Coordinate, @geo.Coordinate) -> Array[@model.EdgeBasedNodeSegment]
+  fn get_open_areas_at(Self, @geo.Coordinate) -> Array[@model.AreaPolygonSegment] = _
+  fn get_open_area_rings(Self, @model.AreaPolygonSegment) -> Array[ArrayView[@geo.Coordinate]] = _
+  fn nearest_phantom_nodes_in_range(Self, @geo.Coordinate, Double, @geo.Bearing?, @geo.Approach, Bool) -> Array[@engine_types.PhantomNodeWithDistance]
+  fn nearest_phantom_nodes(Self, @geo.Coordinate, Int32, Double?, @geo.Bearing?, @geo.Approach) -> Array[@engine_types.PhantomNodeWithDistance]
+  fn nearest_candidates_with_alternative_from_big_component(Self, @geo.Coordinate, Double?, @geo.Bearing?, @geo.Approach, Bool) -> (Array[@engine_types.PhantomNode], Array[@engine_types.PhantomNode])
+  fn has_lane_data(Self, UInt32) -> Bool raise @base.DisabledDatasetException
+  fn get_lane_data(Self, UInt32) -> @model.LaneTupleIdPair raise @base.DisabledDatasetException
+  fn get_turn_description(Self, UInt16) -> Array[UInt16] raise @base.DisabledDatasetException
+  fn get_name_index(Self, UInt32) -> UInt32
+  fn get_name_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+  fn get_ref_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+  fn get_pronunciation_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+  fn get_destinations_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+  fn get_exits_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+  fn get_continue_straight_default(Self) -> Bool
+  fn get_map_matching_max_speed(Self) -> Double
+  fn get_max_collapse_distance(Self) -> Double
+  fn get_weight_name(Self) -> String
+  fn get_weight_precision(Self) -> UInt32
+  fn get_weight_multiplier(Self) -> Double
+  fn pre_turn_bearing(Self, UInt32) -> @model.TurnBearing raise @base.DisabledDatasetException
+  fn post_turn_bearing(Self, UInt32) -> @model.TurnBearing raise @base.DisabledDatasetException
+  fn get_bearing_class(Self, UInt32) -> @model.BearingClass raise @base.DisabledDatasetException
+  fn get_entry_class(Self, UInt32) -> @model.EntryClass raise @base.DisabledDatasetException
+  fn is_left_hand_driving(Self, UInt32) -> Bool
+  fn is_segregated(Self, UInt32) -> Bool
+  fn get_overrides_that_start_at(Self, UInt32) -> Array[@model.ManeuverOverride]
+}
+
+pub(open) trait CHAlgorithmDataFacade : AlgorithmDataFacade {
+  fn get_edge_data(Self, UInt32) -> @ch_data.EdgeData
+  fn get_adjacent_edge_range(Self, UInt32) -> @base.FilteredRange
+  fn find_edge(Self, UInt32, UInt32) -> UInt32
+  fn find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
+  fn find_edge_indicate_if_reverse(Self, UInt32, UInt32) -> (UInt32, Bool)
+  fn find_smallest_edge(Self, UInt32, UInt32, (@ch_data.EdgeData) -> Bool) -> UInt32
+}
+
+pub(open) trait ContiguousBlockAllocator {
+  fn get_index(Self) -> @io.SharedDataIndex
+}
+
+pub(open) trait MLDAlgorithmDataFacade : AlgorithmDataFacade {
+  fn get_max_border_node_id(Self) -> UInt32
+  fn get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+  fn find_edge(Self, UInt32, UInt32) -> UInt32
+  fn get_node_weight(Self, UInt32) -> @base.Alias[Int32, @base.EdgeWeightTag]
+  fn get_node_duration(Self, UInt32) -> @base.Alias[Int32, @base.EdgeDurationTag]
+  fn get_node_distance(Self, UInt32) -> @base.Alias[Float, @base.EdgeDistanceTag]
+  fn is_forward_edge(Self, UInt32) -> Bool
+  fn is_backward_edge(Self, UInt32) -> Bool
+  fn get_edge_data(Self, UInt32) -> @mld_data.EdgeBasedGraphEdgeData
+  fn get_multi_level_partition(Self) -> @mld_data.MultiLevelPartitionView
+  fn get_cell_storage(Self) -> @mld_data.CellStorageView
+  fn get_cell_metric(Self) -> @mld_data.CellMetricView
+  fn get_border_edge_range(Self, Byte, UInt32) -> @base.IntegerRange
+}

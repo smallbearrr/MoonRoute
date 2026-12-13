@@ -1,0 +1,408 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/io"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/sorted_map",
+  "smallbearrr/moonroute/lib/tar",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+}
+
+// Values
+pub const INVALID_REGION_ID : UInt16 = 65535
+
+pub const MAX_NAME_LENGTH : Int32 = 254
+
+pub const MAX_SHARED_REGIONS : Int32 = 512
+
+pub const MAX_SHM_KEYS : Int32 = 1024
+
+pub fn[T : BlockElement] make_block(UInt64, T?) -> Block
+
+pub fn mmap_tar_file(String, MappedTarFile) -> Map[String, DataRange] raise
+
+pub fn pack_bits(ArrayView[Bool], Int32, Int32) -> UInt64 raise
+
+pub fn read(BufferReader, &BaseDataLayout) -> Unit raise
+
+pub fn read_bool_vector(TarFileReader, String, Array[Bool]) -> Unit raise
+
+pub fn[T : Bytewise] read_buffer_array(BufferReader, Array[T]) -> Unit raise
+
+pub fn read_buffer_bytes(BufferReader) -> Bytes raise
+
+pub fn[K : Compare, V] read_buffer_map(BufferReader, @sorted_map.SortedMap[K, V], read_key~ : (BufferReader) -> K raise, read_value~ : (BufferReader) -> V raise) -> Unit raise
+
+pub fn read_buffer_string(BufferReader) -> String raise
+
+pub fn[Data] read_dynamic_graph(TarFileReader, String, (BytesView) -> Data raise, Int32) -> @ds.DynamicGraph[Data] raise
+
+pub fn read_indexed_data(TarFileReader, String, block_size? : Int32, variable? : Bool) -> @ds.IndexedData raise
+
+pub fn read_indexed_data_view(TarFileReader, String, @base.VectorView[@ds.BlockReference], @base.VectorView[Byte], block_size? : Int32, variable? : Bool) -> @ds.IndexedDataView raise
+
+pub fn read_packed_bool_vector_view(TarFileReader, String, @base.PackedBoolVectorView) -> Unit raise
+
+pub fn[T : @ds.PackedValue] read_packed_vector(TarFileReader, String, width~ : Int32) -> @ds.PackedVector[T] raise
+
+pub fn read_range_table(TarFileReader, String, block_size? : Int32) -> @ds.RangeTable raise
+
+pub fn[Data] read_static_graph(TarFileReader, String, (BytesView) -> Data raise, Int32) -> @ds.StaticGraph[Data] raise
+
+pub fn[Data] read_static_rtree(TarFileReader, String, @ds.StaticRTree[Data]) -> @ds.StaticRTree[Data] raise
+
+pub fn[T : Bytewise] read_tar_array(TarFileReader, String, Array[T]) -> Unit raise
+
+pub fn read_tar_bytes(TarFileReader, String) -> Bytes raise
+
+pub fn[T : Bytewise] read_tar_deallocating_vector(TarFileReader, String, @ds.DeallocatingVector[T]) -> Unit raise
+
+pub fn read_tar_string(TarFileReader, String) -> String raise
+
+pub fn[T : Bytewise] read_tar_vector_view(TarFileReader, String, @base.VectorView[T]) -> Unit raise
+
+pub fn unpack_bits(Array[Bool], Int32, Int32, UInt64) -> Unit raise
+
+pub fn write(BufferWriter, &BaseDataLayout) -> Unit
+
+pub fn write_bool_vector(TarFileWriter, String, ArrayView[Bool]) -> Unit raise
+
+pub fn[T : Bytewise] write_buffer_array(BufferWriter, Array[T]) -> Unit
+
+pub fn write_buffer_bytes(BufferWriter, Bytes) -> Unit
+
+pub fn[K, V] write_buffer_map(BufferWriter, @sorted_map.SortedMap[K, V], write_key~ : (BufferWriter, K) -> Unit raise?, write_value~ : (BufferWriter, V) -> Unit raise?) -> Unit raise?
+
+pub fn write_buffer_string(BufferWriter, String) -> Unit
+
+pub fn[T : Bytewise] write_deallocating_vector(TarFileWriter, String, @ds.DeallocatingVector[T]) -> Unit raise
+
+pub fn[Data] write_dynamic_graph(TarFileWriter, String, @ds.DynamicGraph[Data], (Data) -> Array[Byte], Int32) -> Unit raise
+
+pub fn write_indexed_data(TarFileWriter, String, @ds.IndexedData) -> Unit raise
+
+pub fn write_indexed_data_view(TarFileWriter, String, @ds.IndexedDataView) -> Unit raise
+
+pub fn write_packed_bool_vector_view(TarFileWriter, String, @base.PackedBoolVectorView) -> Unit raise
+
+pub fn[T : @ds.PackedValue] write_packed_vector(TarFileWriter, String, @ds.PackedVector[T]) -> Unit raise
+
+pub fn write_range_table(TarFileWriter, String, @ds.RangeTable) -> Unit raise
+
+pub fn[Data] write_static_graph(TarFileWriter, String, @ds.StaticGraph[Data], (Data) -> Array[Byte], Int32) -> Unit raise
+
+pub fn[Data] write_static_rtree(TarFileWriter, String, @ds.StaticRTree[Data]) -> Unit raise
+
+pub fn[T : Bytewise] write_tar_array(TarFileWriter, String, Array[T]) -> Unit raise
+
+pub fn write_tar_bytes(TarFileWriter, String, Bytes) -> Unit raise
+
+pub fn[T : Bytewise] write_tar_deallocating_vector(TarFileWriter, String, @ds.DeallocatingVector[T]) -> Unit raise
+
+pub fn write_tar_string(TarFileWriter, String, String) -> Unit raise
+
+pub fn[T : Bytewise] write_tar_vector_view(TarFileWriter, String, @base.VectorView[T]) -> Unit raise
+
+// Errors
+
+// Types and methods
+pub(all) struct AllocatedRegion {
+  memory_ptr : UInt64
+  layout : &BaseDataLayout
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Block {
+  num_entries : UInt64
+  byte_size : UInt64
+  offset : UInt64
+}
+pub fn Block::default() -> Self
+pub fn Block::new(UInt64, UInt64, UInt64) -> Self
+pub fn Block::with_byte_size(UInt64, UInt64) -> Self
+
+pub struct BufferReader {
+  bytes : Bytes
+  mut position : Int32
+  mut failed : Bool
+}
+pub fn BufferReader::get_position(Self) -> Int32
+pub fn BufferReader::new(Bytes) -> Self
+pub fn BufferReader::read_element_count64(Self) -> UInt64 raise
+pub fn[T : Bytewise] BufferReader::read_into(Self, width? : Int32) -> T raise
+
+pub struct BufferWriter {
+  bytes : Array[Byte]
+}
+pub fn BufferWriter::get_buffer(Self) -> Bytes
+pub fn BufferWriter::new() -> Self
+pub fn BufferWriter::write_element_count64(Self, UInt64) -> Unit
+pub fn[T : Bytewise] BufferWriter::write_from(Self, T) -> Unit
+
+pub struct ContiguousDataLayout {
+  blocks : @sorted_map.SortedMap[DataLayoutName, Block]
+}
+pub fn ContiguousDataLayout::blocks(Self) -> @sorted_map.SortedMap[DataLayoutName, Block]
+pub fn ContiguousDataLayout::get_block(Self, String) -> Block raise
+pub fn ContiguousDataLayout::get_block_entries(Self, String) -> UInt64 raise
+pub fn ContiguousDataLayout::get_block_ptr(Self, UInt64, String) -> UInt64 raise
+pub fn ContiguousDataLayout::get_block_size(Self, String) -> UInt64 raise
+pub fn ContiguousDataLayout::get_size_of_layout(Self) -> UInt64
+pub fn ContiguousDataLayout::has_block(Self, String) -> Bool
+pub fn ContiguousDataLayout::list(Self, String) -> Array[String]
+pub fn ContiguousDataLayout::new() -> Self
+pub fn ContiguousDataLayout::set_block(Self, String, Block) -> Unit
+pub impl BaseDataLayout for ContiguousDataLayout
+
+#derive(Eq)
+pub(all) struct DataLayoutName(String)
+pub impl Compare for DataLayoutName
+
+pub struct DataRange {
+  region : MappedTarFile
+  offset : Int32
+  size : Int32
+}
+pub fn DataRange::bytes(Self) -> ArrayView[Byte] raise
+
+#derive(Eq)
+pub(all) enum Endianness {
+  Unknown
+  Little
+  Big
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct FileEntry {
+  name : String
+  size : Int64
+  offset : Int64
+}
+
+pub struct FileReader {
+  path : String
+  descriptor : Int32
+  fingerprint : FingerprintFlag
+  mut position : Int64
+  mut closed : Bool
+  mut stream_error : @base.ErrorCode?
+}
+pub fn FileReader::close(Self) -> Unit raise
+pub fn FileReader::get_size(Self) -> Int64 raise
+pub fn FileReader::new(String, FingerprintFlag) -> Self raise
+pub fn FileReader::read_and_check_fingerprint(Self) -> Bool raise
+pub fn FileReader::read_bytes(Self, Int32) -> Bytes raise
+pub fn FileReader::read_element_count64(Self) -> UInt64 raise
+pub fn[T : Bytewise] FileReader::read_into(Self, Int32) -> Array[T] raise
+pub fn FileReader::read_line(Self, Int32) -> Bytes raise
+pub fn[T : Bytewise] FileReader::read_one(Self) -> T raise
+pub fn[T : Bytewise] FileReader::read_streaming(Self, UInt64, (T) -> Unit raise) -> Unit raise
+pub fn FileReader::read_vector_size(Self, element_width? : Int32) -> UInt64 raise
+pub fn FileReader::seek(Self, Int64) -> Unit raise
+pub fn FileReader::skip(Self, UInt64, element_width? : Int32) -> Unit raise
+
+pub struct FileWriter {
+  path : String
+  descriptor : Int32
+  fingerprint : FingerprintFlag
+  mut position : Int64
+  mut closed : Bool
+}
+pub fn FileWriter::close(Self) -> Unit raise
+pub fn FileWriter::new(String, FingerprintFlag) -> Self raise
+pub fn FileWriter::seek(Self, Int64) -> Unit raise
+pub fn FileWriter::skip(Self, UInt64, element_width? : Int32) -> Unit raise
+pub fn FileWriter::skip_to_beginning(Self) -> Unit raise
+pub fn FileWriter::write_bytes(Self, BytesView) -> Unit raise
+pub fn FileWriter::write_element_count64(Self, UInt64) -> Unit raise
+pub fn FileWriter::write_fingerprint(Self) -> Unit raise
+pub fn[T : Bytewise] FileWriter::write_from(Self, ArrayView[T]) -> Unit raise
+pub fn[T : Bytewise] FileWriter::write_one(Self, T) -> Unit raise
+
+pub struct FingerPrint {
+  // private fields
+}
+pub fn FingerPrint::from_bytes(Bytes) -> Self?
+pub fn FingerPrint::get_endianness_string(Self) -> String
+pub fn FingerPrint::get_major_version(Self) -> Int32
+pub fn FingerPrint::get_minor_version(Self) -> Int32
+pub fn FingerPrint::get_operating_system(Self) -> OperatingSystem
+pub fn FingerPrint::get_operating_system_string(Self) -> String
+pub fn FingerPrint::get_patch_version(Self) -> Int32
+pub fn FingerPrint::get_pointer_bytes(Self) -> Int32
+pub fn FingerPrint::get_valid() -> Self
+pub fn FingerPrint::is_abi_compatible(Self, Self) -> Bool
+pub fn FingerPrint::is_data_compatible(Self, Self) -> Bool
+pub fn FingerPrint::is_valid(Self) -> Bool
+pub fn FingerPrint::to_bytes(Self) -> Bytes
+pub impl Bytewise for FingerPrint
+
+#derive(Eq)
+pub(all) enum FingerprintFlag {
+  VerifyFingerprint
+  HasNoFingerprint
+  GenerateFingerprint
+}
+
+pub struct IOConfig {
+  mut base_path : String
+  required_input_files : Array[String]
+  optional_input_files : Array[String]
+  output_files : Array[String]
+}
+pub fn IOConfig::copy(Self) -> Self
+pub fn IOConfig::get_missing_files(Self) -> Array[String] raise
+pub fn IOConfig::get_path(Self, String) -> String raise
+pub fn IOConfig::is_required_configured_input(Self, String) -> Bool
+pub fn IOConfig::is_valid(Self) -> Bool raise
+pub fn IOConfig::list_input_files(Self) -> String
+pub fn IOConfig::list_input_files_with_seen(Self, Map[String, Bool]) -> String
+pub fn IOConfig::new(Array[String], Array[String], Array[String]) -> Self
+pub fn IOConfig::use_default_output_names(Self, String) -> Unit
+
+pub struct MappedTarFile {
+  mut view : @base.VectorView[Byte]?
+}
+pub fn MappedTarFile::close(Self) -> Unit
+pub fn MappedTarFile::new() -> Self
+
+#derive(Eq)
+pub(all) enum OperatingSystem {
+  Unknown
+  Linux
+  Windows
+  MacOS
+  FreeBSD
+  Other
+}
+
+pub struct SharedDataIndex {
+  // private fields
+}
+pub fn SharedDataIndex::default() -> Self
+pub fn SharedDataIndex::get_block_entries(Self, String) -> UInt64 raise
+pub fn SharedDataIndex::get_block_ptr(Self, String) -> UInt64 raise
+pub fn SharedDataIndex::get_block_size(Self, String) -> UInt64 raise
+pub fn SharedDataIndex::list(Self, String) -> Array[String]
+pub fn SharedDataIndex::new(Array[AllocatedRegion]) -> Self
+
+pub(all) struct SharedRegion {
+  name : FixedArray[Byte]
+  mut timestamp : UInt64
+  mut proj_id : UInt16
+}
+pub fn SharedRegion::default() -> Self
+pub fn SharedRegion::is_empty(Self) -> Bool
+pub fn SharedRegion::new(String, UInt64, UInt16) -> Self
+
+pub struct SharedRegionRegister {
+  regions : FixedArray[SharedRegion]
+  shm_key_in_use : FixedArray[Bool]
+}
+pub fn SharedRegionRegister::find(Self, String) -> UInt16
+pub fn SharedRegionRegister::find_bytes(Self, Bytes) -> UInt16
+pub fn SharedRegionRegister::get_region(Self, UInt16) -> SharedRegion
+pub fn SharedRegionRegister::list(Self) -> Array[Bytes]
+pub fn SharedRegionRegister::name() -> String
+pub fn SharedRegionRegister::new() -> Self
+pub fn SharedRegionRegister::register(Self, String, UInt16) -> UInt16 raise
+pub fn SharedRegionRegister::release_key(Self, UInt16) -> Unit
+pub fn SharedRegionRegister::reserve_key(Self) -> UInt16 raise
+
+pub struct TarDataLayout {
+  blocks : @sorted_map.SortedMap[DataLayoutName, Block]
+}
+pub fn TarDataLayout::blocks(Self) -> @sorted_map.SortedMap[DataLayoutName, Block]
+pub fn TarDataLayout::get_block(Self, String) -> Block raise
+pub fn TarDataLayout::get_block_entries(Self, String) -> UInt64 raise
+pub fn TarDataLayout::get_block_ptr(Self, UInt64, String) -> UInt64 raise
+pub fn TarDataLayout::get_block_size(Self, String) -> UInt64 raise
+pub fn TarDataLayout::get_size_of_layout(Self) -> UInt64
+pub fn TarDataLayout::has_block(Self, String) -> Bool
+pub fn TarDataLayout::list(Self, String) -> Array[String]
+pub fn TarDataLayout::new() -> Self
+pub fn TarDataLayout::set_block(Self, String, Block) -> Unit
+pub impl BaseDataLayout for TarDataLayout
+
+pub struct TarFileReader {
+  file : FileReader
+  index : @tar.TarIndex
+}
+pub fn TarFileReader::close(Self) -> Unit raise
+pub fn TarFileReader::list(Self) -> Array[FileEntry]
+pub fn TarFileReader::new(String, FingerprintFlag) -> Self raise
+pub fn TarFileReader::read_element_count64(Self, String) -> UInt64 raise
+pub fn TarFileReader::read_entry_bytes(Self, String) -> Bytes raise
+pub fn[T : Bytewise] TarFileReader::read_into(Self, String, count? : Int32) -> Array[T] raise
+pub fn[T : Bytewise] TarFileReader::read_one(Self, String) -> T raise
+pub fn[T : Bytewise] TarFileReader::read_streaming(Self, String, (T) -> Unit raise) -> Unit raise
+
+pub struct TarFileWriter {
+  file : FileWriter
+  writer : @tar.TarWriter
+  mut finished : Bool
+  mut failed : Bool
+}
+pub fn TarFileWriter::close(Self) -> Unit raise
+pub fn TarFileWriter::finish(Self) -> Unit raise
+pub fn TarFileWriter::new(String, FingerprintFlag) -> Self raise
+pub fn TarFileWriter::write_bytes_entry(Self, String, Bytes) -> Unit raise
+pub fn TarFileWriter::write_element_count64(Self, String, UInt64) -> Unit raise
+pub fn[T : Bytewise] TarFileWriter::write_from(Self, String, ArrayView[T]) -> Unit raise
+pub fn[T : Bytewise] TarFileWriter::write_one(Self, String, T) -> Unit raise
+pub fn[T : Bytewise] TarFileWriter::write_streaming(Self, String, UInt64, () -> T raise) -> Unit raise
+
+// Type aliases
+pub type DataMap = Map[String, DataRange]
+
+pub type NamedBlock = (String, Block)
+
+pub type ProjID = UInt16
+
+pub type RegionID = UInt16
+
+// Traits
+pub(open) trait BaseDataLayout {
+  fn blocks(Self) -> @sorted_map.SortedMap[DataLayoutName, Block]
+  fn set_block(Self, String, Block) -> Unit = _
+  fn get_block(Self, String) -> Block raise = _
+  fn get_block_entries(Self, String) -> UInt64 raise = _
+  fn get_block_size(Self, String) -> UInt64 raise = _
+  fn has_block(Self, String) -> Bool = _
+  fn list(Self, String) -> Array[String] = _
+  fn get_block_ptr(Self, UInt64, String) -> UInt64 raise
+  fn get_size_of_layout(Self) -> UInt64
+}
+
+pub(open) trait BlockElement {
+  fn byte_size(Self?) -> UInt64
+}
+pub impl BlockElement for Bool
+pub impl BlockElement for Byte
+pub impl BlockElement for Int32
+pub impl BlockElement for Int16
+pub impl BlockElement for Int64
+pub impl BlockElement for UInt32
+pub impl BlockElement for UInt16
+pub impl BlockElement for UInt64
+pub impl BlockElement for Float
+pub impl BlockElement for Double
+
+pub(open) trait Bytewise {
+  fn byte_width() -> Int32
+  fn to_bytes(Self) -> Bytes
+  fn from_bytes(BytesView) -> Self raise
+}
+pub impl Bytewise for Bool
+pub impl Bytewise for Byte
+pub impl Bytewise for Int32
+pub impl Bytewise for Int16
+pub impl Bytewise for Int64
+pub impl Bytewise for UInt32
+pub impl Bytewise for UInt16
+pub impl Bytewise for UInt64
+pub impl Bytewise for Float
+pub impl Bytewise for Double
+pub impl[T : Bytewise] Bytewise for FixedArray[T]
+pub impl[T : Bytewise] Bytewise for Array[T]

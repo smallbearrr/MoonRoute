@@ -1,0 +1,417 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/mld_data"
+
+import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/io",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub const INVALID_BOUNDARY_OFFSET : UInt64 = 18446744073709551615
+
+pub const INVALID_VALUE_OFFSET : UInt64 = 18446744073709551615
+
+pub fn default_dynamic_edge_based_graph_edge() -> @ds.InputEdge[EdgeBasedGraphEdgeData]
+
+pub fn dynamic_edge_based_graph_edge(UInt32, UInt32, data? : EdgeBasedGraphEdgeData) -> @ds.InputEdge[EdgeBasedGraphEdgeData]
+
+pub fn dynamic_edge_based_graph_edge_less(@ds.InputEdge[EdgeBasedGraphEdgeData], @ds.InputEdge[EdgeBasedGraphEdgeData]) -> Bool
+
+pub fn graph_to_edges(DynamicEdgeBasedGraph) -> Array[@model.EdgeBasedEdge]
+
+pub fn load_edge_based_graph(String) -> DynamicEdgeBasedGraph raise
+
+pub fn[OutputEdge : EdgeBasedGraphReaderOutput] prepare_edges_for_usage_in_graph(ArrayView[@model.EdgeBasedEdge]) -> Array[OutputEdge]
+
+pub fn[Partition : PartitionStatistics, Storage : CellStorageStatistics] print_cell_statistics(Partition, Storage) -> Unit
+
+pub fn[T : PartitionerSerialization] read(@io.TarFileReader, String, T) -> Unit raise
+
+pub fn[T : CellMetricSerialization] read_cell_metric(@io.TarFileReader, String, T) -> Unit raise
+
+pub fn[T : CellMetricSerialization] read_cell_metrics(String, Map[String, Array[T]]) -> Unit raise
+
+pub fn read_cell_storage(@io.TarFileReader, String, CellStorageImpl) -> Unit raise
+
+pub fn read_cell_storage_view(@io.TarFileReader, String, CellStorageView) -> Unit raise
+
+pub fn[T : PartitionerSerialization] read_cells(String, T) -> Unit raise
+
+pub fn read_customizer_graph(@io.TarFileReader, String, CustomizerMultiLevelGraph) -> Unit raise
+
+pub fn read_customizer_graph_file(String, CustomizerMultiLevelGraph, @ref.Ref[UInt32]) -> Unit raise
+
+pub fn read_graph(String, MultiLevelGraph[EdgeBasedGraphEdgeData], @ref.Ref[UInt32]) -> Unit raise
+
+pub fn[T : PartitionerSerialization] read_partition(String, T) -> Unit raise
+
+pub fn split_bidirectional_edges(ArrayView[@model.EdgeBasedEdge]) -> Array[@model.EdgeBasedEdge]
+
+pub fn[T : PartitionerSerialization] write(@io.TarFileWriter, String, T) -> Unit raise
+
+pub fn[T : CellMetricSerialization] write_cell_metric(@io.TarFileWriter, String, T) -> Unit raise
+
+pub fn[T : CellMetricSerialization] write_cell_metrics(String, Map[String, Array[T]]) -> Unit raise
+
+pub fn write_cell_storage(@io.TarFileWriter, String, CellStorageImpl) -> Unit raise
+
+pub fn write_cell_storage_view(@io.TarFileWriter, String, CellStorageView) -> Unit raise
+
+pub fn[T : PartitionerSerialization] write_cells(String, T) -> Unit raise
+
+pub fn write_customizer_graph(@io.TarFileWriter, String, CustomizerMultiLevelGraph) -> Unit raise
+
+pub fn write_customizer_graph_file(String, CustomizerMultiLevelGraph, UInt32) -> Unit raise
+
+pub fn write_graph(String, MultiLevelGraph[EdgeBasedGraphEdgeData], UInt32) -> Unit raise
+
+pub fn[T : PartitionerSerialization] write_partition(String, T) -> Unit raise
+
+// Errors
+
+// Types and methods
+pub struct Cell {
+  // private fields
+}
+pub fn Cell::get_destination_nodes(Self) -> ArrayView[UInt32]
+pub fn Cell::get_in_distance(Self, UInt32) -> CellRange[@base.Alias[Float, @base.EdgeDistanceTag]]
+pub fn Cell::get_in_duration(Self, UInt32) -> CellRange[@base.Alias[Int32, @base.EdgeDurationTag]]
+pub fn Cell::get_in_weight(Self, UInt32) -> CellRange[@base.Alias[Int32, @base.EdgeWeightTag]]
+pub fn Cell::get_number_of_destination_nodes(Self) -> UInt32
+pub fn Cell::get_number_of_source_nodes(Self) -> UInt32
+pub fn Cell::get_out_distance(Self, UInt32) -> CellRange[@base.Alias[Float, @base.EdgeDistanceTag]]
+pub fn Cell::get_out_duration(Self, UInt32) -> CellRange[@base.Alias[Int32, @base.EdgeDurationTag]]
+pub fn Cell::get_out_weight(Self, UInt32) -> CellRange[@base.Alias[Int32, @base.EdgeWeightTag]]
+pub fn Cell::get_source_nodes(Self) -> ArrayView[UInt32]
+pub fn Cell::new(CellData, @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]], @base.VectorView[UInt32], @base.VectorView[UInt32]) -> Self
+pub fn Cell::unfilled(CellData, @base.VectorView[UInt32], @base.VectorView[UInt32]) -> Self
+
+pub(all) struct CellData {
+  mut value_offset : UInt64
+  mut source_boundary_offset : UInt64
+  mut destination_boundary_offset : UInt64
+  mut num_source_nodes : UInt32
+  mut num_destination_nodes : UInt32
+}
+pub fn CellData::new() -> Self
+pub impl @io.Bytewise for CellData
+
+#alias(CellMetric)
+pub(all) struct CellMetricImpl {
+  mut weights : @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]]
+  mut durations : @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]]
+  mut distances : @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]
+  // private fields
+}
+pub fn CellMetricImpl::distances(Self) -> @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]
+pub fn CellMetricImpl::durations(Self) -> @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]]
+pub fn CellMetricImpl::new(weights? : @base.Vector[@base.Alias[Int32, @base.EdgeWeightTag]], durations? : @base.Vector[@base.Alias[Int32, @base.EdgeDurationTag]], distances? : @base.Vector[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Self
+pub fn CellMetricImpl::set_distances(Self, @base.Vector[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Unit
+pub fn CellMetricImpl::set_durations(Self, @base.Vector[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Unit
+pub fn CellMetricImpl::set_weights(Self, @base.Vector[@base.Alias[Int32, @base.EdgeWeightTag]]) -> Unit
+pub fn CellMetricImpl::weights(Self) -> @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]]
+pub impl CellMetricSerialization for CellMetricImpl
+pub impl PartitionerSerialization for CellMetricImpl
+
+pub(all) struct CellMetricView {
+  mut weights : @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]]
+  mut durations : @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]]
+  mut distances : @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]
+}
+pub fn CellMetricView::new(@base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Self
+pub impl CellMetricSerialization for CellMetricView
+pub impl PartitionerSerialization for CellMetricView
+
+pub struct CellRange[T] {
+  values : @base.VectorView[T]
+  start : UInt64
+  stride : Int32
+  count : Int32
+}
+pub fn[T] CellRange::at(Self[T], Int32) -> T raise @base.Exception
+pub fn[T] CellRange::back(Self[T]) -> T
+pub fn[T] CellRange::data(Self[T]) -> ArrayView[T]
+pub fn[T] CellRange::empty(Self[T]) -> Bool
+pub fn[T] CellRange::front(Self[T]) -> T
+#alias("_[_]")
+pub fn[T] CellRange::get(Self[T], Int32) -> T
+pub fn[T] CellRange::is_empty(Self[T]) -> Bool
+pub fn[T] CellRange::iter(Self[T]) -> Iter[T]
+pub fn[T] CellRange::length(Self[T]) -> Int32
+#alias("_[_]=_")
+pub fn[T] CellRange::set(Self[T], Int32, T) -> Unit
+pub fn[T] CellRange::set_at(Self[T], Int32, T) -> Unit raise @base.Exception
+pub fn[T] CellRange::size(Self[T]) -> Int32
+pub fn[T] CellRange::to_array(Self[T]) -> Array[T]
+
+#alias(CellStorage)
+pub struct CellStorageImpl {
+  // private fields
+}
+pub fn[Graph : CellStorageGraph] CellStorageImpl::from_partition(MultiLevelPartitionImpl, Graph) -> Self raise @base.Exception
+pub fn CellStorageImpl::get_cell(Self, CellMetricImpl, Byte, UInt32) -> Cell
+pub fn CellStorageImpl::get_const_cell(Self, CellMetricImpl, Byte, UInt32) -> ConstCell
+pub fn CellStorageImpl::get_unfilled_cell(Self, Byte, UInt32) -> ConstCell
+pub fn CellStorageImpl::make_metric(Self) -> CellMetricImpl raise @base.Exception
+pub fn CellStorageImpl::new() -> Self
+pub fn CellStorageImpl::view(Self) -> CellStorageView
+pub impl CellStorageStatistics for CellStorageImpl
+pub impl PartitionerSerialization for CellStorageImpl
+
+pub struct CellStorageView {
+  // private fields
+}
+pub fn CellStorageView::from_views(@base.VectorView[UInt32], @base.VectorView[UInt32], @base.VectorView[CellData], @base.VectorView[UInt64]) -> Self
+pub fn CellStorageView::get_cell(Self, CellMetricView, Byte, UInt32) -> ConstCell
+pub fn CellStorageView::get_unfilled_cell(Self, Byte, UInt32) -> ConstCell
+pub fn CellStorageView::make_metric(Self) -> CellMetricImpl raise @base.Exception
+pub fn CellStorageView::new() -> Self
+pub impl CellStorageStatistics for CellStorageView
+pub impl PartitionerSerialization for CellStorageView
+
+pub struct ConstCell {
+  // private fields
+}
+pub fn ConstCell::get_destination_nodes(Self) -> ArrayView[UInt32]
+pub fn ConstCell::get_in_distance(Self, UInt32) -> ConstCellRange[@base.Alias[Float, @base.EdgeDistanceTag]]
+pub fn ConstCell::get_in_duration(Self, UInt32) -> ConstCellRange[@base.Alias[Int32, @base.EdgeDurationTag]]
+pub fn ConstCell::get_in_weight(Self, UInt32) -> ConstCellRange[@base.Alias[Int32, @base.EdgeWeightTag]]
+pub fn ConstCell::get_number_of_destination_nodes(Self) -> UInt32
+pub fn ConstCell::get_number_of_source_nodes(Self) -> UInt32
+pub fn ConstCell::get_out_distance(Self, UInt32) -> ConstCellRange[@base.Alias[Float, @base.EdgeDistanceTag]]
+pub fn ConstCell::get_out_duration(Self, UInt32) -> ConstCellRange[@base.Alias[Int32, @base.EdgeDurationTag]]
+pub fn ConstCell::get_out_weight(Self, UInt32) -> ConstCellRange[@base.Alias[Int32, @base.EdgeWeightTag]]
+pub fn ConstCell::get_source_nodes(Self) -> ArrayView[UInt32]
+pub fn ConstCell::new(CellData, @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]], @base.VectorView[UInt32], @base.VectorView[UInt32]) -> Self
+pub fn ConstCell::unfilled(CellData, @base.VectorView[UInt32], @base.VectorView[UInt32]) -> Self
+pub impl CellStatistics for ConstCell
+
+pub struct ConstCellRange[T] {
+  // private fields
+}
+pub fn[T] ConstCellRange::at(Self[T], Int32) -> T raise @base.Exception
+pub fn[T] ConstCellRange::back(Self[T]) -> T
+pub fn[T] ConstCellRange::data(Self[T]) -> ArrayView[T]
+pub fn[T] ConstCellRange::empty(Self[T]) -> Bool
+pub fn[T] ConstCellRange::front(Self[T]) -> T
+#alias("_[_]")
+pub fn[T] ConstCellRange::get(Self[T], Int32) -> T
+pub fn[T] ConstCellRange::is_empty(Self[T]) -> Bool
+pub fn[T] ConstCellRange::iter(Self[T]) -> Iter[T]
+pub fn[T] ConstCellRange::length(Self[T]) -> Int32
+pub fn[T] ConstCellRange::size(Self[T]) -> Int32
+pub fn[T] ConstCellRange::to_array(Self[T]) -> Array[T]
+
+#alias(MultiLevelEdgeBasedGraphView)
+pub struct CustomizerMultiLevelGraph {
+  mut graph : MultiLevelGraph[EdgeBasedGraphEdgeData]
+  mut node_weights : @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]]
+  mut node_durations : @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]]
+  mut node_distances : @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]
+  mut is_forward_edge : @base.VectorView[Bool]
+  mut is_backward_edge : @base.VectorView[Bool]
+}
+pub fn CustomizerMultiLevelGraph::from_arrays(@base.VectorView[@ds.NodeArrayEntry], @base.VectorView[@ds.EdgeArrayEntry[EdgeBasedGraphEdgeData]], @base.VectorView[Byte], @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]], @base.VectorView[Bool], @base.VectorView[Bool]) -> Self
+pub fn CustomizerMultiLevelGraph::from_partitioner_graph(MultiLevelGraph[EdgeBasedGraphEdgeData], @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Self
+pub fn CustomizerMultiLevelGraph::get_node_distance(Self, UInt32) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn CustomizerMultiLevelGraph::get_node_duration(Self, UInt32) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn CustomizerMultiLevelGraph::get_node_weight(Self, UInt32) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn CustomizerMultiLevelGraph::graph(Self) -> MultiLevelGraph[EdgeBasedGraphEdgeData]
+pub fn CustomizerMultiLevelGraph::is_backward_edge(Self, UInt32) -> Bool
+pub fn CustomizerMultiLevelGraph::is_forward_edge(Self, UInt32) -> Bool
+pub fn CustomizerMultiLevelGraph::new(MultiLevelGraph[EdgeBasedGraphEdgeData], @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]], @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]], @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Self
+pub impl PartitionerSerialization for CustomizerMultiLevelGraph
+
+pub struct DynamicEdgeBasedGraph {
+  graph : @ds.DynamicGraph[EdgeBasedGraphEdgeData]
+  mut connectivity_checksum : UInt32
+}
+pub fn DynamicEdgeBasedGraph::begin_edges(Self, UInt32) -> Int32
+pub fn DynamicEdgeBasedGraph::delete_edge(Self, UInt32, Int32) -> Unit
+pub fn DynamicEdgeBasedGraph::delete_edges_to(Self, UInt32, UInt32) -> Int32
+pub fn DynamicEdgeBasedGraph::end_edges(Self, UInt32) -> Int32
+pub fn DynamicEdgeBasedGraph::filter(Self, (UInt32) -> Bool) -> @ds.DynamicGraph[EdgeBasedGraphEdgeData]
+pub fn DynamicEdgeBasedGraph::find_edge(Self, UInt32, UInt32) -> UInt32
+pub fn DynamicEdgeBasedGraph::find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
+pub fn DynamicEdgeBasedGraph::find_edge_indicate_if_reverse(Self, UInt32, UInt32) -> (UInt32, Bool)
+pub fn DynamicEdgeBasedGraph::find_smallest_edge(Self, UInt32, UInt32) -> UInt32
+pub fn DynamicEdgeBasedGraph::from_edges(UInt32, ArrayView[@ds.InputEdge[EdgeBasedGraphEdgeData]], connectivity_checksum? : UInt32) -> Self
+pub fn DynamicEdgeBasedGraph::get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+pub fn DynamicEdgeBasedGraph::get_directed_out_degree(Self, UInt32) -> Int32
+pub fn DynamicEdgeBasedGraph::get_edge_capacity(Self) -> Int32
+pub fn DynamicEdgeBasedGraph::get_edge_data(Self, UInt32) -> EdgeBasedGraphEdgeData
+pub fn DynamicEdgeBasedGraph::get_number_of_edges(Self) -> Int32
+pub fn DynamicEdgeBasedGraph::get_number_of_nodes(Self) -> Int32
+pub fn DynamicEdgeBasedGraph::get_out_degree(Self, UInt32) -> Int32
+pub fn DynamicEdgeBasedGraph::get_target(Self, UInt32) -> UInt32
+pub fn DynamicEdgeBasedGraph::insert_edge(Self, UInt32, UInt32, EdgeBasedGraphEdgeData) -> UInt32 raise @base.Exception
+pub fn DynamicEdgeBasedGraph::insert_node(Self) -> UInt32
+pub fn DynamicEdgeBasedGraph::is_dummy(Self, Int32) -> Bool
+pub fn DynamicEdgeBasedGraph::make_dummy(Self, Int32) -> Unit
+pub fn DynamicEdgeBasedGraph::new() -> Self
+pub fn DynamicEdgeBasedGraph::new_with_edge_limit(UInt32, Int32) -> Self
+pub fn DynamicEdgeBasedGraph::renumber(Self, ArrayView[UInt32]) -> Unit raise @base.Exception
+pub fn DynamicEdgeBasedGraph::set_connectivity_checksum(Self, UInt32) -> Unit
+pub fn DynamicEdgeBasedGraph::set_target(Self, UInt32, UInt32) -> Unit
+pub fn DynamicEdgeBasedGraph::with_nodes(UInt32, connectivity_checksum? : UInt32) -> Self
+pub impl CellStorageGraph for DynamicEdgeBasedGraph
+
+pub(all) struct EdgeBasedGraphEdgeData {
+  base : @model.EdgeData
+}
+pub fn EdgeBasedGraphEdgeData::copy(Self) -> Self
+pub fn EdgeBasedGraphEdgeData::from_base(@model.EdgeData) -> Self
+pub fn EdgeBasedGraphEdgeData::is_unidirectional(Self) -> Bool
+pub fn EdgeBasedGraphEdgeData::new() -> Self
+pub fn EdgeBasedGraphEdgeData::with_values(UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Int32, @base.EdgeDurationTag], Bool, Bool) -> Self
+pub impl @ds.DynamicGraphDirection for EdgeBasedGraphEdgeData
+pub impl @ds.DynamicGraphWeight for EdgeBasedGraphEdgeData
+
+pub(all) struct LevelData {
+  mut num_level : UInt32
+  mut lidx_to_offset : Array[Byte]
+  mut lidx_to_mask : Array[UInt64]
+  mut bit_to_level : Array[Byte]
+  mut lidx_to_children_offsets : Array[UInt32]
+}
+
+pub struct MultiLevelGraph[Data] {
+  mut super_graph : @ds.StaticGraph[Data]
+  mut node_to_edge_offset : @base.VectorView[Byte]
+  mut connectivity_checksum : UInt32
+}
+pub fn[Data] MultiLevelGraph::begin_border_edges(Self[Data], Byte, UInt32) -> UInt32
+pub fn[Data] MultiLevelGraph::begin_edges(Self[Data], UInt32) -> UInt32
+pub fn[Data] MultiLevelGraph::data(Self[Data]) -> (@base.VectorView[@ds.NodeArrayEntry], @base.VectorView[@ds.EdgeArrayEntry[Data]], @base.VectorView[Byte], UInt32)
+pub fn[Data] MultiLevelGraph::empty() -> Self[Data]
+pub fn[Data] MultiLevelGraph::end_edges(Self[Data], UInt32) -> UInt32
+pub fn[Data] MultiLevelGraph::find_edge(Self[Data], UInt32, UInt32) -> UInt32
+pub fn[Data] MultiLevelGraph::from_arrays(Array[@ds.NodeArrayEntry], Array[@ds.EdgeArrayEntry[Data]], Array[Byte]) -> Self[Data]
+pub fn[Data] MultiLevelGraph::get_adjacent_edge_range(Self[Data], UInt32) -> @base.IntegerRange
+pub fn[Data] MultiLevelGraph::get_border_edge_range(Self[Data], Byte, UInt32) -> @base.IntegerRange
+pub fn[Data] MultiLevelGraph::get_edge_data(Self[Data], UInt32) -> Data
+pub fn[Data] MultiLevelGraph::get_internal_edge_range(Self[Data], Byte, UInt32) -> @base.IntegerRange
+pub fn[Data] MultiLevelGraph::get_max_border_node_id(Self[Data]) -> UInt32
+pub fn[Data] MultiLevelGraph::get_number_of_edges(Self[Data]) -> Int32
+pub fn[Data] MultiLevelGraph::get_number_of_levels(Self[Data]) -> Byte
+pub fn[Data] MultiLevelGraph::get_number_of_nodes(Self[Data]) -> Int32
+pub fn[Data] MultiLevelGraph::get_target(Self[Data], UInt32) -> UInt32
+pub fn[Data] MultiLevelGraph::new(MultiLevelPartitionImpl, UInt32, ArrayView[@ds.InputEdge[Data]]) -> Self[Data]
+pub fn[Data] MultiLevelGraph::read(@ds.ArchiveReader, String, (BytesView) -> Data raise, Int32) -> Self[Data] raise
+pub fn[Data] MultiLevelGraph::write(Self[Data], @ds.ArchiveWriter, String, (Data) -> Array[Byte], Int32) -> Unit raise
+pub impl PartitionerSerialization for MultiLevelGraph[EdgeBasedGraphEdgeData]
+
+#alias(MultiLevelPartition)
+pub struct MultiLevelPartitionImpl {
+  // private fields
+}
+pub fn MultiLevelPartitionImpl::begin_children(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionImpl::end_children(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionImpl::from_partitions(ArrayView[ArrayView[UInt32]], ArrayView[UInt32]) -> Self raise @base.Exception
+pub fn MultiLevelPartitionImpl::get_cell(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionImpl::get_highest_different_level(Self, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionImpl::get_number_of_cells(Self, Byte) -> UInt32
+pub fn MultiLevelPartitionImpl::get_number_of_levels(Self) -> Byte
+pub fn MultiLevelPartitionImpl::get_query_level(Self, UInt32, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionImpl::new() -> Self
+pub impl PartitionStatistics for MultiLevelPartitionImpl
+pub impl PartitionStorage for MultiLevelPartitionImpl
+pub impl PartitionerSerialization for MultiLevelPartitionImpl
+
+pub struct MultiLevelPartitionView {
+  // private fields
+}
+pub fn MultiLevelPartitionView::begin_children(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionView::empty() -> Self
+pub fn MultiLevelPartitionView::end_children(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionView::get_cell(Self, Byte, UInt32) -> UInt32
+pub fn MultiLevelPartitionView::get_highest_different_level(Self, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionView::get_number_of_cells(Self, Byte) -> UInt32
+pub fn MultiLevelPartitionView::get_number_of_levels(Self) -> Byte
+pub fn MultiLevelPartitionView::get_query_level(Self, UInt32, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionView::new(LevelData?, @base.VectorView[UInt64], @base.VectorView[UInt32]) -> Self
+pub impl PartitionStatistics for MultiLevelPartitionView
+pub impl PartitionStorage for MultiLevelPartitionView
+pub impl PartitionerSerialization for MultiLevelPartitionView
+
+// Type aliases
+pub using @model {type EdgeData as Base}
+
+pub type BoundaryOffset = UInt64
+
+pub type BoundarySize = UInt32
+
+pub type DynamicEdgeBasedGraphBase = @ds.DynamicGraph[EdgeBasedGraphEdgeData]
+
+pub type DynamicEdgeBasedGraphEdge = @ds.InputEdge[EdgeBasedGraphEdgeData]
+
+pub type DynamicEdgeBasedGraphEdgeBase = @ds.InputEdge[EdgeBasedGraphEdgeData]
+
+pub using @ds {type EdgeArrayEntry}
+
+pub using @model {type EdgeData as EdgeBasedGraphEdgeDataBase}
+
+pub type EdgeOffset = Byte
+
+pub type LevelDataPtr = LevelData?
+
+pub type MultiLevelEdgeBasedGraph = MultiLevelGraph[EdgeBasedGraphEdgeData]
+
+pub using @ds {type NodeArrayEntry}
+
+pub using @ds {type StaticGraph as SuperT}
+
+pub type ValueOffset = UInt64
+
+pub using @base {type VectorView as Vector}
+
+// Traits
+pub trait CellMetricSerialization {
+  fn empty() -> Self
+  fn weights(Self) -> @base.VectorView[@base.Alias[Int32, @base.EdgeWeightTag]]
+  fn durations(Self) -> @base.VectorView[@base.Alias[Int32, @base.EdgeDurationTag]]
+  fn distances(Self) -> @base.VectorView[@base.Alias[Float, @base.EdgeDistanceTag]]
+  fn load_weights(Self, Array[@base.Alias[Int32, @base.EdgeWeightTag]]) -> Unit raise @base.Exception
+  fn load_durations(Self, Array[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Unit raise @base.Exception
+  fn load_distances(Self, Array[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Unit raise @base.Exception
+}
+
+pub(open) trait CellStatistics {
+  fn source_nodes(Self) -> Array[UInt32]
+  fn destination_nodes(Self) -> Array[UInt32]
+}
+
+pub(open) trait CellStorageGraph {
+  fn get_number_of_nodes(Self) -> Int32
+  fn for_each_adjacent_edge(Self, UInt32, (UInt32, Bool, Bool) -> Unit) -> Unit
+}
+
+pub(open) trait CellStorageStatistics {
+  fn unfilled_cell(Self, Int32, UInt32) -> &CellStatistics
+}
+
+pub(open) trait EdgeBasedGraphReaderOutput {
+  fn from_edge(UInt32, UInt32, @model.EdgeData) -> Self
+}
+pub impl EdgeBasedGraphReaderOutput for @ds.InputEdge[EdgeBasedGraphEdgeData]
+pub impl EdgeBasedGraphReaderOutput for @model.EdgeBasedEdge
+
+pub(open) trait PartitionStatistics {
+  fn number_of_levels(Self) -> Int32
+  fn number_of_cells(Self, Int32) -> UInt32
+}
+
+pub trait PartitionStorage {
+  fn level_data(Self) -> LevelData?
+  fn partition(Self) -> ArrayView[UInt64]
+  fn children(Self) -> ArrayView[UInt32]
+  fn load(Self, LevelData, Array[UInt64], Array[UInt32]) -> Unit raise @base.Exception
+}
+
+pub(open) trait PartitionerSerialization {
+  fn read_archive(Self, @io.TarFileReader, String) -> Unit raise
+  fn write_archive(Self, @io.TarFileWriter, String) -> Unit raise
+}

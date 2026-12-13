@@ -8,5 +8,3 @@ import {
 import {
   "smallbearrr/moonroute/lib/sys",
 } for "test"
-
-supported_targets = "native"

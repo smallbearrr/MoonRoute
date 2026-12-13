@@ -1,5 +1,3 @@
-supported_targets = "native"
-
 import {
   "moonbitlang/core/bench",
   "moonbitlang/core/encoding/utf8",
@@ -13,3 +11,12 @@ import {
   "smallbearrr/moonroute/src/mld_data",
   "smallbearrr/moonroute/src/model",
 }
+
+options(
+  targets: {
+    "shared_memory_test.mbt": [ "native" ],
+    "shared_monitor_wbtest.mbt": [ "native" ],
+    "storage_native_wbtest.mbt": [ "native" ],
+    "view_factory_wbtest.mbt": [ "native" ],
+  },
+)

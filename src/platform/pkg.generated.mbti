@@ -1,0 +1,73 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/platform"
+
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/src/base",
+}
+
+// Values
+pub fn dump_memory_stats() -> Unit
+
+pub fn hardware_concurrency() -> UInt32
+
+pub fn is_stdout_atty() -> Bool
+
+pub fn[T : Bytewise] mmap_file(String) -> @base.VectorView[T] raise
+
+pub fn[T : Bytewise] mmap_file_new(String, Int64) -> MappedFile[T] raise
+
+pub fn[T : Bytewise] mmap_file_readwrite(String) -> MappedFile[T] raise
+
+pub fn peak_ram_used_in_bytes() -> UInt64
+
+pub fn timer_min(Int64, Int64) -> Int64
+
+pub fn timer_msec(Int64, Int64) -> Double
+
+pub fn timer_nsec(Int64, Int64) -> Int64
+
+pub fn timer_sec(Int64, Int64) -> Double
+
+pub fn timer_usec(Int64, Int64) -> Int64
+
+// Errors
+
+// Types and methods
+pub struct MappedFile[T] {
+  // private fields
+}
+pub fn[T : Bytewise] MappedFile::close(Self[T]) -> Unit raise
+pub fn[T : Bytewise] MappedFile::flush(Self[T]) -> Unit raise
+pub fn[T] MappedFile::view(Self[T]) -> @base.VectorView[T]
+
+pub struct Timer {
+  start : @bench.Timestamp
+  elapsed_microseconds : Double
+}
+pub fn Timer::min(Self) -> Int64
+pub fn Timer::msec(Self) -> Double
+pub fn Timer::nsec(Self) -> Int64
+pub fn Timer::sec(Self) -> Double
+pub fn Timer::start() -> Self
+pub fn Timer::stop(Self) -> Self
+pub fn Timer::usec(Self) -> Int64
+
+// Type aliases
+
+// Traits
+pub(open) trait Bytewise {
+  fn byte_width() -> Int32
+  fn to_bytes(Self) -> Bytes
+  fn from_bytes(BytesView) -> Self raise
+}
+pub impl Bytewise for Bool
+pub impl Bytewise for Byte
+pub impl Bytewise for Int32
+pub impl Bytewise for Int16
+pub impl Bytewise for Int64
+pub impl Bytewise for UInt32
+pub impl Bytewise for UInt16
+pub impl Bytewise for UInt64
+pub impl Bytewise for Float
+pub impl Bytewise for Double

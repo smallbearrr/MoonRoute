@@ -9,4 +9,6 @@ import {
   "moonbitlang/core/json",
 }
 
-supported_targets = "native"
+options(
+  targets: { "timezoner_native_test.mbt": [ "native" ] },
+)

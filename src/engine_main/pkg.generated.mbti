@@ -1,0 +1,106 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_main"
+
+import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/storage",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub(all) enum Algorithm {
+  CH
+  MLD
+}
+
+pub struct DataFacadeFactory[Facade] {
+  // private fields
+}
+pub fn[Facade] DataFacadeFactory::default() -> Self[Facade]
+pub fn[Facade] DataFacadeFactory::get(Self[Facade], @engine_api.BaseParameters) -> Facade?
+pub fn[Facade] DataFacadeFactory::get_tile(Self[Facade], @engine_api.TileParameters) -> Facade?
+pub fn[Allocator : @engine_datafacade.ContiguousBlockAllocator, Facade] DataFacadeFactory::new(Allocator, (Allocator, String, Int32) -> Facade raise, algorithm~ : @engine_types.Algorithm) -> Self[Facade] raise
+pub fn[Allocator : @engine_datafacade.ContiguousBlockAllocator, Facade] DataFacadeFactory::new_without_exclude_flags(Allocator, (Allocator, String, Int32) -> Facade raise) -> Self[Facade] raise
+
+pub struct DataWatchdog[Facade] {
+  // private fields
+}
+pub fn[Facade] DataWatchdog::close(Self[Facade]) -> Unit raise
+pub fn[Facade] DataWatchdog::get(Self[Facade], @engine_api.BaseParameters) -> Facade? raise
+pub fn[Facade] DataWatchdog::get_tile(Self[Facade], @engine_api.TileParameters) -> Facade? raise
+pub fn DataWatchdog::new_ch(String) -> Self[@engine_datafacade.ContiguousInternalMemoryDataFacade[@engine_datafacade.ContiguousInternalMemoryCHAlgorithmDataFacade]] raise
+pub fn DataWatchdog::new_mld(String) -> Self[@engine_datafacade.ContiguousInternalMemoryDataFacade[@engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade]] raise
+
+pub struct Engine {
+  // private fields
+}
+pub fn Engine::close(Self) -> Unit raise
+pub fn Engine::new(EngineConfig) -> Self raise
+pub impl EngineInterface for Engine
+
+pub(all) struct EngineConfig {
+  mut storage_config : @storage.StorageConfig
+  mut max_locations_trip : Int32
+  mut max_locations_viaroute : Int32
+  mut max_locations_distance_table : Int32
+  mut max_locations_map_matching : Int32
+  mut max_locations_nearest : Int32
+  mut max_radius_map_matching : Double
+  mut max_results_nearest : Int32
+  mut default_radius : Double
+  mut max_alternatives : Int32
+  mut use_shared_memory : Bool
+  mut memory_file : String
+  mut use_mmap : Bool
+  mut algorithm : Algorithm
+  mut disable_feature_dataset : Array[@base.FeatureDataset]
+  mut verbosity : String
+  mut dataset_name : String
+}
+pub fn EngineConfig::is_valid(Self) -> Bool raise
+pub fn EngineConfig::new() -> Self
+
+pub struct ExternalProvider[Facade] {
+  // private fields
+}
+pub fn[Facade] ExternalProvider::new(@storage.StorageConfig, (@engine_datafacade.MMapMemoryAllocator, String, Int32) -> Facade raise, algorithm~ : @engine_types.Algorithm) -> Self[Facade] raise
+pub impl[Facade : @engine_datafacade.BaseDataFacade] DataFacadeProvider for ExternalProvider[Facade]
+
+pub struct ImmutableProvider[Facade] {
+  // private fields
+}
+pub fn[Facade] ImmutableProvider::new(@storage.StorageConfig, (@engine_datafacade.ProcessMemoryAllocator, String, Int32) -> Facade raise, algorithm~ : @engine_types.Algorithm) -> Self[Facade] raise
+pub impl[Facade : @engine_datafacade.BaseDataFacade] DataFacadeProvider for ImmutableProvider[Facade]
+
+pub struct WatchingProvider[Facade] {
+  // private fields
+}
+pub fn[Facade] WatchingProvider::close(Self[Facade]) -> Unit raise
+pub fn[Facade] WatchingProvider::new(String, @engine_types.Algorithm, (&@engine_datafacade.ContiguousBlockAllocator, String, Int32) -> Facade raise) -> Self[Facade] raise
+pub impl[Facade : @engine_datafacade.BaseDataFacade] DataFacadeProvider for WatchingProvider[Facade]
+
+// Type aliases
+pub using @engine_datafacade {type ContiguousInternalMemoryDataFacade as Facade}
+
+// Traits
+pub(open) trait DataFacadeProvider {
+  fn get(Self, @engine_api.BaseParameters) -> &@engine_datafacade.BaseDataFacade? raise
+  fn get_tile(Self, @engine_api.TileParameters) -> &@engine_datafacade.BaseDataFacade? raise
+}
+
+pub(open) trait EngineInterface {
+  fn close(Self) -> Unit raise
+  fn route(Self, @engine_api.RouteParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+  fn table(Self, @engine_api.TableParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+  fn nearest(Self, @engine_api.NearestParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+  fn trip(Self, @engine_api.TripParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+  fn matching(Self, @engine_api.MatchParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+  fn tile(Self, @engine_api.TileParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+}

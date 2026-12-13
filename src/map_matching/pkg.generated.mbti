@@ -1,0 +1,93 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/map_matching"
+
+import {
+  "smallbearrr/moonroute/src/engine_types",
+}
+
+// Values
+pub const INVALID_STATE : UInt64 = 18446744073709551615
+
+#alias(IMPOSSIBLE_LOG_PROB)
+pub let impossible_log_prob : Double
+
+pub let log_2_pi : Double
+
+#alias(MINIMAL_LOG_PROB)
+pub let minimal_log_prob : Double
+
+// Errors
+
+// Types and methods
+pub struct BayesClassifier[ValueT] {
+  // private fields
+}
+pub fn[ValueT] BayesClassifier::BayesClassifier((ValueT) -> Double raise, (ValueT) -> Double raise, Double) -> Self[ValueT]
+pub fn[ValueT] BayesClassifier::classify(Self[ValueT], ValueT) -> (ClassLabel, Double) raise
+
+pub(all) enum ClassLabel {
+  NEGATIVE
+  POSITIVE
+}
+
+pub(all) struct EmissionLogProbability {
+  mut sigma_z : Double
+  mut log_sigma_z : Double
+}
+pub fn EmissionLogProbability::EmissionLogProbability(Double) -> Self
+pub fn EmissionLogProbability::call(Self, Double) -> Double
+
+pub(all) struct HiddenMarkovModel[CandidateT] {
+  mut viterbi : Array[FixedArray[Double]]
+  mut viterbi_reachable : Array[Array[Bool]]
+  mut parents : Array[Array[(UInt32, UInt32)]]
+  mut path_distances : Array[Array[Float]]
+  mut pruned : Array[Array[Bool]]
+  mut breakage : Array[Bool]
+  candidates_list : Array[Array[CandidateT]]
+  emission_log_probabilities : Array[Array[Double]]
+}
+pub fn[CandidateT] HiddenMarkovModel::HiddenMarkovModel(Array[Array[CandidateT]], Array[Array[Double]]) -> Self[CandidateT]
+pub fn[CandidateT] HiddenMarkovModel::clear(Self[CandidateT], Int32) -> Unit
+pub fn[CandidateT] HiddenMarkovModel::initialize(Self[CandidateT], Int32) -> UInt64
+
+pub(all) struct LaplaceDistribution {
+  mut location : Double
+  mut scale : Double
+}
+pub fn LaplaceDistribution::LaplaceDistribution(Double, Double) -> Self
+pub fn LaplaceDistribution::density(Self, Double) -> Double
+
+pub struct MatchingConfidence {
+  // private fields
+}
+pub fn MatchingConfidence::MatchingConfidence() -> Self
+pub fn MatchingConfidence::call(Self, Float, Float) -> Double
+
+pub(all) struct NormalDistribution {
+  mut mean : Double
+  mut standard_deviation : Double
+}
+pub fn NormalDistribution::NormalDistribution(Double, Double) -> Self
+pub fn NormalDistribution::density(Self, Double) -> Double
+
+pub(all) struct SubMatching {
+  mut nodes : Array[@engine_types.PhantomNode]
+  mut indices : Array[UInt32]
+  mut alternatives_count : Array[UInt32]
+  mut confidence : Double
+}
+
+pub(all) struct TransitionLogProbability {
+  mut beta : Double
+  mut log_beta : Double
+}
+pub fn TransitionLogProbability::TransitionLogProbability(Double) -> Self
+pub fn TransitionLogProbability::call(Self, Double) -> Double
+
+// Type aliases
+pub type ClassificationT = (ClassLabel, Double)
+
+pub type Density[ValueT] = (ValueT) -> Double raise
+
+// Traits

@@ -54,7 +54,7 @@ fn fixture_config(
 
 ///|
 fn make_osrm_fixture() -> @osrm_api.OSRM raise {
-  @osrm_api.OSRM::new(fixture_config(CH, "ch"))
+  @osrm_api.OSRM::new(fixture_config(@osrm_api.Algorithm::CH, "ch"))
 }
 
 ///|

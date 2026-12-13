@@ -1,0 +1,75 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/osrm_api"
+
+import {
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/engine_main",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/storage",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct OSRM {
+  // private fields
+}
+pub fn OSRM::close(Self) -> Unit raise
+pub fn OSRM::match_request(Self, @engine_api.MatchParameters) -> (@base.Status, @json.Object) raise
+pub fn OSRM::match_with_status(Self, @engine_api.MatchParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn OSRM::nearest(Self, @engine_api.NearestParameters) -> (@base.Status, @json.Object) raise
+pub fn OSRM::nearest_with_status(Self, @engine_api.NearestParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn OSRM::new(@engine_main.EngineConfig) -> Self raise
+pub fn OSRM::route(Self, @engine_api.RouteParameters) -> (@base.Status, @json.Object) raise
+pub fn OSRM::route_with_status(Self, @engine_api.RouteParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn OSRM::table(Self, @engine_api.TableParameters) -> (@base.Status, @json.Object) raise
+pub fn OSRM::table_with_status(Self, @engine_api.TableParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn OSRM::tile(Self, @engine_api.TileParameters) -> (@base.Status, Bytes) raise
+pub fn OSRM::tile_with_status(Self, @engine_api.TileParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn OSRM::trip(Self, @engine_api.TripParameters) -> (@base.Status, @json.Object) raise
+pub fn OSRM::trip_with_status(Self, @engine_api.TripParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+
+// Type aliases
+pub using @engine_main {type Algorithm}
+
+pub using @engine_api {type DestinationType}
+
+pub using @engine_main {type EngineConfig}
+
+pub using @engine_api {type FallbackCoordinateType}
+
+pub using @engine_api {type GapsType}
+
+pub using @engine_api {type GeometriesType}
+
+pub using @engine_api {type MatchParameters}
+
+pub using @engine_api {type NearestParameters}
+
+pub using @engine_api {type OverviewType}
+
+pub using @engine_api {type ResultT}
+
+pub using @engine_api {type RouteAnnotationsType}
+
+pub using @engine_api {type RouteParameters}
+
+pub using @engine_api {type SourceType}
+
+pub using @base {type Status}
+
+pub using @storage {type StorageConfig}
+
+pub using @engine_api {type TableAnnotationsType}
+
+pub using @engine_api {type TableParameters}
+
+pub using @engine_api {type TileParameters}
+
+pub using @engine_api {type TripParameters}
+
+// Traits

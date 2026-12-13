@@ -1,0 +1,120 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/ch_data"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/io",
+}
+
+// Values
+pub fn read(@io.TarFileReader, String, ContractedMetric) -> Unit raise
+
+pub fn read_graph(String, Map[String, ContractedMetric]) -> UInt32 raise
+
+pub fn read_graph_view(String, Map[String, ContractedMetricView]) -> UInt32 raise
+
+pub fn read_view(@io.TarFileReader, String, ContractedMetricView) -> Unit raise
+
+pub fn write(@io.TarFileWriter, String, ContractedMetric) -> Unit raise
+
+pub fn write_graph(String, Map[String, ContractedMetric], UInt32) -> Unit raise
+
+pub fn write_graph_view(String, Map[String, ContractedMetricView], UInt32) -> Unit raise
+
+pub fn write_view(@io.TarFileWriter, String, ContractedMetricView) -> Unit raise
+
+// Errors
+
+// Types and methods
+pub(all) struct ContractedMetric {
+  mut graph : QueryGraph
+  mut edge_filter : @base.Vector[@base.Vector[Bool]]
+}
+
+pub(all) struct ContractedMetricView {
+  mut graph : QueryGraphView
+  mut edge_filter : @base.Vector[@base.VectorView[Bool]]
+}
+
+pub(all) struct EdgeData {
+  mut turn_id : UInt32
+  mut shortcut : Bool
+  mut weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut duration : Int32
+  mut forward : UInt32
+  mut backward : UInt32
+  mut distance : @base.Alias[Float, @base.EdgeDistanceTag]
+}
+pub fn EdgeData::default() -> Self
+pub fn[T : EdgeDataSource] EdgeData::from_other(T) -> Self
+pub fn EdgeData::new(UInt32, Bool, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], Bool, Bool) -> Self
+pub impl @ds.StaticGraphWeight for EdgeData
+
+pub(all) struct QueryEdge {
+  mut source : UInt32
+  mut target : UInt32
+  mut data : EdgeData
+}
+pub fn QueryEdge::default() -> Self
+pub fn QueryEdge::new(UInt32, UInt32, EdgeData) -> Self
+pub impl Compare for QueryEdge
+pub impl Eq for QueryEdge
+
+pub struct QueryGraph {
+  // private fields
+}
+pub fn QueryGraph::begin_edges(Self, UInt32) -> UInt32
+pub fn QueryGraph::empty() -> Self
+pub fn QueryGraph::end_edges(Self, UInt32) -> UInt32
+pub fn QueryGraph::find_edge(Self, UInt32, UInt32) -> UInt32
+pub fn QueryGraph::find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
+pub fn QueryGraph::find_edge_indicate_if_reverse(Self, UInt32, UInt32, reverse? : Bool) -> (UInt32, Bool)
+pub fn QueryGraph::find_smallest_edge(Self, UInt32, UInt32, (EdgeData) -> Bool raise?) -> UInt32 raise?
+pub fn QueryGraph::from_arrays(Array[@ds.NodeArrayEntry], Array[@ds.EdgeArrayEntry[EdgeData]]) -> Self
+pub fn QueryGraph::get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+pub fn QueryGraph::get_edge_data(Self, UInt32) -> EdgeData
+pub fn QueryGraph::get_number_of_edges(Self) -> Int32
+pub fn QueryGraph::get_number_of_nodes(Self) -> Int32
+pub fn QueryGraph::get_out_degree(Self, UInt32) -> Int32
+pub fn QueryGraph::get_target(Self, UInt32) -> UInt32
+pub fn QueryGraph::initialize_from_sorted_edge_range(UInt32, ArrayView[@ds.InputEdge[EdgeData]]) -> Self
+pub fn QueryGraph::new(UInt32, ArrayView[@ds.InputEdge[EdgeData]]) -> Self
+pub fn QueryGraph::read(@ds.ArchiveReader, String, (BytesView) -> EdgeData raise, Int32) -> Self raise
+pub fn QueryGraph::renumber(Self, ArrayView[UInt32]) -> Unit
+pub fn QueryGraph::set_edge_data(Self, UInt32, EdgeData) -> Unit
+pub fn QueryGraph::write(Self, @ds.ArchiveWriter, String, (EdgeData) -> Array[Byte], Int32) -> Unit raise
+
+pub struct QueryGraphView {
+  // private fields
+}
+pub fn QueryGraphView::begin_edges(Self, UInt32) -> UInt32
+pub fn QueryGraphView::empty() -> Self
+pub fn QueryGraphView::end_edges(Self, UInt32) -> UInt32
+pub fn QueryGraphView::find_edge(Self, UInt32, UInt32) -> UInt32
+pub fn QueryGraphView::find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
+pub fn QueryGraphView::find_edge_indicate_if_reverse(Self, UInt32, UInt32, reverse? : Bool) -> (UInt32, Bool)
+pub fn QueryGraphView::find_smallest_edge(Self, UInt32, UInt32, (EdgeData) -> Bool raise?) -> UInt32 raise?
+pub fn QueryGraphView::from_views(@base.VectorView[@ds.NodeArrayEntry], @base.VectorView[@ds.EdgeArrayEntry[EdgeData]]) -> Self
+pub fn QueryGraphView::get_adjacent_edge_range(Self, UInt32) -> @base.IntegerRange
+pub fn QueryGraphView::get_edge_data(Self, UInt32) -> EdgeData
+pub fn QueryGraphView::get_number_of_edges(Self) -> Int32
+pub fn QueryGraphView::get_number_of_nodes(Self) -> Int32
+pub fn QueryGraphView::get_out_degree(Self, UInt32) -> Int32
+pub fn QueryGraphView::get_target(Self, UInt32) -> UInt32
+pub fn QueryGraphView::renumber(Self, ArrayView[UInt32]) -> Unit
+pub fn QueryGraphView::set_edge_data(Self, UInt32, EdgeData) -> Unit
+pub fn QueryGraphView::write(Self, @ds.ArchiveWriter, String, (EdgeData) -> Array[Byte], Int32) -> Unit raise
+
+// Type aliases
+
+// Traits
+pub(open) trait EdgeDataSource {
+  fn edge_data_id(Self) -> UInt32
+  fn edge_data_weight(Self) -> @base.Alias[Int32, @base.EdgeWeightTag]
+  fn edge_data_duration(Self) -> @base.Alias[Int32, @base.EdgeDurationTag]
+  fn edge_data_shortcut(Self) -> Bool
+  fn edge_data_forward(Self) -> Bool
+  fn edge_data_backward(Self) -> Bool
+  fn edge_data_distance(Self) -> @base.Alias[Float, @base.EdgeDistanceTag]
+}

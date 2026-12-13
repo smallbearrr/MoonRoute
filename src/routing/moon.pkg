@@ -14,4 +14,14 @@ import {
   "smallbearrr/moonroute/src/io",
 } for "test"
 
-supported_targets = "native"
+options(
+  targets: {
+    "alternative_path_mld_test.mbt": [ "native" ],
+    "many_to_many_native_test.mbt": [ "native" ],
+    "map_matching_test.mbt": [ "native" ],
+    "offline_facade_native_test.mbt": [ "native" ],
+    "route_turn_lookup_test.mbt": [ "native" ],
+    "routing_algorithms_native_test.mbt": [ "native" ],
+    "routing_base_mld_test.mbt": [ "native" ],
+  },
+)

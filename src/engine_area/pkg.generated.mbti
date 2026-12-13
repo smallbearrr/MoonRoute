@@ -1,0 +1,79 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_area"
+
+import {
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+}
+
+// Values
+pub const GEODESIC_CACHE_SIZE : Int32 = 32
+
+pub const GEODESIC_MAX_VERTICES : Int32 = 256
+
+pub fn cached_geodesic_count() -> Int32
+
+pub fn clearance(Point, ArrayView[ArrayView[Point]]) -> Clearance
+
+pub fn crosses_ring(Point, Point, ArrayView[Point]) -> Bool
+
+pub fn forget_cached_geodesics() -> Unit
+
+pub fn geodesic_between(UInt32, UInt64, ArrayView[ArrayView[@geo.Coordinate]], @geo.Coordinate, @geo.Coordinate) -> Geodesic?
+
+pub fn inside_area(Point, ArrayView[ArrayView[Point]]) -> Bool
+
+pub fn inside_ring(Point, ArrayView[Point]) -> Bool
+
+pub fn metres_per_projected_unit(Double) -> Double
+
+pub fn project(@geo.Coordinate) -> Point
+
+pub fn snap_inside_open_area(&@engine_datafacade.BaseDataFacade, @geo.Coordinate, @geo.Approach, ApproachRole) -> Array[@engine_types.PhantomNode]?
+
+pub fn use_geodesic_in_table(&@engine_datafacade.BaseDataFacade, ArrayView[@geo.Coordinate], ArrayView[Int32], ArrayView[Int32], Array[@base.Alias[Int32, @base.EdgeDurationTag]], Array[@base.Alias[Float, @base.EdgeDistanceTag]]) -> Unit
+
+pub fn use_geodesic_where_shorter(&@engine_datafacade.BaseDataFacade, @engine_types.InternalRouteResult, ArrayView[Array[@engine_types.PhantomNode]?]) -> Unit
+
+pub fn visible_vertices(Point, ArrayView[ArrayView[Point]]) -> Array[Int32]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum ApproachRole {
+  Departure
+  Arrival
+  Via
+}
+
+#derive(Default, @debug.Debug)
+pub(all) struct Clearance {
+  distance : Double
+  nearest : Point
+  gradient : Point
+  ring : Int32
+  segment : Int32
+}
+
+#derive(Default, @debug.Debug)
+pub(all) struct Geodesic {
+  length : Double
+  bends : Array[@geo.Coordinate]
+}
+
+#derive(Default, Eq, @debug.Debug)
+pub(all) struct Point {
+  x : Double
+  y : Double
+}
+pub impl @geometry.Point2 for Point
+
+// Type aliases
+pub type Ring = ArrayView[Point]
+
+// Traits

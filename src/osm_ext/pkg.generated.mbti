@@ -1,0 +1,123 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/osm_ext"
+
+import {
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/base",
+}
+
+// Values
+pub let enum_direction_initializer_list : Array[(String, Direction)]
+
+pub let enum_type_initializer_list : Array[(String, Type)]
+
+pub fn get_osmium_member_role(@osmium.Relation, &@osmium.OsmObject) -> String?
+
+pub fn get_osmium_relation_members(@osmium.Relation) -> Array[RelationMember]
+
+// Errors
+
+// Types and methods
+#derive(Compare, Eq, @debug.Debug)
+pub(all) enum Direction {
+  None
+  Forward
+  Backward
+  Both
+}
+
+pub struct ExtractionRelationContainer {
+  // private fields
+}
+pub fn ExtractionRelationContainer::_get_relations_for(Self, Int64, @osmium.ItemType) -> ArrayView[Int64]
+pub fn ExtractionRelationContainer::add_relation(Self, @osmium.Relation) -> Unit
+pub fn ExtractionRelationContainer::add_relation_member(Self, Int64, Int64, @osmium.ItemType) -> Unit
+pub fn ExtractionRelationContainer::get_relation(Self, Int64) -> Relation raise @base.Exception
+pub fn ExtractionRelationContainer::get_relations_for(Self, &@osmium.OsmObject) -> ArrayView[Int64]
+pub fn ExtractionRelationContainer::get_relations_num(Self) -> Int32
+pub fn ExtractionRelationContainer::new() -> Self
+
+type InternalObstacle
+
+pub(all) struct Obstacle {
+  kind : Type
+  direction : Direction
+  duration : Float
+  weight : Float
+}
+pub fn Obstacle::get_type(Self) -> Type
+pub fn Obstacle::new(Type, direction? : Direction, duration? : Float, weight? : Float) -> Self
+
+pub struct ObstacleMap {
+  osm_obstacles : Array[OsmObstacle]
+  mut obstacles : Array[InternalObstacle]
+  mut sorted : Bool
+}
+pub fn ObstacleMap::any(Self, UInt32) -> Bool raise @base.Exception
+pub fn ObstacleMap::any_for(Self, UInt32, UInt32, type_filter? : Type) -> Bool raise @base.Exception
+pub fn ObstacleMap::compress(Self, UInt32, UInt32, UInt32) -> Unit raise @base.Exception
+pub fn ObstacleMap::emplace(Self, UInt32, UInt32, Obstacle) -> Unit
+pub fn ObstacleMap::emplace_osm(Self, @base.Alias[UInt64, @base.OsmNodeTag], Obstacle) -> Unit
+pub fn ObstacleMap::fixupNodes(Self, ArrayView[@base.Alias[UInt64, @base.OsmNodeTag]]) -> Unit
+pub fn ObstacleMap::get(Self, UInt32, UInt32, type_filter? : Type) -> Array[Obstacle] raise @base.Exception
+pub fn ObstacleMap::get_all(Self, UInt32) -> Array[Obstacle] raise @base.Exception
+pub fn ObstacleMap::new() -> Self
+pub fn ObstacleMap::preProcess(Self, ArrayView[@base.Alias[UInt64, @base.OsmNodeTag]], ArrayView[Int32]) -> Unit
+pub fn ObstacleMap::sort(Self) -> Unit
+
+type OsmObstacle
+
+pub struct Relation {
+  // private fields
+}
+pub fn Relation::get_member_role(Self, RelationMember) -> String?
+pub fn Relation::get_member_role_for_object(Self, &@osmium.OsmObject) -> String?
+pub fn Relation::get_value_by_key(Self, String) -> String?
+pub fn Relation::get_value_by_key_default(Self, String, String) -> String
+pub fn Relation::id(Self) -> Int64
+pub fn Relation::item_type(Self) -> @osmium.ItemType
+pub fn Relation::members(Self) -> ArrayView[RelationMember]
+pub fn Relation::new(@osmium.Relation) -> Self
+pub fn Relation::version(Self) -> UInt32
+pub impl @osmium.OsmObject for Relation
+
+pub struct RelationMember {
+  // private fields
+}
+pub fn RelationMember::from_osmium(@osmium.RelationMember) -> Self
+pub fn RelationMember::item_type(Self) -> @osmium.ItemType
+pub fn RelationMember::new(Int64, @osmium.ItemType) -> Self
+pub fn RelationMember::ref(Self) -> Int64
+pub fn RelationMember::role(Self) -> String
+pub impl Compare for RelationMember
+pub impl Eq for RelationMember
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) enum Type {
+  None
+  Barrier
+  TrafficSignals
+  Stop
+  GiveWay
+  Crossing
+  TrafficCalming
+  MiniRoundabout
+  TurningLoop
+  TurningCircle
+  StopMinor
+  Gate
+  Turning
+  Incompressible
+  All
+  Combined(UInt16)
+}
+pub fn Type::or(Self, Self) -> Self
+pub impl BitOr for Type
+
+// Type aliases
+pub type MemberIdType = Int64
+
+pub type RelIdType = Int64
+
+// Traits

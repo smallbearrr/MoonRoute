@@ -1,0 +1,213 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/area_core"
+
+import {
+  "moonbitlang/core/ref",
+  "moonbitlang/core/sorted_set",
+  "smallbearrr/moonroute/lib/geometry",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/osm_ext",
+}
+
+// Values
+pub const MERCATOR_COEFF : Double = 100.0
+
+pub fn[P : @geometry.Point2] area2(P, P, P) -> Double
+
+pub fn[P : @geometry.Point2] collinear(P, P, P) -> Bool
+
+pub fn effective_area(@osmium.NodeRef, @osmium.NodeRef, @osmium.NodeRef) -> Double
+
+pub fn[T] for_each_pair_in_ring(Array[T], (T, T) -> Unit raise?) -> Unit raise?
+
+pub fn[T] for_each_ring(@geometry.Polygon[T], (Array[T]) -> Unit raise?) -> Unit raise?
+
+pub fn[T] for_each_triplet_in_ring(Array[T], (T, T, T) -> Unit raise?) -> Unit raise?
+
+pub fn[P : @geometry.Point2] in_closed_cone(P, P, P, P) -> Bool
+
+pub fn[P : @geometry.Point2] in_open_cone(P, P, P, P) -> Bool
+
+pub fn[P : @geometry.Point2] intersect(P, P, P, P, @ref.Ref[P]?, ray_segment? : Bool, compare? : (Double, Double) -> Bool) -> Bool
+
+pub fn[P : @geometry.Point2] intersect_closed(P, P, P, P, @ref.Ref[P]?, ray_segment? : Bool) -> Bool
+
+pub fn[P : @geometry.Point2] left(P, P, P) -> Bool
+
+pub fn[P : @geometry.Point2] leftOrOn(P, P, P) -> Bool
+
+pub fn node_ref_coordinate(@osmium.NodeRef, Int32) -> Double
+
+pub fn[P : @geometry.Point2] right(P, P, P) -> Bool
+
+pub fn[P : @geometry.Point2] rightOrOn(P, P, P) -> Bool
+
+pub fn set_node_ref_coordinate(@osmium.NodeRef, Int32, Double) -> Unit
+
+pub fn simplify(@geometry.Polygon[@osmium.NodeRef], Double, @sorted_set.SortedSet[@osmium.NodeRef]) -> @geometry.Polygon[@osmium.NodeRef]
+
+// Errors
+
+// Types and methods
+pub struct AreaDataCollector {
+  records : Array[PolygonRecord]
+}
+pub fn AreaDataCollector::clear(Self) -> Unit
+pub fn AreaDataCollector::finalize(Self) -> Unit
+pub fn AreaDataCollector::new() -> Self
+pub fn AreaDataCollector::polygons(Self) -> Array[PolygonRecord]
+pub fn AreaDataCollector::record(Self, @geometry.Polygon[@osmium.NodeRef], Double) -> Unit
+pub fn AreaDataCollector::size(Self) -> Int32
+
+pub struct AreaManager {
+  relations_stash : @osm_ext.ExtractionRelationContainer
+  mut number_of_ways : Int32
+  mut number_of_relations : Int32
+  registered_closed_ways : Array[Int64]
+  m_way_relation : Map[Int64, Int64]
+  m_node_relation : Map[Int64, Int64]
+  node_ids : Array[Int64]
+  // private fields
+}
+pub fn AreaManager::after_way(Self, @osmium.Way) -> Unit raise @osmium.InvalidLocation
+pub fn AreaManager::buffer(Self) -> @osmium.Buffer
+pub fn AreaManager::complete_relation(Self, @osmium.Relation) -> Unit
+pub fn AreaManager::get_relations_for_node(Self, @osmium.Node) -> Array[Int64]
+pub fn AreaManager::get_relations_for_way(Self, @osmium.Way) -> Array[Int64]
+pub fn AreaManager::handler(Self) -> AreaManagerHandler
+pub fn AreaManager::init(Self, String) -> Unit
+pub fn AreaManager::is_enabled(Self) -> Bool
+pub fn AreaManager::is_registered_closed_way(Self, Int64) -> Bool
+pub fn AreaManager::new(@osm_ext.ExtractionRelationContainer) -> Self
+pub fn AreaManager::prepare_for_lookup(Self) -> Unit
+pub fn AreaManager::relation(Self, @osmium.Relation) -> Unit
+pub fn AreaManager::way(Self, @osmium.Way) -> Unit
+
+pub struct AreaManagerHandler {
+  // private fields
+}
+pub impl @osmium.Handler for AreaManagerHandler
+
+pub struct AreaManagerHooks {
+  assembler_config : @osmium.AssemblerConfig
+  registered_closed_ways : Array[Int64]
+  seen_ways : Map[Int64, @osmium.Way]
+  output : @osmium.Buffer
+  node_ids : Array[Int64]
+}
+pub impl @osmium.RelationsManagerHooks for AreaManagerHooks
+
+pub(all) struct AreaPolygonSegment {
+  u : UInt32
+  v : UInt32
+  vertices_offset : UInt32
+  num_vertices : UInt32
+  rings_offset : UInt32
+  num_rings : UInt32
+  walking_speed : Double
+}
+pub fn AreaPolygonSegment::new() -> Self
+
+pub struct Dijkstra[T] {
+  // private fields
+}
+pub fn[T : Compare] Dijkstra::add_edge(Self[T], T, T, Double) -> Unit
+pub fn[T : Compare] Dijkstra::add_vertex(Self[T], T) -> Int32
+pub fn[T] Dijkstra::get_distances(Self[T]) -> ArrayView[Double]
+pub fn[T] Dijkstra::get_predecessors(Self[T]) -> ArrayView[Int32]
+pub fn[T] Dijkstra::get_vertex(Self[T], Int32) -> T
+pub fn[T : Compare] Dijkstra::index_of(Self[T], T) -> Int32
+pub fn[T] Dijkstra::new() -> Self[T]
+pub fn[T] Dijkstra::num_edges(Self[T]) -> Int32
+pub fn[T] Dijkstra::num_vertices(Self[T]) -> Int32
+pub fn[T : Compare] Dijkstra::run(Self[T], Int32) -> Unit
+
+type DijkstraEdge
+
+pub struct IndexPriorityQueue {
+  // private fields
+}
+pub fn IndexPriorityQueue::contains(Self, Int32) -> Bool
+pub fn IndexPriorityQueue::decrease(Self, Int32) -> Unit
+pub fn IndexPriorityQueue::empty(Self) -> Bool
+pub fn IndexPriorityQueue::increase(Self, Int32) -> Unit
+pub fn IndexPriorityQueue::insert(Self, Int32) -> Unit
+pub fn IndexPriorityQueue::insert_or_decrease(Self, Int32) -> Unit
+pub fn IndexPriorityQueue::new(Int32, (Int32, Int32) -> Bool) -> Self
+pub fn IndexPriorityQueue::pop(Self) -> Int32
+pub fn IndexPriorityQueue::remove(Self, Int32) -> Unit
+pub fn IndexPriorityQueue::size(Self) -> Int32
+pub fn IndexPriorityQueue::top(Self) -> Int32
+pub fn IndexPriorityQueue::update(Self, Int32) -> Unit
+
+pub(all) struct NodeRefPoint(@osmium.NodeRef)
+pub fn NodeRefPoint::new(@osmium.NodeRef) -> Self
+pub fn NodeRefPoint::node(Self) -> @osmium.NodeRef
+pub impl @geometry.Point2 for NodeRefPoint
+
+#derive(Compare, Eq)
+pub(all) struct OsmiumSegment {
+  first : @osmium.NodeRef
+  second : @osmium.NodeRef
+}
+pub fn OsmiumSegment::new(@osmium.NodeRef, @osmium.NodeRef) -> Self
+
+pub(all) struct PolygonRecord {
+  mut boundary_vertices : Array[@osmium.NodeRef]
+  mut obstacle_rings : Array[Array[@osmium.NodeRef]]
+  mut walking_speed : Double
+}
+pub fn PolygonRecord::new() -> Self
+
+pub(all) struct ProfileProperties {
+  mut area_walking_speed : Double
+}
+pub fn ProfileProperties::new() -> Self
+
+pub(all) struct Segment {
+  mut first : Vertex
+  mut second : Vertex
+}
+pub fn Segment::new(Vertex, Vertex) -> Self
+pub impl Eq for Segment
+
+pub(all) struct Vertex {
+  point : FixedArray[Int64]
+  mut prev : Vertex?
+  mut next : Vertex?
+  mut angle : Double
+  mut distance : Double
+  mut visible : Bool
+  // private fields
+}
+pub fn Vertex::default() -> Self
+pub fn Vertex::get(Self, Int32) -> Double
+pub fn Vertex::new(@osmium.NodeRef) -> Self
+pub fn Vertex::ref(Self) -> Int64
+pub fn Vertex::set(Self, Int32, Double) -> Unit
+pub fn Vertex::toNodeRef(Self) -> @osmium.NodeRef
+pub impl Compare for Vertex
+pub impl Eq for Vertex
+pub impl @geometry.Point2 for Vertex
+
+pub struct VisibilityGraph {
+}
+pub fn VisibilityGraph::new() -> Self
+pub fn VisibilityGraph::run(Self, @geometry.Polygon[@osmium.NodeRef], @sorted_set.SortedSet[@osmium.NodeRef]) -> @sorted_set.SortedSet[OsmiumSegment]
+pub fn VisibilityGraph::visible(Self, Vertex, Vertex?, Vertex, Array[Segment]) -> Bool
+pub fn VisibilityGraph::visible_vertices(Self, @geometry.Polygon[Vertex], Vertex) -> Array[Vertex]
+
+// Type aliases
+pub type InnerRing = Array[@osmium.NodeRef]
+
+pub type NodeRefSet = @sorted_set.SortedSet[@osmium.NodeRef]
+
+pub type OsmiumMultiPolygon = Array[@geometry.Polygon[@osmium.NodeRef]]
+
+pub type OsmiumPolygon = @geometry.Polygon[@osmium.NodeRef]
+
+pub type OuterRing = Array[@osmium.NodeRef]
+
+pub type VertexPoly = @geometry.Polygon[Vertex]
+
+// Traits

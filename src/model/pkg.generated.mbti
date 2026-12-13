@@ -1,0 +1,1474 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/model"
+
+import {
+  "moonbitlang/core/builtin",
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/io",
+}
+
+// Values
+pub const ALLEY : Byte = 12
+
+pub const ASSUMED_LANE_WIDTH : Double = 3.25
+
+pub const BIKE_PATH : Byte = 16
+
+pub const CAPACITY : UInt32 = 64
+
+pub const CONNECTIVITY : Byte = 31
+
+pub const Continue : Byte = 2
+
+pub const DEFAULT_MAX_SPEED : Double = 50.
+
+pub const DISTINCTION_RATIO : Double = 2.0
+
+pub const EndOfRoad : Byte = 8
+
+pub const EnterAndExitRotary : Byte = 13
+
+pub const EnterAndExitRoundabout : Byte = 11
+
+pub const EnterAndExitRoundaboutIntersection : Byte = 15
+
+pub const EnterRotary : Byte = 12
+
+pub const EnterRotaryAtExit : Byte = 21
+
+pub const EnterRoundabout : Byte = 10
+
+pub const EnterRoundaboutAtExit : Byte = 19
+
+pub const EnterRoundaboutIntersection : Byte = 14
+
+pub const EnterRoundaboutIntersectionAtExit : Byte = 23
+
+pub const ExitRotary : Byte = 22
+
+pub const ExitRoundabout : Byte = 20
+
+pub const ExitRoundaboutIntersection : Byte = 24
+
+pub const FOOT_PATH : Byte = 18
+
+pub const FUZZY_ANGLE_DIFFERENCE : Double = 25.0
+
+pub const Fork : Byte = 7
+
+pub const GROUP_ANGLE : Double = 60.0
+
+pub const INCREASES_BY_FOURTY_PERCENT : Double = 1.4
+
+pub const INVALID_CLASS_DATA : Byte = 255
+
+pub const Invalid : Byte = 0
+
+pub const LINK_ROAD : Byte = 14
+
+pub const Left : Byte = 6
+
+pub const MAIN_RESIDENTIAL : Byte = 10
+
+pub const MAXIMAL_ALLOWED_NO_TURN_DEVIATION : Double = 3.0
+
+pub const MAX_CLASS_INDEX : Byte = 6
+
+pub const MAX_CLASS_NAME_LENGTH : Int32 = 255
+
+pub const MAX_EXCLUDABLE_CLASSES : Byte = 7
+
+pub const MAX_PACKED_OSM_NODE_ID : UInt64 = 1099511627775
+
+pub const MAX_ROUNDABOUT_INTERSECTION_RADIUS : Double = 15.0
+
+pub const MAX_ROUNDABOUT_RADIUS : Double = 15.0
+
+pub const MAX_SLIPROAD_THRESHOLD : Int32 = 250
+
+pub const MAX_VALUE : Int32 = 2147483647
+
+pub const MAX_WEIGHT_NAME_LENGTH : Int32 = 255
+
+pub const MERGABLE_ANGLE_DIFFERENCE : Double = 95.0
+
+pub const MIN_VALUE : Int32 = -2147483648
+
+pub const MOTORWAY : Byte = 0
+
+pub const MOTORWAY_LINK : Byte = 1
+
+pub const MaxDirectionModifier : Byte = 8
+
+pub const MaxTurnType : Byte = 27
+
+pub const Merge : Byte = 4
+
+pub const NARROW_TURN_ANGLE : Double = 40.0
+
+pub const NUM_TURN_PATH_TYPES : Byte = 2
+
+pub const NUM_TYPES : Int32 = 11
+
+pub const NewName : Byte = 1
+
+pub const NoTurn : Byte = 17
+
+pub const Notification : Byte = 9
+
+pub const ORTHOGONAL_ANGLE : Double = 90.0
+
+pub const OffRamp : Byte = 6
+
+pub const OnRamp : Byte = 5
+
+pub const PACKED_OSM_ID_BITS : Int32 = 40
+
+pub const PARKING : Byte = 13
+
+pub const PRIMARY : Byte = 4
+
+pub const PRIMARY_LINK : Byte = 5
+
+pub const PRIORITY_DISTINCTION_FACTOR : Double = 1.75
+
+pub const Right : Byte = 2
+
+pub const SECONDARY : Byte = 6
+
+pub const SECONDARY_LINK : Byte = 7
+
+pub const SIDE_RESIDENTIAL : Byte = 11
+
+pub const STRAIGHT_ANGLE : Double = 180.0
+
+pub const SharpLeft : Byte = 7
+
+pub const SharpRight : Byte = 1
+
+pub const SlightLeft : Byte = 5
+
+pub const SlightRight : Byte = 3
+
+pub const Sliproad : Byte = 26
+
+pub const StayOnRoundabout : Byte = 25
+
+pub const Straight : Byte = 4
+
+pub const Suppressed : Byte = 18
+
+pub const TERTIARY : Byte = 8
+
+pub const TERTIARY_LINK : Byte = 9
+
+pub const TRAVEL_MODE_CYCLING : Byte = 2
+
+pub const TRAVEL_MODE_DRIVING : Byte = 1
+
+pub const TRAVEL_MODE_FERRY : Byte = 4
+
+pub const TRAVEL_MODE_INACCESSIBLE : Byte = 0
+
+pub const TRAVEL_MODE_PUSHING_BIKE : Byte = 6
+
+pub const TRAVEL_MODE_RIVER_DOWN : Byte = 11
+
+pub const TRAVEL_MODE_RIVER_UP : Byte = 10
+
+pub const TRAVEL_MODE_ROUTE : Byte = 12
+
+pub const TRAVEL_MODE_STEPS_DOWN : Byte = 9
+
+pub const TRAVEL_MODE_STEPS_UP : Byte = 8
+
+pub const TRAVEL_MODE_TRAIN : Byte = 5
+
+pub const TRAVEL_MODE_WALKING : Byte = 3
+
+pub const TRUNK : Byte = 2
+
+pub const TRUNK_LINK : Byte = 3
+
+pub const Turn : Byte = 3
+
+pub const UNCLASSIFIED : Byte = 15
+
+pub const UTurn : Byte = 0
+
+pub const VIA_NODE_TURN_PATH : Byte = 0
+
+pub const VIA_WAY_TURN_PATH : Byte = 1
+
+pub fn applyAccessTokens(String, String) -> String
+
+pub fn bearingToDirectionModifier(Double) -> Byte
+
+#alias(bearing_scale)
+pub let bearing_scale_value : Double
+
+pub fn begin_edges(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> Int32
+
+pub let by_edge : ValueByEdge
+
+pub let by_meter : ValueByMeter
+
+pub fn canBeSeenAsFork(RoadClassification, RoadClassification) -> Bool
+
+pub fn can_be_compressed(NodeBasedEdgeData, NodeBasedEdgeData, EdgeBasedNodeDataContainer) -> Bool
+
+pub fn checkPackedOSMNodeIdFits(@base.Alias[UInt64, @base.OsmNodeTag]) -> Unit raise @base.Exception
+
+pub fn copy(@ds.DynamicGraph[NodeBasedEdgeData]) -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub fn[Road] count(ArrayView[Road], (Road) -> Bool raise?) -> Int32 raise?
+
+pub fn[Road : EnableIntersectionOps] count_enterable(ArrayView[Road]) -> Int32
+
+pub fn[Road : EnableIntersectionOps] count_non_enterable(ArrayView[Road]) -> Int32
+
+pub fn decompose(String, String) -> (String, String, String, String)
+
+pub fn delete_edge(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, Int32) -> Unit
+
+pub fn delete_edges_to(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32) -> Int32
+
+pub let discrete_step_size : Double
+
+pub let empty : UInt16
+
+#alias(EMPTY_ENTRY_CLASS)
+pub let empty_entry_class : EntryClass
+
+pub fn end_edges(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> Int32
+
+pub fn entersRoundabout(TurnInstruction) -> Bool
+
+pub fn exclude_flags_to_node_filter(UInt32, EdgeBasedNodeDataContainer, ProfileProperties) -> Array[Array[Bool]]
+
+pub fn filter(@ds.DynamicGraph[NodeBasedEdgeData], (UInt32) -> Bool) -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub fn findTag(UInt16, Array[TurnLaneData]) -> Int32?
+
+pub fn[Road : EnableShapeOps] find_closest_bearing(ArrayView[Road], Double) -> Int32?
+
+pub fn[Road : EnableIntersectionOps] find_closest_turn(ArrayView[Road], Double) -> Int32?
+
+pub fn[Road : EnableIntersectionOps] find_closest_turn_filtered(ArrayView[Road], Double, (Road) -> Bool raise?) -> Int32? raise?
+
+pub fn find_edge(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32) -> UInt32
+
+pub fn find_edge_in_either_direction(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32) -> UInt32
+
+pub fn find_edge_indicate_if_reverse(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32) -> (UInt32, Bool)
+
+pub fn[Road : EnableShapeOps] find_eid(ArrayView[Road], UInt32) -> Int32?
+
+pub fn[Road, Value : Compare] find_maximum(ArrayView[Road], (Road) -> Value raise?) -> Value raise?
+
+pub fn from_edges(UInt32, ArrayView[@ds.InputEdge[NodeBasedEdgeData]]) -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub fn getClassData(Int32) -> Byte
+
+pub fn getClassIndexes(Byte) -> Array[Int32]
+
+pub fn getRoadGroup(RoadClassification) -> Byte
+
+pub fn getTurnDirection(Double) -> Byte
+
+pub fn get_adjacent_edge_range(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> @base.IntegerRange
+
+pub fn get_directed_out_degree(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> Int32
+
+pub fn get_edge_capacity(@ds.DynamicGraph[NodeBasedEdgeData]) -> Int32
+
+pub fn get_edge_data(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> NodeBasedEdgeData
+
+pub fn[Road] get_leftmost_road(ArrayView[Road]) -> Road
+
+pub fn get_number_of_edges(@ds.DynamicGraph[NodeBasedEdgeData]) -> Int32
+
+pub fn get_number_of_nodes(@ds.DynamicGraph[NodeBasedEdgeData]) -> Int32
+
+pub fn get_out_degree(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> Int32
+
+pub fn[Road] get_rightmost_road(ArrayView[Road]) -> Road
+
+pub fn get_target(@ds.DynamicGraph[NodeBasedEdgeData], UInt32) -> UInt32
+
+pub fn[Road] get_uturn_road(ArrayView[Road]) -> Road
+
+pub fn hasLeftModifier(TurnInstruction) -> Bool
+
+pub fn hasRampType(TurnInstruction) -> Bool
+
+pub fn hasRightModifier(TurnInstruction) -> Bool
+
+pub fn hasRoundaboutType(TurnInstruction) -> Bool
+
+pub fn hasTag(UInt16, Array[TurnLaneData]) -> Bool
+
+pub fn[Road : EnableIntersectionOps] has_all_valid_entries(ArrayView[Road]) -> Bool
+
+pub fn insert_edge(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32, NodeBasedEdgeData) -> UInt32 raise @base.Exception
+
+pub fn insert_node(@ds.DynamicGraph[NodeBasedEdgeData]) -> UInt32
+
+pub fn instructionModifierToString(Byte) -> String
+
+pub fn instructionTypeToString(Byte) -> String
+
+pub fn internalInstructionTypeToString(Byte) -> String
+
+pub fn isLeftTurn(TurnInstruction) -> Bool
+
+pub fn isLinkTo(RoadClassification, RoadClassification) -> Bool
+
+pub fn isRightTurn(TurnInstruction) -> Bool
+
+pub fn isSilent(TurnInstruction) -> Bool
+
+pub fn isSubset(Byte, Byte) -> Bool
+
+pub fn isValidClassName(String) -> Bool
+
+pub fn[Road : EnableIntersectionOps] is_dead_end(ArrayView[Road]) -> Bool
+
+pub fn[Road] is_obstacle(ArrayView[Road]) -> Bool
+
+pub fn laneDataFromDescription(Array[UInt16]) -> Array[TurnLaneData]
+
+pub fn laneTypeToName(Int32) -> String
+
+pub fn leavesRoundabout(TurnInstruction) -> Bool
+
+pub let left : UInt16
+
+pub fn longest_common_substring(String, String) -> String
+
+pub fn[Road : EnableIntersectionOps] make_compare_angular_deviation(Double) -> (Road, Road) -> Bool
+
+pub fn[Road : EnableShapeOps] make_extract_lanes_for_road(@ds.DynamicGraph[NodeBasedEdgeData]) -> (Road) -> Byte
+
+pub let merge_to_left : UInt16
+
+pub let merge_to_right : UInt16
+
+pub fn mirrorDirectionModifier(Byte) -> Byte
+
+pub fn new() -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub fn node_based_dynamic_graph_from_edges(UInt32, ArrayView[NodeBasedEdge]) -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub let none : UInt16
+
+pub fn obviousByRoadClass(RoadClassification, RoadClassification, RoadClassification) -> Bool
+
+pub fn read(@io.TarFileReader, String, TurnDataContainerImpl) -> Unit raise
+
+pub fn[T : @io.Bytewise] read_compressed_node_based_graph(String) -> Array[T] raise
+
+pub fn read_conditional_restrictions(String) -> Array[ConditionalTurnPenalty] raise
+
+pub fn read_conditional_turn_penalties(@io.TarFileReader, String) -> Array[ConditionalTurnPenalty] raise
+
+pub fn read_conditional_turn_penalties_from_buffer(@io.BufferReader) -> Array[ConditionalTurnPenalty] raise
+
+pub fn read_conditional_turn_penalty(@io.BufferReader) -> ConditionalTurnPenalty raise
+
+pub fn read_datasources(@io.TarFileReader, String) -> Datasources raise
+
+pub fn read_datasources_file(String) -> Datasources raise
+
+pub fn read_edge_based_graph(String) -> (UInt32, Array[EdgeBasedEdge], UInt32) raise
+
+pub fn read_edge_based_node_data(@io.TarFileReader, String) -> EdgeBasedNodeDataContainer raise
+
+pub fn[T : EdgeBasedNodeDataArchive] read_edge_based_node_data_into(@io.TarFileReader, String, T) -> Unit raise
+
+pub fn read_edge_based_node_distances(String) -> Array[@base.Alias[Float, @base.EdgeDistanceTag]] raise
+
+pub fn read_edge_based_node_weights(String) -> Array[@base.Alias[Int32, @base.EdgeWeightTag]] raise
+
+pub fn read_edge_based_node_weights_durations(String) -> (Array[@base.Alias[Int32, @base.EdgeWeightTag]], Array[@base.Alias[Int32, @base.EdgeDurationTag]]) raise
+
+pub fn read_intersection_bearings(@io.TarFileReader, String) -> IntersectionBearingsContainer raise
+
+pub fn read_intersection_bearings_into(@io.TarFileReader, String, IntersectionBearingsContainer) -> Unit raise
+
+pub fn read_intersections(String) -> (IntersectionBearingsContainer, Array[EntryClass]) raise
+
+pub fn read_intersections_into(String, IntersectionBearingsContainer) -> Array[EntryClass] raise
+
+pub fn read_maneuver_overrides(String) -> (Array[StorageManeuverOverride], Array[UInt32]) raise
+
+pub fn read_names(String) -> StringTable raise
+
+pub fn read_names_into(String, StringTable) -> Unit raise
+
+pub fn[T : @io.Bytewise] read_nbg_mapping(String) -> Array[T] raise
+
+pub fn read_node_coordinates(String) -> Array[@geo.Coordinate] raise
+
+pub fn read_node_data(String) -> EdgeBasedNodeDataContainer raise
+
+pub fn read_node_data_external(String) -> EdgeBasedNodeDataExternalContainer raise
+
+pub fn read_node_data_into(String, EdgeBasedNodeDataView) -> Unit raise
+
+pub fn read_nodes(String) -> (Array[@geo.Coordinate], PackedOSMIDs) raise
+
+pub fn read_nodes_into(String, @base.VectorView[@geo.Coordinate], PackedOSMIDs) -> Unit raise
+
+pub fn read_open_areas(String) -> (Array[AreaPolygonSegment], Array[@geo.Coordinate], Array[@geo.Coordinate], Array[UInt32]) raise
+
+pub fn read_profile_properties(@io.TarFileReader, String) -> ProfileProperties raise
+
+pub fn read_profile_properties_file(String) -> ProfileProperties raise
+
+pub fn[Data] read_ram_index(String, @ds.StaticRTree[Data], name? : String) -> @ds.StaticRTree[Data] raise
+
+pub fn read_ram_index_into(String, @base.VectorView[@ds.TreeNode], @base.VectorView[UInt64], name? : String) -> Unit raise
+
+pub fn read_raw_nb_graph(String) -> (Array[@geo.Coordinate], PackedOSMIDs, Array[NodeBasedEdge]) raise
+
+pub fn read_segment_data(@io.TarFileReader, String) -> SegmentDataContainerImpl raise
+
+pub fn read_segment_data_file(String) -> SegmentDataContainerImpl raise
+
+pub fn read_segment_data_file_into(String, SegmentDataContainerImpl) -> Unit raise
+
+pub fn read_segment_data_into(@io.TarFileReader, String, SegmentDataContainerImpl) -> Unit raise
+
+pub fn read_string_table(@io.TarFileReader, String) -> StringTable raise
+
+pub fn read_string_table_into(@io.TarFileReader, String, StringTable) -> Unit raise
+
+pub fn read_timestamp(String) -> String raise
+
+pub fn read_turn_data(String) -> (TurnDataContainerImpl, UInt32) raise
+
+pub fn[T : TurnDataArchive] read_turn_data_into(String, T) -> UInt32 raise
+
+pub fn read_turn_duration_penalty(String) -> Array[@base.Alias[Int16, @base.TurnPenaltyTag]] raise
+
+pub fn read_turn_lane_data(String) -> Array[LaneTupleIdPair] raise
+
+pub fn read_turn_lane_descriptions(String) -> (Array[UInt32], Array[UInt16]) raise
+
+pub fn[T : @io.Bytewise] read_turn_penalties_index(String) -> Array[T] raise
+
+pub fn read_turn_weight_penalty(String) -> Array[@base.Alias[Int16, @base.TurnPenaltyTag]] raise
+
+pub fn renumber(@ds.DynamicGraph[NodeBasedEdgeData], ArrayView[UInt32]) -> Unit raise @base.Exception
+
+pub fn requires_name_announced(String, String, String, String, String, String, String, String, suffix_table? : SuffixTable) -> Bool
+
+pub fn requires_name_announced_for_ids(UInt32, UInt32, StringTable, SuffixTable) -> Bool
+
+pub let right : UInt16
+
+pub fn set_target(@ds.DynamicGraph[NodeBasedEdgeData], UInt32, UInt32) -> Unit
+
+pub let sharp_left : UInt16
+
+pub let sharp_right : UInt16
+
+pub let slight_left : UInt16
+
+pub let slight_right : UInt16
+
+pub fn staysOnRoundabout(TurnInstruction) -> Bool
+
+pub let straight : UInt16
+
+pub fn strictlyLess(RoadClassification, RoadClassification) -> Bool
+
+pub fn to_string(ConnectedRoad) -> String
+
+pub fn transformTurnLaneMapIntoArrays(@ds.ConcurrentIDMap[Array[UInt16]]) -> TurnLanesIndexedArray
+
+pub fn travelModeToString(Byte) -> String
+
+pub fn trimLaneString(String, Int32, Int32) -> String
+
+pub let uturn : UInt16
+
+pub fn[Road : EnableIntersectionOps] valid(ArrayView[Road]) -> Bool
+
+pub fn with_nodes(UInt32) -> @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub fn write(@io.TarFileWriter, String, TurnDataContainerImpl) -> Unit raise
+
+pub fn[T : @io.Bytewise] write_compressed_node_based_graph(String, ArrayView[T]) -> Unit raise
+
+pub fn write_conditional_restrictions(String, ArrayView[ConditionalTurnPenalty]) -> Unit raise
+
+pub fn write_conditional_turn_penalties(@io.TarFileWriter, String, ArrayView[ConditionalTurnPenalty]) -> Unit raise
+
+pub fn write_conditional_turn_penalties_to_buffer(@io.BufferWriter, ArrayView[ConditionalTurnPenalty]) -> Unit
+
+pub fn write_conditional_turn_penalty(@io.BufferWriter, ConditionalTurnPenalty) -> Unit
+
+pub fn write_datasources(@io.TarFileWriter, String, Datasources) -> Unit raise
+
+pub fn write_datasources_file(String, Datasources) -> Unit raise
+
+pub fn write_edge_based_graph(String, UInt32, ArrayView[EdgeBasedEdge], UInt32) -> Unit raise
+
+pub fn[T : EdgeBasedNodeDataArchive] write_edge_based_node_data(@io.TarFileWriter, String, T) -> Unit raise
+
+pub fn write_edge_based_node_weights_durations(String, ArrayView[@base.Alias[Int32, @base.EdgeWeightTag]], ArrayView[@base.Alias[Int32, @base.EdgeDurationTag]]) -> Unit raise
+
+pub fn write_edge_based_node_weights_durations_distances(String, ArrayView[Int32], ArrayView[Int32], ArrayView[Float]) -> Unit raise
+
+pub fn write_intersection_bearings(@io.TarFileWriter, String, IntersectionBearingsContainer) -> Unit raise
+
+pub fn write_intersections(String, IntersectionBearingsContainer, ArrayView[EntryClass]) -> Unit raise
+
+pub fn write_intersections_view(String, IntersectionBearingsContainer, ArrayView[EntryClass]) -> Unit raise
+
+pub fn write_maneuver_overrides(String, ArrayView[StorageManeuverOverride], ArrayView[UInt32]) -> Unit raise
+
+pub fn write_names(String, StringTable) -> Unit raise
+
+pub fn write_names_view(String, StringTable) -> Unit raise
+
+pub fn[T : @io.Bytewise] write_nbg_mapping(String, ArrayView[T]) -> Unit raise
+
+pub fn write_node_data(String, EdgeBasedNodeDataContainer) -> Unit raise
+
+pub fn write_node_data_external(String, EdgeBasedNodeDataExternalContainer) -> Unit raise
+
+pub fn write_node_data_view(String, EdgeBasedNodeDataView) -> Unit raise
+
+pub fn write_nodes(String, ArrayView[@geo.Coordinate], PackedOSMIDs) -> Unit raise
+
+pub fn write_nodes_view(String, ArrayView[@geo.Coordinate], PackedOSMIDs) -> Unit raise
+
+pub fn write_open_areas(String, ArrayView[AreaPolygonSegment], ArrayView[@geo.Coordinate], ArrayView[@geo.Coordinate], ArrayView[UInt32]) -> Unit raise
+
+pub fn write_profile_properties(@io.TarFileWriter, String, ProfileProperties) -> Unit raise
+
+pub fn write_profile_properties_file(String, ProfileProperties) -> Unit raise
+
+pub fn[Data] write_ram_index(String, @ds.StaticRTree[Data], name? : String) -> Unit raise
+
+pub fn[Data] write_ram_index_view(String, @ds.StaticRTree[Data], name? : String) -> Unit raise
+
+pub fn write_segment_data(@io.TarFileWriter, String, SegmentDataContainerImpl) -> Unit raise
+
+pub fn write_segment_data_file(String, SegmentDataContainerImpl) -> Unit raise
+
+pub fn write_segment_data_file_view(String, SegmentDataContainerImpl) -> Unit raise
+
+pub fn write_string_table(@io.TarFileWriter, String, StringTable) -> Unit raise
+
+pub fn write_timestamp(String, String) -> Unit raise
+
+pub fn[T : TurnDataArchive] write_turn_data(String, T, UInt32) -> Unit raise
+
+pub fn write_turn_duration_penalty(String, ArrayView[@base.Alias[Int16, @base.TurnPenaltyTag]]) -> Unit raise
+
+pub fn write_turn_lane_data(String, ArrayView[LaneTupleIdPair]) -> Unit raise
+
+pub fn write_turn_lane_descriptions(String, ArrayView[UInt32], ArrayView[UInt16]) -> Unit raise
+
+pub fn[T : @io.Bytewise] write_turn_penalties_index(String, ArrayView[T]) -> Unit raise
+
+pub fn write_turn_weight_penalty(String, ArrayView[@base.Alias[Int16, @base.TurnPenaltyTag]]) -> Unit raise
+
+// Errors
+
+// Types and methods
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct AreaPolygonSegment {
+  u : UInt32
+  v : UInt32
+  vertices_offset : UInt32
+  num_vertices : UInt32
+  rings_offset : UInt32
+  num_rings : UInt32
+  walking_speed : Double
+}
+pub fn AreaPolygonSegment::new() -> Self
+pub impl @io.Bytewise for AreaPolygonSegment
+
+#derive(Eq, Hash, @debug.Debug)
+pub struct BearingClass {
+  available_bearings : Array[UInt16]
+}
+pub fn BearingClass::add(Self, UInt16) -> Unit
+pub fn BearingClass::findMatchingBearing(Self, Double) -> Int32
+pub fn BearingClass::getAvailableBearings(Self) -> Array[UInt16]
+pub fn BearingClass::getDiscreteBearing(Double) -> UInt16
+pub fn BearingClass::hash(Self) -> Int32
+pub fn BearingClass::new() -> Self
+
+#alias(DurationData)
+#alias(WeightData)
+pub(all) struct ByEdgeOrByMeterValue {
+  value : Float
+}
+pub fn ByEdgeOrByMeterValue::call(Self, Double) -> Double
+pub fn ByEdgeOrByMeterValue::from_edge(ValueByEdge, Double) -> Self
+pub fn ByEdgeOrByMeterValue::from_meter(ValueByMeter, Double) -> Self
+pub fn ByEdgeOrByMeterValue::new() -> Self
+
+pub struct CompressedEdgeContainer {
+  // private fields
+}
+pub fn CompressedEdgeContainer::add_uncompressed_edge(Self, UInt32, UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag]) -> Unit
+pub fn CompressedEdgeContainer::compress_edge(Self, UInt32, UInt32, UInt32, UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Int32, @base.EdgeDurationTag], node_weight_penalty? : @base.Alias[Int32, @base.EdgeWeightTag], node_duration_penalty? : @base.Alias[Int32, @base.EdgeDurationTag]) -> Unit
+pub fn CompressedEdgeContainer::get_bucket_reference(Self, UInt32) -> Array[OnewayCompressedEdge] raise @base.Exception
+pub fn CompressedEdgeContainer::get_first_edge_target_id(Self, UInt32) -> UInt32 raise @base.Exception
+pub fn CompressedEdgeContainer::get_last_edge_source_id(Self, UInt32) -> UInt32 raise @base.Exception
+pub fn CompressedEdgeContainer::get_last_edge_target_id(Self, UInt32) -> UInt32 raise @base.Exception
+pub fn CompressedEdgeContainer::get_position_for_id(Self, UInt32) -> UInt32
+pub fn CompressedEdgeContainer::get_zipped_position_for_forward_id(Self, UInt32) -> UInt32
+pub fn CompressedEdgeContainer::get_zipped_position_for_reverse_id(Self, UInt32) -> UInt32
+pub fn CompressedEdgeContainer::has_entry_for_id(Self, UInt32) -> Bool
+pub fn CompressedEdgeContainer::has_zipped_entry_for_forward_id(Self, UInt32) -> Bool
+pub fn CompressedEdgeContainer::has_zipped_entry_for_reverse_id(Self, UInt32) -> Bool
+pub fn CompressedEdgeContainer::initialize_bothway_vector(Self) -> Unit raise
+pub fn CompressedEdgeContainer::is_trivial(Self, UInt32) -> Bool raise @base.Exception
+pub fn CompressedEdgeContainer::new() -> Self
+pub fn CompressedEdgeContainer::print_statistics(Self) -> Unit
+pub fn CompressedEdgeContainer::to_segment_data(Self) -> SegmentDataContainerImpl raise @base.Exception
+pub fn CompressedEdgeContainer::zip_edges(Self, UInt32, UInt32) -> UInt32 raise
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct CompressedNodeBasedGraphEdge {
+  source : UInt32
+  target : UInt32
+}
+pub impl @io.Bytewise for CompressedNodeBasedGraphEdge
+
+pub(all) struct ConditionalTurnPenalty {
+  turn_offset : UInt64
+  location : @geo.Coordinate
+  conditions : Array[@ds.OpeningHours]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ConnectedRoad {
+  eid : UInt32
+  initial_bearing : Double
+  perceived_bearing : Double
+  segment_length : Double
+  mut entry_allowed : Bool
+  mut angle : Double
+  mut instruction : TurnInstruction
+  lane_data_id : UInt16
+}
+pub fn ConnectedRoad::compare_by_angle(Self, Self) -> Bool
+pub fn ConnectedRoad::mirror(Self) -> Unit
+pub fn ConnectedRoad::new(IntersectionViewData, TurnInstruction, UInt16) -> Self
+pub impl EnableIntersectionOps for ConnectedRoad
+pub impl EnableShapeOps for ConnectedRoad
+
+pub struct Datasources {
+  lengths : Array[UInt32]
+  names : Array[Byte]
+}
+pub fn Datasources::get_source_name(Self, Byte) -> String
+pub fn Datasources::new() -> Self
+pub fn Datasources::set_source_name(Self, Byte, String) -> Unit
+pub impl @io.Bytewise for Datasources
+
+pub(all) struct EdgeBasedEdge {
+  mut source : UInt32
+  mut target : UInt32
+  mut data : EdgeData
+}
+pub fn EdgeBasedEdge::less(Self, Self) -> Bool
+pub fn EdgeBasedEdge::new() -> Self
+pub fn EdgeBasedEdge::with_data(UInt32, UInt32, EdgeData) -> Self
+pub fn EdgeBasedEdge::with_values(UInt32, UInt32, UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], Bool, Bool) -> Self
+pub impl @io.Bytewise for EdgeBasedEdge
+
+pub(all) struct EdgeBasedNode {
+  geometry_id : @base.GeometryID
+  component_id : @base.ComponentID
+  annotation_id : UInt32
+  segregated : Bool
+}
+pub impl @io.Bytewise for EdgeBasedNode
+
+pub struct EdgeBasedNodeDataContainer {
+  // private fields
+}
+pub fn EdgeBasedNodeDataContainer::from_arrays(Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) -> Self
+pub fn EdgeBasedNodeDataContainer::get_annotation(Self, UInt32) -> NodeBasedEdgeAnnotation
+pub fn EdgeBasedNodeDataContainer::get_class_data(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataContainer::get_component_id(Self, UInt32) -> @base.ComponentID
+pub fn EdgeBasedNodeDataContainer::get_geometry_id(Self, UInt32) -> @base.GeometryID
+pub fn EdgeBasedNodeDataContainer::get_name_id(Self, UInt32) -> UInt32
+pub fn EdgeBasedNodeDataContainer::get_node(Self, UInt32) -> EdgeBasedNode
+pub fn EdgeBasedNodeDataContainer::get_travel_mode(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataContainer::is_left_hand_driving(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataContainer::is_segregated(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataContainer::new(number_of_edge_based_nodes? : Int32, number_of_annotations? : Int32) -> Self
+pub fn EdgeBasedNodeDataContainer::number_of_annotations(Self) -> UInt32
+pub fn EdgeBasedNodeDataContainer::number_of_nodes(Self) -> UInt32
+pub fn EdgeBasedNodeDataContainer::read(Self, (UInt32, UInt32) -> (Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) raise) -> Unit raise
+pub fn EdgeBasedNodeDataContainer::renumber(Self, ArrayView[Int32]) -> Unit
+pub fn EdgeBasedNodeDataContainer::resize_nodes(Self, Int32) -> Unit
+pub fn EdgeBasedNodeDataContainer::set_node_metadata(Self, Int32, @base.GeometryID, UInt32, Bool) -> Unit
+pub fn EdgeBasedNodeDataContainer::write(Self, (ArrayView[EdgeBasedNode], ArrayView[NodeBasedEdgeAnnotation]) -> Unit raise) -> Unit raise
+pub impl EdgeBasedNodeDataArchive for EdgeBasedNodeDataContainer
+
+pub struct EdgeBasedNodeDataContainerImpl {
+  // private fields
+}
+pub fn EdgeBasedNodeDataContainerImpl::from_arrays(Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) -> Self
+pub fn EdgeBasedNodeDataContainerImpl::get_annotation(Self, UInt32) -> NodeBasedEdgeAnnotation
+pub fn EdgeBasedNodeDataContainerImpl::get_class_data(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataContainerImpl::get_component_id(Self, UInt32) -> @base.ComponentID
+pub fn EdgeBasedNodeDataContainerImpl::get_geometry_id(Self, UInt32) -> @base.GeometryID
+pub fn EdgeBasedNodeDataContainerImpl::get_name_id(Self, UInt32) -> UInt32
+pub fn EdgeBasedNodeDataContainerImpl::get_node(Self, UInt32) -> EdgeBasedNode
+pub fn EdgeBasedNodeDataContainerImpl::get_travel_mode(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataContainerImpl::is_left_hand_driving(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataContainerImpl::is_segregated(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataContainerImpl::new(number_of_edge_based_nodes? : Int32, number_of_annotations? : Int32) -> Self
+pub fn EdgeBasedNodeDataContainerImpl::number_of_annotations(Self) -> UInt32
+pub fn EdgeBasedNodeDataContainerImpl::number_of_nodes(Self) -> UInt32
+pub fn EdgeBasedNodeDataContainerImpl::read(Self, (UInt32, UInt32) -> (Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) raise) -> Unit raise
+pub fn EdgeBasedNodeDataContainerImpl::write(Self, (ArrayView[EdgeBasedNode], ArrayView[NodeBasedEdgeAnnotation]) -> Unit raise) -> Unit raise
+pub impl EdgeBasedNodeDataArchive for EdgeBasedNodeDataContainerImpl
+
+pub struct EdgeBasedNodeDataExternalContainer {
+  // private fields
+}
+pub fn EdgeBasedNodeDataExternalContainer::from_arrays(Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) -> Self
+pub fn EdgeBasedNodeDataExternalContainer::get_annotation(Self, UInt32) -> NodeBasedEdgeAnnotation
+pub fn EdgeBasedNodeDataExternalContainer::get_class_data(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataExternalContainer::get_component_id(Self, UInt32) -> @base.ComponentID
+pub fn EdgeBasedNodeDataExternalContainer::get_geometry_id(Self, UInt32) -> @base.GeometryID
+pub fn EdgeBasedNodeDataExternalContainer::get_name_id(Self, UInt32) -> UInt32
+pub fn EdgeBasedNodeDataExternalContainer::get_node(Self, UInt32) -> EdgeBasedNode
+pub fn EdgeBasedNodeDataExternalContainer::get_travel_mode(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataExternalContainer::is_left_hand_driving(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataExternalContainer::is_segregated(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataExternalContainer::new(number_of_edge_based_nodes? : Int32, number_of_annotations? : Int32) -> Self
+pub fn EdgeBasedNodeDataExternalContainer::number_of_annotations(Self) -> UInt32
+pub fn EdgeBasedNodeDataExternalContainer::number_of_nodes(Self) -> UInt32
+pub fn EdgeBasedNodeDataExternalContainer::read(Self, (UInt32, UInt32) -> (Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) raise) -> Unit raise
+pub fn EdgeBasedNodeDataExternalContainer::write(Self, (ArrayView[EdgeBasedNode], ArrayView[NodeBasedEdgeAnnotation]) -> Unit raise) -> Unit raise
+pub impl EdgeBasedNodeDataArchive for EdgeBasedNodeDataExternalContainer
+
+pub struct EdgeBasedNodeDataView {
+  // private fields
+}
+pub fn EdgeBasedNodeDataView::get_annotation(Self, UInt32) -> NodeBasedEdgeAnnotation
+pub fn EdgeBasedNodeDataView::get_class_data(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataView::get_component_id(Self, UInt32) -> @base.ComponentID
+pub fn EdgeBasedNodeDataView::get_geometry_id(Self, UInt32) -> @base.GeometryID
+pub fn EdgeBasedNodeDataView::get_name_id(Self, UInt32) -> UInt32
+pub fn EdgeBasedNodeDataView::get_node(Self, UInt32) -> EdgeBasedNode
+pub fn EdgeBasedNodeDataView::get_travel_mode(Self, UInt32) -> Byte
+pub fn EdgeBasedNodeDataView::is_left_hand_driving(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataView::is_segregated(Self, UInt32) -> Bool
+pub fn EdgeBasedNodeDataView::new(Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) -> Self
+pub fn EdgeBasedNodeDataView::number_of_annotations(Self) -> UInt32
+pub fn EdgeBasedNodeDataView::number_of_nodes(Self) -> UInt32
+pub fn EdgeBasedNodeDataView::read(Self, (UInt32, UInt32) -> (Array[EdgeBasedNode], Array[NodeBasedEdgeAnnotation]) raise) -> Unit raise
+pub fn EdgeBasedNodeDataView::write(Self, (ArrayView[EdgeBasedNode], ArrayView[NodeBasedEdgeAnnotation]) -> Unit raise) -> Unit raise
+pub impl EdgeBasedNodeDataArchive for EdgeBasedNodeDataView
+
+pub(all) struct EdgeBasedNodeSegment {
+  forward_segment_id : @base.SegmentID
+  reverse_segment_id : @base.SegmentID
+  u : UInt32
+  v : UInt32
+  fwd_segment_position : UInt16
+  is_startpoint : Bool
+}
+pub fn EdgeBasedNodeSegment::new() -> Self
+pub fn EdgeBasedNodeSegment::with_values(@base.SegmentID, @base.SegmentID, UInt32, UInt32, UInt16, Bool) -> Self
+
+#derive(Compare, Eq)
+pub(all) struct EdgeData {
+  mut turn_id : UInt32
+  mut weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut forward : Bool
+  mut backward : Bool
+}
+pub fn EdgeData::is_unidirectional(Self) -> Bool
+pub fn EdgeData::new() -> Self
+pub fn EdgeData::with_values(UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.Alias[Int32, @base.EdgeDurationTag], Bool, Bool) -> Self
+
+#derive(Compare, Eq, Hash, @debug.Debug)
+pub struct EntryClass {
+  mut enabled_entries_flags : UInt64
+}
+pub fn EntryClass::EntryClass() -> Self
+pub fn EntryClass::activate(Self, UInt32) -> Bool
+pub fn EntryClass::allowsEntry(Self, UInt32) -> Bool
+pub fn EntryClass::hash(Self) -> UInt64
+pub impl @io.Bytewise for EntryClass
+
+type FileCoordinate
+pub impl @io.Bytewise for FileCoordinate
+
+pub(all) struct InputManeuverOverride {
+  turn_path : InputTurnPath
+  via_node : @base.Alias[UInt64, @base.OsmNodeTag]
+  maneuver : String
+  direction : String
+}
+
+#derive(Compare, Eq)
+pub(all) enum InputTurnPath {
+  AsNodePath(InputViaNodePath)
+  AsWayPath(InputViaWayPath)
+}
+pub fn InputTurnPath::as_via_node_path(Self) -> InputViaNodePath
+pub fn InputTurnPath::as_via_way_path(Self) -> InputViaWayPath
+pub fn InputTurnPath::from(Self) -> @base.Alias[UInt64, @base.OsmWayTag]
+pub fn InputTurnPath::path_type(Self) -> Byte
+pub fn InputTurnPath::to(Self) -> @base.Alias[UInt64, @base.OsmWayTag]
+
+pub(all) struct InputTurnRestriction {
+  turn_path : InputTurnPath
+  is_only : Bool
+  condition : Array[@ds.OpeningHours]
+}
+
+#derive(Compare, Eq)
+pub(all) struct InputViaNodePath {
+  from : @base.Alias[UInt64, @base.OsmWayTag]
+  via : @base.Alias[UInt64, @base.OsmNodeTag]
+  to : @base.Alias[UInt64, @base.OsmWayTag]
+}
+
+#derive(Compare, Eq)
+pub(all) struct InputViaWayPath {
+  from : @base.Alias[UInt64, @base.OsmWayTag]
+  via : Array[@base.Alias[UInt64, @base.OsmWayTag]]
+  to : @base.Alias[UInt64, @base.OsmWayTag]
+}
+
+pub(all) struct InternalExtractorEdge {
+  mut result : NodeBasedEdgeWithOSM
+  mut weight_data : ByEdgeOrByMeterValue
+  mut duration_data : ByEdgeOrByMeterValue
+  mut source_coordinate : @geo.Coordinate
+}
+pub fn InternalExtractorEdge::new() -> Self
+pub fn InternalExtractorEdge::with_edge(NodeBasedEdgeWithOSM, ByEdgeOrByMeterValue, ByEdgeOrByMeterValue, @geo.Coordinate) -> Self
+pub fn InternalExtractorEdge::with_osm_nodes(@base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[UInt64, @base.OsmNodeTag], ByEdgeOrByMeterValue, ByEdgeOrByMeterValue, @geo.Coordinate) -> Self
+
+#alias(IntersectionBearingsView)
+pub struct IntersectionBearingsContainer {
+  values : Array[UInt16]
+  node_to_class_id : Array[UInt32]
+  mut ranges : @ds.RangeTable
+  mut archive_view_lengths : (Int32, Int32, Int32)?
+}
+pub fn IntersectionBearingsContainer::default() -> Self raise @base.Exception
+pub fn IntersectionBearingsContainer::from_arrays(Array[UInt16], Array[UInt32], @ds.RangeTable) -> Self
+pub fn IntersectionBearingsContainer::get_bearing_class(Self, UInt32) -> BearingClass
+pub fn IntersectionBearingsContainer::new(Array[UInt32], Array[BearingClass]) -> Self raise @base.Exception
+pub fn IntersectionBearingsContainer::read(@ds.ArchiveReader, String, block_size? : Int32) -> Self raise
+pub fn IntersectionBearingsContainer::write(Self, @ds.ArchiveWriter, String) -> Unit raise
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct IntersectionEdge {
+  node : UInt32
+  edge : UInt32
+}
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct IntersectionEdgeGeometry {
+  eid : UInt32
+  initial_bearing : Double
+  perceived_bearing : Double
+  segment_length : Double
+}
+pub impl EnableShapeOps for IntersectionEdgeGeometry
+
+#derive(Eq, @debug.Debug)
+pub(all) struct IntersectionViewData {
+  eid : UInt32
+  initial_bearing : Double
+  perceived_bearing : Double
+  segment_length : Double
+  entry_allowed : Bool
+  angle : Double
+}
+pub fn IntersectionViewData::compare_by_angle(Self, Self) -> Bool
+pub fn IntersectionViewData::new(IntersectionEdgeGeometry, Bool, Double) -> Self
+pub impl EnableIntersectionOps for IntersectionViewData
+pub impl EnableShapeOps for IntersectionViewData
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LaneTuple {
+  lanes_in_turn : Byte
+  first_lane_from_the_right : Byte
+}
+pub fn LaneTuple::hash(Self) -> Int32
+pub fn LaneTuple::new() -> Self
+pub fn LaneTuple::with_values(Byte, Byte) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct LaneTupleIdPair {
+  first : LaneTuple
+  second : UInt16
+}
+pub fn LaneTupleIdPair::hash(Self) -> Int32
+pub impl @io.Bytewise for LaneTupleIdPair
+
+pub(all) struct ManeuverOverride {
+  node_sequence : Array[UInt32]
+  instruction_node : UInt32
+  override_type : Byte
+  direction : Byte
+}
+
+#derive(Compare, Eq, @debug.Debug)
+pub(all) struct NBGToEBG {
+  u : UInt32
+  v : UInt32
+  forward_ebg_node : UInt32
+  backward_ebg_node : UInt32
+}
+pub impl @io.Bytewise for NBGToEBG
+
+pub(all) struct NodeBasedEdge {
+  source : UInt32
+  target : UInt32
+  weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  geometry_id : @base.GeometryID
+  annotation_data : UInt32
+  flags : NodeBasedEdgeClassification
+}
+pub fn NodeBasedEdge::less(Self, Self) -> Bool
+pub fn NodeBasedEdge::new() -> Self
+pub fn NodeBasedEdge::with_values(UInt32, UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.GeometryID, UInt32, NodeBasedEdgeClassification) -> Self
+pub impl @io.Bytewise for NodeBasedEdge
+
+pub(all) struct NodeBasedEdgeAnnotation {
+  string_view_id : UInt32
+  lane_description_id : UInt16
+  classes : Byte
+  travel_mode : Byte
+  is_left_hand_driving : Bool
+}
+pub fn NodeBasedEdgeAnnotation::can_combine_with(Self, Self) -> Bool
+pub fn NodeBasedEdgeAnnotation::less(Self, Self) -> Bool
+pub impl @io.Bytewise for NodeBasedEdgeAnnotation
+
+pub(all) struct NodeBasedEdgeClassification {
+  forward : Bool
+  backward : Bool
+  is_split : Bool
+  roundabout : Bool
+  circular : Bool
+  startpoint : Bool
+  restricted : Bool
+  road_classification : RoadClassification
+  highway_turn_classification : Byte
+  access_turn_classification : Byte
+}
+pub fn NodeBasedEdgeClassification::is_restricted(Self) -> Bool
+pub fn NodeBasedEdgeClassification::new() -> Self
+pub fn NodeBasedEdgeClassification::with_values(Bool, Bool, Bool, Bool, Bool, Bool, Bool, RoadClassification, Byte, Byte) -> Self
+pub impl Eq for NodeBasedEdgeClassification
+
+pub(all) struct NodeBasedEdgeData {
+  mut weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  mut duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  mut distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  mut geometry_id : @base.GeometryID
+  mut reversed : Bool
+  mut flags : NodeBasedEdgeClassification
+  mut annotation_data : UInt32
+}
+pub fn NodeBasedEdgeData::copy(Self) -> Self
+pub fn NodeBasedEdgeData::new() -> Self
+pub fn NodeBasedEdgeData::with_values(@base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.GeometryID, Bool, NodeBasedEdgeClassification, UInt32) -> Self
+pub impl @ds.DynamicGraphDirection for NodeBasedEdgeData
+
+pub(all) struct NodeBasedEdgeWithOSM {
+  source : UInt32
+  target : UInt32
+  weight : @base.Alias[Int32, @base.EdgeWeightTag]
+  duration : @base.Alias[Int32, @base.EdgeDurationTag]
+  distance : @base.Alias[Float, @base.EdgeDistanceTag]
+  geometry_id : @base.GeometryID
+  annotation_data : UInt32
+  flags : NodeBasedEdgeClassification
+  osm_source_id : @base.Alias[UInt64, @base.OsmNodeTag]
+  osm_target_id : @base.Alias[UInt64, @base.OsmNodeTag]
+}
+pub fn NodeBasedEdgeWithOSM::new() -> Self
+pub fn NodeBasedEdgeWithOSM::with_values(@base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[UInt64, @base.OsmNodeTag], @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag], @base.GeometryID, UInt32, NodeBasedEdgeClassification) -> Self
+
+pub(all) struct NodeBasedTurn {
+  from : UInt32
+  via : UInt32
+  to : UInt32
+}
+pub impl Eq for NodeBasedTurn
+pub impl Hash for NodeBasedTurn
+
+pub(all) struct NodesOfWay {
+  way_id : @base.Alias[UInt64, @base.OsmWayTag]
+  node_ids : Array[@base.Alias[UInt64, @base.OsmNodeTag]]
+}
+pub fn NodesOfWay::first_segment_source_id(Self) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn NodesOfWay::first_segment_target_id(Self) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn NodesOfWay::last_segment_source_id(Self) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn NodesOfWay::last_segment_target_id(Self) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn NodesOfWay::max_value() -> Self
+pub fn NodesOfWay::min_value() -> Self
+pub fn NodesOfWay::new() -> Self
+pub fn NodesOfWay::with_values(@base.Alias[UInt64, @base.OsmWayTag], Array[@base.Alias[UInt64, @base.OsmNodeTag]]) -> Self
+
+pub(all) struct OnewayCompressedEdge {
+  node_id : UInt32
+  weight : @base.Alias[UInt32, @base.SegmentWeightTag]
+  duration : @base.Alias[UInt32, @base.SegmentDurationTag]
+}
+
+#alias(PackedOSMIDsView)
+pub struct PackedOSMIDs {
+  mut values : @ds.PackedVector[@base.Alias[UInt64, @base.OsmNodeTag]]
+}
+#alias("_[_]")
+pub fn PackedOSMIDs::get(Self, Int32) -> @base.Alias[UInt64, @base.OsmNodeTag]
+pub fn PackedOSMIDs::new() -> Self raise @base.Exception
+pub fn PackedOSMIDs::push_back(Self, @base.Alias[UInt64, @base.OsmNodeTag]) -> Unit raise @base.Exception
+pub fn PackedOSMIDs::read(@ds.ArchiveReader, String) -> Self raise
+pub fn PackedOSMIDs::size(Self) -> Int32
+pub fn PackedOSMIDs::swap(Self, Self) -> Unit
+pub fn PackedOSMIDs::view(Self) -> Self raise @base.Exception
+pub fn PackedOSMIDs::write(Self, @ds.ArchiveWriter, String) -> Unit raise
+
+pub(all) struct ProfileProperties {
+  mut traffic_signal_penalty : Int32
+  mut u_turn_penalty : Int32
+  mut max_speed_for_map_matching : Double
+  mut max_collapse_distance : Double
+  mut continue_straight_at_waypoint : Bool
+  mut use_turn_restrictions : Bool
+  mut left_hand_driving : Bool
+  mut fallback_to_duration : Bool
+  mut weight_name : String
+  mut class_names : Array[String]
+  mut excludable_classes : Array[Byte]
+  mut weight_precision : UInt32
+  mut force_split_edges : Bool
+  mut call_tagless_node_function : Bool
+  mut area_emit_visibility_graph : Bool
+  mut area_walking_speed : Double
+  mut area_simplify_threshold : Double
+}
+pub fn ProfileProperties::classes_are_excludable(Self, Byte) -> Int32?
+pub fn ProfileProperties::get_class_name_for_index(Self, Int32) -> String
+pub fn ProfileProperties::get_max_collapse_distance(Self) -> Double
+pub fn ProfileProperties::get_max_speed_for_map_matching(Self) -> Double
+pub fn ProfileProperties::get_max_turn_weight(Self) -> Double
+pub fn ProfileProperties::get_traffic_signal_penalty(Self) -> Double
+pub fn ProfileProperties::get_uturn_penalty(Self) -> Double
+pub fn ProfileProperties::get_weight_multiplier(Self) -> Double
+pub fn ProfileProperties::get_weight_name(Self) -> String
+pub fn ProfileProperties::new() -> Self
+pub fn ProfileProperties::set_class_name(Self, Int32, String) -> Unit
+pub fn ProfileProperties::set_excludable_classes(Self, Int32, Byte) -> Unit
+pub fn ProfileProperties::set_max_collapse_distance(Self, Double) -> Unit
+pub fn ProfileProperties::set_max_speed_for_map_matching(Self, Double) -> Unit
+pub fn ProfileProperties::set_traffic_signal_penalty(Self, Double) -> Unit
+pub fn ProfileProperties::set_uturn_penalty(Self, Double) -> Unit
+pub fn ProfileProperties::set_weight_name(Self, String) -> Unit
+pub impl @io.Bytewise for ProfileProperties
+
+#derive(Eq)
+pub(all) struct QueryNode {
+  lon : @geo.FixedLongitude
+  lat : @geo.FixedLatitude
+  node_id : @base.Alias[UInt64, @base.OsmNodeTag]
+}
+pub fn QueryNode::default() -> Self
+pub fn QueryNode::max_value() -> Self
+pub fn QueryNode::min_value() -> Self
+pub fn QueryNode::new(@geo.FixedLongitude, @geo.FixedLatitude, @base.Alias[UInt64, @base.OsmNodeTag]) -> Self
+pub impl @io.Bytewise for QueryNode
+
+type RamIndexArchiveNode
+
+pub struct RoadClassification {
+  mut motorway_class : Bool
+  mut link_class : Bool
+  mut may_be_ignored : Bool
+  mut road_priority_class : Byte
+  mut number_of_lanes : Byte
+}
+pub fn RoadClassification::equal(Self, Self) -> Bool
+pub fn RoadClassification::get_class(Self) -> Byte
+pub fn RoadClassification::get_number_of_lanes(Self) -> Byte
+pub fn RoadClassification::get_priority(Self) -> Byte
+pub fn RoadClassification::is_link_class(Self) -> Bool
+pub fn RoadClassification::is_low_priority_road_class(Self) -> Bool
+pub fn RoadClassification::is_motorway_class(Self) -> Bool
+pub fn RoadClassification::is_ramp_class(Self) -> Bool
+pub fn RoadClassification::new() -> Self
+pub fn RoadClassification::set_class(Self, Byte) -> Unit
+pub fn RoadClassification::set_link_class(Self, Bool) -> Unit
+pub fn RoadClassification::set_low_priority_flag(Self, Bool) -> Unit
+pub fn RoadClassification::set_motorway_flag(Self, Bool) -> Unit
+pub fn RoadClassification::set_number_of_lanes(Self, Byte) -> Unit
+pub fn RoadClassification::to_string(Self) -> String
+pub fn RoadClassification::with_values(Bool, Bool, Bool, Byte, Byte) -> Self
+pub impl Eq for RoadClassification
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RoundaboutType {
+  None
+  Roundabout
+  Rotary
+  RoundaboutIntersection
+}
+
+#alias(SegmentDataContainer)
+#alias(SegmentDataView)
+pub struct SegmentDataContainerImpl {
+  index : Array[UInt32]
+  nodes : Array[UInt32]
+  mut forward_weights : @ds.PackedVector[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  mut reverse_weights : @ds.PackedVector[@base.Alias[UInt32, @base.SegmentWeightTag]]
+  mut forward_durations : @ds.PackedVector[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  mut reverse_durations : @ds.PackedVector[@base.Alias[UInt32, @base.SegmentDurationTag]]
+  forward_datasources : Array[Byte]
+  reverse_datasources : Array[Byte]
+  mut archive_view_lengths : (Int32, Int32, Int32, Int32)?
+}
+pub fn SegmentDataContainerImpl::default() -> Self raise @base.Exception
+pub fn SegmentDataContainerImpl::get_forward_datasources(Self, UInt32) -> SegmentRange[Byte]
+pub fn SegmentDataContainerImpl::get_forward_durations(Self, UInt32) -> SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+pub fn SegmentDataContainerImpl::get_forward_geometry(Self, UInt32) -> SegmentRange[UInt32]
+pub fn SegmentDataContainerImpl::get_forward_weights(Self, UInt32) -> SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+pub fn SegmentDataContainerImpl::get_number_of_geometries(Self) -> Int32
+pub fn SegmentDataContainerImpl::get_number_of_segments(Self) -> Int32
+pub fn SegmentDataContainerImpl::get_reverse_datasources(Self, UInt32) -> SegmentRange[Byte]
+pub fn SegmentDataContainerImpl::get_reverse_durations(Self, UInt32) -> SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
+pub fn SegmentDataContainerImpl::get_reverse_geometry(Self, UInt32) -> SegmentRange[UInt32]
+pub fn SegmentDataContainerImpl::get_reverse_weights(Self, UInt32) -> SegmentRange[@base.Alias[UInt32, @base.SegmentWeightTag]]
+pub fn SegmentDataContainerImpl::new(Array[UInt32], Array[UInt32], @ds.PackedVector[@base.Alias[UInt32, @base.SegmentWeightTag]], @ds.PackedVector[@base.Alias[UInt32, @base.SegmentWeightTag]], @ds.PackedVector[@base.Alias[UInt32, @base.SegmentDurationTag]], @ds.PackedVector[@base.Alias[UInt32, @base.SegmentDurationTag]], Array[Byte], Array[Byte]) -> Self
+pub fn SegmentDataContainerImpl::read(@ds.ArchiveReader, String) -> Self raise
+pub fn SegmentDataContainerImpl::write(Self, @ds.ArchiveWriter, String) -> Unit raise
+
+pub struct SegmentRange[T] {
+  start : Int32
+  count : Int32
+  stride : Int32
+  read : (Int32) -> T
+  write : (Int32, T) -> Unit
+}
+pub fn[T] SegmentRange::at(Self[T], Int32) -> T raise @base.Exception
+#alias("_[_]")
+pub fn[T] SegmentRange::get(Self[T], Int32) -> T
+pub fn[T] SegmentRange::iter(Self[T]) -> Iter[T]
+pub fn[T] SegmentRange::length(Self[T]) -> Int32
+#alias("_[_]=_")
+pub fn[T] SegmentRange::set(Self[T], Int32, T) -> Unit
+
+pub(all) struct StorageManeuverOverride {
+  node_sequence_offset_begin : UInt32
+  node_sequence_offset_end : UInt32
+  start_node : UInt32
+  instruction_node : UInt32
+  override_type : Byte
+  direction : Byte
+}
+pub impl @io.Bytewise for StorageManeuverOverride
+
+#alias(StringTableImpl)
+#alias(StringTableView)
+pub struct StringTable {
+  data : @ds.IndexedDataView
+}
+pub fn StringTable::default() -> Self raise @base.Exception
+pub fn StringTable::from_view(@ds.IndexedDataView) -> Self
+pub fn StringTable::get_destinations_for_id(Self, UInt32) -> String
+pub fn StringTable::get_exits_for_id(Self, UInt32) -> String
+pub fn StringTable::get_name_for_id(Self, UInt32) -> String
+pub fn StringTable::get_pronunciation_for_id(Self, UInt32) -> String
+pub fn StringTable::get_ref_for_id(Self, UInt32) -> String
+pub fn StringTable::new(@ds.IndexedData) -> Self
+pub fn StringTable::read(@ds.ArchiveReader, String) -> Self raise
+pub fn StringTable::write(Self, @ds.ArchiveWriter, String) -> Unit raise
+
+pub struct SuffixTable {
+  suffixes : Array[String]
+}
+pub fn SuffixTable::SuffixTable(Array[String]) -> Self
+pub fn SuffixTable::isSuffix(Self, String) -> Bool
+
+pub struct TarjanSCC[Graph] {
+  graph : Graph
+  mut components_index : Array[UInt32]
+  mut component_size_vector : Array[UInt32]
+  mut size_one_counter : Int32
+}
+pub fn[Graph : TarjanGraph] TarjanSCC::get_component_id(Self[Graph], UInt32) -> UInt32
+pub fn[Graph : TarjanGraph] TarjanSCC::get_component_size(Self[Graph], UInt32) -> UInt32
+pub fn[Graph : TarjanGraph] TarjanSCC::get_number_of_components(Self[Graph]) -> Int32
+pub fn[Graph : TarjanGraph] TarjanSCC::get_size_one_count(Self[Graph]) -> Int32
+pub fn[Graph : TarjanGraph] TarjanSCC::new(Graph) -> Self[Graph]
+pub fn[Graph : TarjanGraph] TarjanSCC::run(Self[Graph]) -> Unit
+
+type TarjanStackFrame
+
+pub struct TurnBearing {
+  bearing : Byte
+}
+pub fn TurnBearing::TurnBearing(value? : Double) -> Self
+#alias(Get)
+pub fn TurnBearing::get(Self) -> Double
+pub impl @io.Bytewise for TurnBearing
+
+pub(all) struct TurnData {
+  turn_instruction : TurnInstruction
+  lane_data_id : UInt16
+  entry_class_id : UInt16
+  pre_turn_bearing : TurnBearing
+  post_turn_bearing : TurnBearing
+}
+
+#alias(TurnDataExternalContainer)
+pub struct TurnDataContainer {
+  // private fields
+}
+pub fn TurnDataContainer::append(Self, ArrayView[TurnData]) -> Unit
+pub fn TurnDataContainer::from_arrays(Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) -> Self
+pub fn TurnDataContainer::get_entry_class_id(Self, UInt32) -> UInt16
+pub fn TurnDataContainer::get_lane_data_id(Self, UInt32) -> UInt16
+pub fn TurnDataContainer::get_post_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataContainer::get_pre_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataContainer::get_turn_instruction(Self, UInt32) -> TurnInstruction
+pub fn TurnDataContainer::has_lane_data(Self, UInt32) -> Bool
+pub fn TurnDataContainer::new() -> Self
+pub fn TurnDataContainer::push_back(Self, TurnData) -> Unit
+pub fn TurnDataContainer::read(Self, () -> (Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) raise) -> Unit raise
+pub fn TurnDataContainer::write(Self, (ArrayView[TurnInstruction], ArrayView[UInt16], ArrayView[UInt16], ArrayView[TurnBearing], ArrayView[TurnBearing]) -> Unit raise) -> Unit raise
+pub impl TurnDataArchive for TurnDataContainer
+
+pub struct TurnDataContainerImpl {
+  // private fields
+}
+pub fn TurnDataContainerImpl::from_arrays(Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) -> Self
+pub fn TurnDataContainerImpl::get_entry_class_id(Self, UInt32) -> UInt16
+pub fn TurnDataContainerImpl::get_lane_data_id(Self, UInt32) -> UInt16
+pub fn TurnDataContainerImpl::get_post_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataContainerImpl::get_pre_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataContainerImpl::get_turn_instruction(Self, UInt32) -> TurnInstruction
+pub fn TurnDataContainerImpl::has_lane_data(Self, UInt32) -> Bool
+pub fn TurnDataContainerImpl::new() -> Self
+pub fn TurnDataContainerImpl::read(Self, () -> (Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) raise) -> Unit raise
+pub fn TurnDataContainerImpl::write(Self, (ArrayView[TurnInstruction], ArrayView[UInt16], ArrayView[UInt16], ArrayView[TurnBearing], ArrayView[TurnBearing]) -> Unit raise) -> Unit raise
+pub impl TurnDataArchive for TurnDataContainerImpl
+
+pub struct TurnDataView {
+  // private fields
+}
+pub fn TurnDataView::get_entry_class_id(Self, UInt32) -> UInt16
+pub fn TurnDataView::get_lane_data_id(Self, UInt32) -> UInt16
+pub fn TurnDataView::get_post_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataView::get_pre_turn_bearing(Self, UInt32) -> TurnBearing
+pub fn TurnDataView::get_turn_instruction(Self, UInt32) -> TurnInstruction
+pub fn TurnDataView::has_lane_data(Self, UInt32) -> Bool
+pub fn TurnDataView::new(Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) -> Self
+pub fn TurnDataView::read(Self, () -> (Array[TurnInstruction], Array[UInt16], Array[UInt16], Array[TurnBearing], Array[TurnBearing]) raise) -> Unit raise
+pub fn TurnDataView::write(Self, (ArrayView[TurnInstruction], ArrayView[UInt16], ArrayView[UInt16], ArrayView[TurnBearing], ArrayView[TurnBearing]) -> Unit raise) -> Unit raise
+pub impl TurnDataArchive for TurnDataView
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TurnInstruction {
+  type_ : Byte
+  direction_modifier : Byte
+}
+pub fn TurnInstruction::direction_modifier_value(Self) -> Byte
+pub fn TurnInstruction::enter_and_exit_roundabout(RoundaboutType, Byte) -> Self
+pub fn TurnInstruction::enter_roundabout(RoundaboutType, Byte) -> Self
+pub fn TurnInstruction::enter_roundabout_at_exit(RoundaboutType, Byte) -> Self
+pub fn TurnInstruction::exit_roundabout(RoundaboutType, Byte) -> Self
+pub fn TurnInstruction::invalid() -> Self
+pub fn TurnInstruction::is_uturn(Self) -> Bool
+pub fn TurnInstruction::new(Byte, Byte) -> Self
+pub fn TurnInstruction::no_turn() -> Self
+pub fn TurnInstruction::remain_roundabout(RoundaboutType, Byte) -> Self
+pub fn TurnInstruction::suppressed(Byte) -> Self
+pub fn TurnInstruction::turn_type(Self) -> Byte
+pub impl @io.Bytewise for TurnInstruction
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TurnLaneData {
+  tag : UInt16
+  from : Byte
+  to : Byte
+}
+pub fn TurnLaneData::less(Self, Self) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TurnLanesIndexedArray {
+  offsets : Array[UInt32]
+  masks : Array[UInt16]
+}
+
+#derive(Compare, Eq)
+pub(all) enum TurnPath {
+  NodePath(ViaNodePath)
+  WayPath(ViaWayPath)
+}
+pub fn TurnPath::as_via_node_path(Self) -> ViaNodePath
+pub fn TurnPath::as_via_way_path(Self) -> ViaWayPath
+pub fn TurnPath::first_via(Self) -> UInt32
+pub fn TurnPath::from(Self) -> UInt32
+pub fn TurnPath::path_type(Self) -> Byte
+pub fn TurnPath::to(Self) -> UInt32
+pub fn TurnPath::valid(Self) -> Bool
+
+pub(all) struct TurnRestriction {
+  mut turn_path : TurnPath
+  mut is_only : Bool
+  mut condition : Array[@ds.OpeningHours]
+}
+pub fn TurnRestriction::default() -> Self
+pub fn TurnRestriction::equal_fields(Self, Self) -> Bool
+pub fn TurnRestriction::is_turn_restricted(Self, UInt32) -> Bool
+pub fn TurnRestriction::is_unconditional(Self) -> Bool
+pub fn TurnRestriction::name() -> String
+pub fn TurnRestriction::new(TurnPath, is_only? : Bool) -> Self
+pub fn TurnRestriction::valid(Self) -> Bool
+pub impl Eq for TurnRestriction
+
+pub(all) struct UnresolvedManeuverOverride {
+  mut turn_path : TurnPath
+  instruction_node : UInt32
+  override_type : Byte
+  direction : Byte
+}
+pub fn UnresolvedManeuverOverride::name() -> String
+pub fn UnresolvedManeuverOverride::new() -> Self
+pub fn UnresolvedManeuverOverride::turns(Self) -> Array[NodeBasedTurn]
+pub fn UnresolvedManeuverOverride::valid(Self) -> Bool
+
+pub struct ValueByEdge {
+}
+
+pub struct ValueByMeter {
+}
+
+#derive(Compare, Eq)
+pub(all) struct ViaNodePath {
+  from : UInt32
+  via : UInt32
+  to : UInt32
+}
+pub fn ViaNodePath::valid(Self) -> Bool
+
+#derive(Compare, Eq)
+pub(all) struct ViaWayPath {
+  from : UInt32
+  via : Array[UInt32]
+  to : UInt32
+}
+pub fn ViaWayPath::valid(Self) -> Bool
+
+// Type aliases
+pub using @builtin {type Array as Base}
+
+pub type ClassData = Byte
+
+pub type DirectionModifierEnum = Byte
+
+pub type DirectionalGeometryID = UInt32
+
+pub type Enum = Byte
+
+pub type GetBearingClass = (IntersectionBearingsContainer, UInt32) -> BearingClass
+
+pub using @ds {type IndexedData}
+
+pub type Intersection = Array[ConnectedRoad]
+
+pub type IntersectionEdgeGeometries = Array[IntersectionEdgeGeometry]
+
+pub type IntersectionEdges = Array[IntersectionEdge]
+
+pub type IntersectionShape = Array[IntersectionEdgeGeometry]
+
+pub type IntersectionView = Array[IntersectionViewData]
+
+pub type KeyType = @base.Alias[UInt64, @base.OsmNodeTag]
+
+pub type LaneDataIdMap = Array[LaneTupleIdPair]
+
+pub type LaneDataVector = Array[TurnLaneData]
+
+pub type LaneDescriptionMap = @ds.ConcurrentIDMap[Array[UInt16]]
+
+pub type Mask = UInt16
+
+pub type NodeBasedDynamicGraph = @ds.DynamicGraph[NodeBasedEdgeData]
+
+pub type OnewayEdgeBucket = Array[OnewayCompressedEdge]
+
+pub type ResultType = Bytes
+
+pub type SegmentDatasourceVector = Array[Byte]
+
+pub type SegmentDurationVector = @ds.PackedVector[@base.Alias[UInt32, @base.SegmentDurationTag]]
+
+pub type SegmentNodeVector = Array[UInt32]
+
+pub type SegmentOffset = UInt32
+
+pub type SegmentWeightVector = @ds.PackedVector[@base.Alias[UInt32, @base.SegmentWeightTag]]
+
+pub type StringTableResultType = Bytes
+
+pub type StringTableValueType = Byte
+
+pub type TravelMode = Byte
+
+pub type TurnLaneDescription = Array[UInt16]
+
+pub type TurnPathType = Byte
+
+pub type TurnTypeEnum = Byte
+
+pub type ValueType = Int32
+
+// Traits
+pub trait EdgeBasedNodeDataArchive {
+  fn node_data_storage(Self) -> EdgeBasedNodeDataContainerImpl
+}
+
+pub(open) trait EnableIntersectionOps : EnableShapeOps {
+  fn view_data(Self) -> IntersectionViewData
+}
+
+pub(open) trait EnableShapeOps {
+  fn edge_geometry(Self) -> IntersectionEdgeGeometry
+}
+
+pub(open) trait TarjanGraph {
+  fn get_number_of_nodes(Self) -> Int32
+  fn get_adjacent_edge_range(Self, UInt32) -> ArrayView[UInt32]
+  fn get_target(Self, UInt32) -> UInt32
+}
+
+pub trait TurnDataArchive {
+  fn turn_data_storage(Self) -> TurnDataContainerImpl
+}

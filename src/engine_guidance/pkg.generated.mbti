@@ -1,0 +1,319 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/engine_guidance"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_datafacade",
+  "smallbearrr/moonroute/src/engine_types",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/model",
+}
+
+// Values
+pub const MAX_COLLAPSE_DISTANCE : Double = 30.0
+
+pub const MIN_END_OF_ROAD_INTERSECTIONS : Int32 = 2
+
+pub const NAME_SEGMENT_CUTOFF_LENGTH : Double = 105.0
+
+pub const NO_INDEX : UInt64 = 18446744073709551615
+
+pub const STRAIGHT_ANGLE : Double = 180.0
+
+pub fn anticipate_lane_change(ArrayView[RouteStep], min_distance_needed_for_lane_change? : Double) -> Array[RouteStep]
+
+pub fn apply_overrides(&@engine_datafacade.BaseDataFacade, Array[RouteStep], LegGeometry) -> Unit
+
+pub fn are_same_side(RouteStep, RouteStep) -> Bool
+
+pub fn assembleGeometry(&@engine_datafacade.BaseDataFacade, ArrayView[@engine_types.PathData], @engine_types.PhantomNode, @engine_types.PhantomNode, Bool, Bool) -> LegGeometry raise @base.DisabledDatasetException
+
+pub fn assembleLeg(&@engine_datafacade.BaseDataFacade, ArrayView[@engine_types.PathData], @engine_types.PhantomNode, @engine_types.PhantomNode, Bool) -> RouteLeg
+
+pub fn assembleOverview(ArrayView[LegGeometry], Bool) -> Array[@geo.Coordinate]
+
+pub fn assembleRoute(ArrayView[RouteLeg]) -> Route
+
+pub fn assembleSteps(&@engine_datafacade.BaseDataFacade, ArrayView[@engine_types.PathData], LegGeometry, @engine_types.PhantomNode, @engine_types.PhantomNode, Bool, Bool) -> Array[RouteStep] raise @base.DisabledDatasetException
+
+pub fn assembleSummary(&@engine_datafacade.BaseDataFacade, ArrayView[@engine_types.PathData], @engine_types.PhantomNode, Bool) -> String raise @base.DisabledDatasetException
+
+pub fn assign_relative_locations(ArrayView[RouteStep], LegGeometry, @engine_types.PhantomNode, @engine_types.PhantomNode) -> Array[RouteStep]
+
+pub fn basic_collapse_preconditions(RouteStep, RouteStep) -> Bool
+
+pub fn basic_collapse_preconditions_three(RouteStep, RouteStep, RouteStep) -> Bool
+
+pub fn bearings_are_reversed(Double, Double) -> Bool
+
+pub fn build_intersections(ArrayView[RouteStep]) -> Array[RouteStep]
+
+pub fn close_choiceless_turn_after_turn(RouteStep, RouteStep, Double) -> Bool
+
+pub fn collapse_segregated_turn_instructions(ArrayView[RouteStep], Double) -> Array[RouteStep] raise
+
+pub fn collapse_turn_instructions(ArrayView[RouteStep], Double) -> Array[RouteStep] raise
+
+pub fn[C : CombineStrategy, S : SignageStrategy, L : LaneStrategy] combine_route_steps(RouteStep, RouteStep, C, S, L) -> Unit raise
+
+pub fn[C : CombineStrategy, S : SignageStrategy] combine_route_steps_copy(RouteStep, RouteStep, C, S) -> RouteStep raise
+
+pub fn double_choiceless(RouteStep, RouteStep, Double) -> Bool
+
+pub fn find_next_turn(ArrayView[RouteStep], Int32) -> Int32
+
+pub fn find_previous_turn(ArrayView[RouteStep], Int32) -> Int32
+
+pub fn getInvalidStepManeuver() -> StepManeuver
+
+pub fn get_invalid_intersection() -> IntermediateIntersection
+
+pub fn get_straightest_intersecting_edge_turn(RouteStep) -> Double raise @base.Exception
+
+pub fn handle_roundabouts(ArrayView[RouteStep]) -> Array[RouteStep]
+
+pub fn has_lanes(RouteStep) -> Bool
+
+pub fn has_modifier(RouteStep, Byte) -> Bool
+
+pub fn has_single_intersection(RouteStep) -> Bool
+
+pub fn has_straightest_turn(RouteStep) -> Bool raise @base.Exception
+
+pub fn has_turn_type(RouteStep) -> Bool
+
+pub fn has_turn_type_equal(RouteStep, Byte) -> Bool
+
+pub fn has_waypoint_type(RouteStep) -> Bool
+
+pub fn have_same_mode(RouteStep, RouteStep) -> Bool
+
+pub fn have_same_mode_three(RouteStep, RouteStep, RouteStep) -> Bool
+
+pub fn have_same_name(RouteStep, RouteStep) -> Bool
+
+pub fn is_name_oscillation(RouteStep, RouteStep, RouteStep) -> Bool
+
+pub fn is_staggered_intersection(RouteStep, RouteStep, RouteStep) -> Bool
+
+pub fn is_traffic_light_step(RouteStep) -> Bool
+
+pub fn is_uturn(RouteStep, RouteStep, RouteStep, Double) -> Bool
+
+pub fn is_wider_straight(Double) -> Bool
+
+pub fn maneuver_preceded_by_name_change(RouteStep, RouteStep, RouteStep, Double) -> Bool
+
+pub fn maneuver_preceded_by_suppressed_direction(RouteStep, RouteStep, Double) -> Bool
+
+pub fn maneuver_succeeded_by_name_change(RouteStep, RouteStep, Double) -> Bool
+
+pub fn maneuver_succeeded_by_suppressed_direction(RouteStep, RouteStep, Double) -> Bool
+
+pub fn name_change_immediately_after_suppressed(RouteStep, RouteStep, Double) -> Bool
+
+pub fn number_of_allowed_turns(RouteStep) -> Int32
+
+pub fn number_of_available_turns(RouteStep) -> Int32
+
+pub fn remove_no_turn_instructions(ArrayView[RouteStep]) -> Array[RouteStep]
+
+pub fn resync_geometry(LegGeometry, ArrayView[RouteStep]) -> LegGeometry
+
+pub fn set_instruction_type(RouteStep, Byte) -> Unit
+
+pub fn set_modifier(RouteStep, Byte) -> Unit
+
+pub fn straight_turn_followed_by_choiceless(RouteStep, RouteStep, Double) -> Bool
+
+pub fn suppress_short_name_segments(ArrayView[RouteStep]) -> Array[RouteStep]
+
+pub fn suppress_step(RouteStep, RouteStep) -> Unit
+
+pub fn suppressed_straight_between_turns(RouteStep, RouteStep, RouteStep, Double) -> Bool
+
+pub fn total_turn_angle(RouteStep, RouteStep) -> Double
+
+pub fn trim_short_segments(Array[RouteStep], LegGeometry) -> Unit
+
+// Errors
+
+// Types and methods
+pub(all) struct AdjustToCombinedTurnAngleStrategy {
+  mut max_collapse_distance : Double
+}
+pub fn AdjustToCombinedTurnAngleStrategy::new(Double) -> Self
+pub impl CombineStrategy for AdjustToCombinedTurnAngleStrategy
+pub impl RouteStepStrategy for AdjustToCombinedTurnAngleStrategy
+
+pub(all) struct AdjustToCombinedTurnStrategy {
+  step_prior_to_intersection : RouteStep
+  mut max_collapse_distance : Double
+}
+pub fn AdjustToCombinedTurnStrategy::new(RouteStep, Double) -> Self
+pub impl CombineStrategy for AdjustToCombinedTurnStrategy
+pub impl RouteStepStrategy for AdjustToCombinedTurnStrategy
+
+pub(all) struct Annotation {
+  distance : Double
+  duration : Double
+  weight : Double
+  datasource : Byte
+}
+
+pub(all) struct CombineSegregatedStepsStrategy {
+}
+pub impl CombineStrategy for CombineSegregatedStepsStrategy
+pub impl RouteStepStrategy for CombineSegregatedStepsStrategy
+
+pub(all) struct IntermediateIntersection {
+  mut location : @geo.Coordinate
+  mut bearings : Array[Int16]
+  mut entry : Array[Bool]
+  mut in_index : UInt64
+  mut out : UInt64
+  mut lanes : @model.LaneTuple
+  mut lane_description : Array[UInt16]
+  mut classes : Array[String]
+}
+
+pub(all) struct LegGeometry {
+  mut locations : Array[@geo.Coordinate]
+  mut segment_offsets : Array[Int32]
+  mut segment_distances : Array[Double]
+  mut node_ids : Array[UInt32]
+  mut annotations : Array[Annotation]
+}
+pub fn LegGeometry::back_index(Self, Int32) -> Int32
+pub fn LegGeometry::front_index(Self, Int32) -> Int32
+pub fn LegGeometry::get_number_of_segments(Self) -> Int32
+
+pub(all) struct NoModificationStrategy {
+}
+pub impl CombineStrategy for NoModificationStrategy
+pub impl LaneStrategy for NoModificationStrategy
+pub impl RouteStepStrategy for NoModificationStrategy
+pub impl SignageStrategy for NoModificationStrategy
+
+pub(all) struct Route {
+  distance : Double
+  duration : Double
+  weight : Double
+}
+
+pub(all) struct RouteLeg {
+  mut distance : Double
+  mut duration : Double
+  mut weight : Double
+  mut summary : String
+  mut steps : Array[RouteStep]
+}
+
+pub(all) struct RouteStep {
+  mut from_id : UInt32
+  mut name_id : UInt32
+  mut is_segregated : Bool
+  mut name : String
+  mut ref : String
+  mut pronunciation : String
+  mut destinations : String
+  mut exits : String
+  mut rotary_name : String
+  mut rotary_pronunciation : String
+  mut duration : Double
+  mut distance : Double
+  mut weight : Double
+  mut mode : Byte
+  mut maneuver : StepManeuver
+  mut geometry_begin : Int32
+  mut geometry_end : Int32
+  mut intersections : Array[IntermediateIntersection]
+  mut is_left_hand_driving : Bool
+}
+pub fn RouteStep::adapt_step_signage(Self, Self) -> Self
+pub fn RouteStep::add_in_front(Self, Self) -> Self
+pub fn RouteStep::elongate_by(Self, Self) -> Self
+pub fn RouteStep::has_lanes_at_turn(Self) -> Bool
+pub fn RouteStep::invalidate(Self) -> Unit
+pub fn RouteStep::lanes_to_the_left(Self) -> ArrayView[UInt16]
+pub fn RouteStep::lanes_to_the_right(Self) -> ArrayView[UInt16]
+pub fn RouteStep::merge_with(Self, Self) -> Self
+pub fn RouteStep::num_lanes_in_total(Self) -> Byte
+pub fn RouteStep::num_lanes_in_turn(Self) -> Byte
+pub fn RouteStep::num_lanes_to_the_left(Self) -> Byte
+pub fn RouteStep::num_lanes_to_the_right(Self) -> Byte
+
+pub(all) struct SegregatedTurnStrategy {
+  step_prior_to_intersection : RouteStep
+}
+pub fn SegregatedTurnStrategy::new(RouteStep) -> Self
+pub impl CombineStrategy for SegregatedTurnStrategy
+pub impl RouteStepStrategy for SegregatedTurnStrategy
+
+pub(all) struct SetFixedInstructionStrategy {
+  instruction : @model.TurnInstruction
+}
+pub fn SetFixedInstructionStrategy::new(@model.TurnInstruction) -> Self
+pub impl CombineStrategy for SetFixedInstructionStrategy
+pub impl RouteStepStrategy for SetFixedInstructionStrategy
+
+pub(all) struct StaggeredTurnStrategy {
+  step_prior_to_intersection : RouteStep
+}
+pub fn StaggeredTurnStrategy::new(RouteStep) -> Self
+pub impl CombineStrategy for StaggeredTurnStrategy
+pub impl RouteStepStrategy for StaggeredTurnStrategy
+
+pub(all) struct StepManeuver {
+  mut location : @geo.Coordinate
+  mut bearing_before : Int16
+  mut bearing_after : Int16
+  mut instruction : @model.TurnInstruction
+  mut waypoint_type : WaypointType
+  mut exit : UInt32
+}
+
+pub(all) struct TransferLanesStrategy {
+}
+pub impl LaneStrategy for TransferLanesStrategy
+pub impl RouteStepStrategy for TransferLanesStrategy
+
+pub(all) struct TransferSignageStrategy {
+}
+pub impl RouteStepStrategy for TransferSignageStrategy
+pub impl SignageStrategy for TransferSignageStrategy
+
+pub(all) struct TransferTurnTypeStrategy {
+}
+pub impl CombineStrategy for TransferTurnTypeStrategy
+pub impl RouteStepStrategy for TransferTurnTypeStrategy
+
+#derive(Eq)
+pub(all) enum WaypointType {
+  None
+  Arrive
+  Depart
+  MaxWaypointType
+}
+
+// Type aliases
+pub type RouteStepIterator = Int32
+
+pub type RouteSteps = Array[RouteStep]
+
+// Traits
+pub(open) trait CombineStrategy : RouteStepStrategy {
+  fn apply(Self, RouteStep, RouteStep) -> Unit raise
+}
+
+pub(open) trait LaneStrategy : RouteStepStrategy {
+  fn apply(Self, RouteStep, RouteStep) -> Unit raise
+}
+
+pub(open) trait RouteStepStrategy {
+  fn copy(Self) -> Self raise
+}
+
+pub(open) trait SignageStrategy : RouteStepStrategy {
+  fn apply(Self, RouteStep, RouteStep) -> Unit raise
+}
