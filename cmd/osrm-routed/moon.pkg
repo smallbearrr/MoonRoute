@@ -22,7 +22,12 @@ import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
   "smallbearrr/moonroute/src/contract",
+  "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
   "smallbearrr/moonroute/src/osrm_contract",
+  "smallbearrr/moonroute/src/osrm_customize",
   "smallbearrr/moonroute/src/osrm_extract",
+  "smallbearrr/moonroute/src/osrm_partition",
 } for "wbtest"
