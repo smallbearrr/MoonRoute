@@ -1,0 +1,20 @@
+pkgtype(kind: "executable")
+
+import {
+  "moonbitlang/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json" @core_json,
+  "moonbitlang/core/env",
+  "moonbitlang/core/async/process",
+  "moonbitlang/core/ref",
+  "smallbearrr/moonroute/lib/cli",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/engine_api",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/osrm_api",
+  "smallbearrr/moonroute/src/server",
+}
+
+supported_targets = "native"
