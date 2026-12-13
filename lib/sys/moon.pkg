@@ -1,6 +1,7 @@
 import {
   "moonbitlang/async" @signal_async,
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/sorted_map",
   "smallbearrr/moonroute/src/base",
 }
 

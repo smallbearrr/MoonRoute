@@ -157,3 +157,172 @@ test "portable file lock tracks its owner" {
   first.unlock()
   assert_true(second.try_lock())
 }
+
+///|
+fn memory_error(operation : () -> Unit raise) -> String raise {
+  try {
+    operation()
+    fail("expected a memory error")
+  } catch {
+    @base.Exception::Exception(message) => message
+    error => raise error
+  }
+}
+
+///|
+test "portable allocations are aligned, zeroed and independent" {
+  let first = @sys.mem_alloc_zeroed(9L)
+  defer @sys.mem_free(first)
+  let second = @sys.mem_alloc_zeroed(4L)
+  defer @sys.mem_free(second)
+  assert_true(first > 0L)
+  assert_eq(first % 8L, 0L)
+  assert_eq(second % 8L, 0L)
+  assert_true(second > first + 9L)
+  let all = Bytes::make(9, 255)
+  @sys.shm_read(first, 0, all, 9)
+  assert_eq(all, Bytes::make(9, 0))
+  @sys.shm_write(first + 3L, 2, b"\x01\x80\xff\x02", 4)
+  @sys.shm_write(second, 0, b"abcd", 4)
+  @sys.shm_read(first, 0, all, 9)
+  assert_eq(all, b"\x00\x00\x00\x00\x00\x01\x80\xff\x02")
+  let slice = Bytes::make(4, 255)
+  @sys.shm_read(first + 4L, 1, slice, 3)
+  assert_eq(slice, b"\x01\x80\xff\xff")
+  @sys.shm_read(second, 0, slice, 4)
+  assert_eq(slice, b"abcd")
+  @sys.shm_write(first + 8L, 0, b"", 0)
+  @sys.shm_read(first + 8L, 0, b"", 0)
+}
+
+///|
+test "portable memory access rejects invalid ranges before copying" {
+  let first = @sys.mem_alloc_zeroed(8L)
+  defer @sys.mem_free(first)
+  let second = @sys.mem_alloc_zeroed(8L)
+  defer @sys.mem_free(second)
+  let across = (second - first).to_int()
+  let bytes = Bytes::make(across, 255)
+  assert_eq(
+    memory_error(() => @sys.shm_read(first + 7L, 0, bytes, 2)),
+    "shared memory read failed: range exceeds the memory block",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_write(first + 7L, 0, bytes, across)),
+    "shared memory write failed: range exceeds the memory block",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_read(first, 8, bytes, 0)),
+    "shared memory read failed: unmapped address \{first + 8L}",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_write(-1L, 0, bytes, 1)),
+    "shared memory write failed: unmapped address -1",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_read(9223372036854775807L, 1, bytes, 1)),
+    "shared memory read failed: address overflow",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_read(first, -1, bytes, 1)),
+    "shared memory read failed: invalid offset or size",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_write(first, 0, bytes, -1)),
+    "shared memory write failed: invalid offset or size",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_read(first, 0, bytes, across + 1)),
+    "shared memory read failed: invalid offset or size",
+  )
+  assert_eq(bytes, Bytes::make(across, 255))
+  @sys.shm_read(first + 7L, 0, bytes, 1)
+  assert_eq(bytes[0], b'\x00')
+  @sys.shm_read(second, 0, bytes, 1)
+  assert_eq(bytes[0], b'\x00')
+}
+
+///|
+test "portable memory release invalidates the address" {
+  let first = @sys.mem_alloc_zeroed(8L)
+  defer (@sys.mem_free(first) catch { _ => () })
+  assert_eq(
+    memory_error(() => @sys.mem_free(first + 1L)),
+    "Freeing memory at \{first + 1L} failed: invalid allocation address",
+  )
+  @sys.mem_free(first)
+  @sys.mem_free(0L)
+  let next = @sys.mem_alloc_zeroed(8L)
+  defer @sys.mem_free(next)
+  assert_true(next != first)
+  let buffer = Bytes::make(1, 0)
+  assert_eq(
+    memory_error(() => @sys.shm_read(first, 0, buffer, 1)),
+    "shared memory read failed: unmapped address \{first}",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_write(first, 0, buffer, 1)),
+    "shared memory write failed: unmapped address \{first}",
+  )
+  assert_eq(
+    memory_error(() => @sys.mem_free(first)),
+    "Freeing memory at \{first} failed: invalid allocation address",
+  )
+}
+
+///|
+test "portable memory allocation checks size and supports empty blocks" {
+  assert_eq(
+    memory_error(() => ignore(@sys.mem_alloc_zeroed(-1L))),
+    "Allocating -1 bytes failed: size is negative",
+  )
+  assert_eq(
+    memory_error(() => ignore(@sys.mem_alloc_zeroed(2147483648L))),
+    "Allocating 2147483648 bytes failed: size exceeds Int array length",
+  )
+  let empty = @sys.mem_alloc_zeroed(0L)
+  defer @sys.mem_free(empty)
+  assert_true(empty > 0L)
+  assert_eq(empty % 8L, 0L)
+  assert_eq(
+    memory_error(() => @sys.shm_read(empty, 0, b"", 0)),
+    "shared memory read failed: unmapped address \{empty}",
+  )
+}
+
+///|
+test "portable read-only file mappings keep a copy of VFS bytes" {
+  let path = "portable-mapped-file"
+  defer ignore(@sys.vfs_remove(path))
+  @sys.vfs_put(path, b"")
+  assert_eq(@sys.mmap_file_readonly(path), (0L, 0L))
+  @sys.munmap_file(0L, 0L)
+  let contents = b"mapped\x00bytes\xff"
+  @sys.vfs_put(path, contents)
+  let (address, length) = @sys.mmap_file_readonly(path)
+  defer (@sys.munmap_file(address, length) catch { _ => () })
+  assert_true(address > 0L)
+  assert_eq(length, contents.length().to_int64())
+  @sys.vfs_put(path, b"changed")
+  assert_eq(
+    memory_error(() => @sys.munmap_file(address, 1L)),
+    "Unmapping 1 bytes failed: errno 22",
+  )
+  assert_eq(
+    memory_error(() => @sys.shm_write(address, 0, b"x", 1)),
+    "shared memory write failed: read-only memory block",
+  )
+  assert_true(@sys.vfs_remove(path))
+  let bytes = Bytes::make(length.to_int(), 0)
+  @sys.shm_read(address, 0, bytes, bytes.length())
+  assert_eq(bytes, contents)
+  assert_eq(
+    memory_error(() => ignore(@sys.mmap_file_readonly(path))),
+    "File \{path} mapping failed: errno 2",
+  )
+  @sys.munmap_file(address, length)
+  assert_eq(
+    memory_error(() => @sys.shm_read(address, 0, bytes, 1)),
+    "shared memory read failed: unmapped address \{address}",
+  )
+}
