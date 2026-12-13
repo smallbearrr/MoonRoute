@@ -4,8 +4,9 @@
 priv struct MemoryStream {
   input : Bytes
   max_chunk : Int32
-  read_delay : Int32
-  write_delay : Int32
+  block_read : @async.Semaphore?
+  fragment_interval : Int32
+  block_write : @async.Semaphore?
   mut offset : Int32
   writes : Array[Bytes]
   mut closed : Bool
@@ -15,14 +16,16 @@ priv struct MemoryStream {
 fn memory_stream(
   input : Bytes,
   max_chunk~ : Int32 = 8192,
-  read_delay~ : Int32 = 0,
-  write_delay~ : Int32 = 0,
+  block_read? : @async.Semaphore,
+  fragment_interval~ : Int32 = 0,
+  block_write? : @async.Semaphore,
 ) -> MemoryStream {
   {
     input,
     max_chunk,
-    read_delay,
-    write_delay,
+    block_read,
+    fragment_interval,
+    block_write,
     offset: 0,
     writes: [],
     closed: false,
@@ -31,11 +34,14 @@ fn memory_stream(
 
 ///|
 impl @http.Transport for MemoryStream with fn read_some(self, max) {
-  if self.read_delay > 0 {
-    @async.sleep(self.read_delay)
+  if self.block_read is Some(gate) {
+    gate.acquire()
   }
   if self.offset == self.input.length() {
     return None
+  }
+  if self.offset > 0 && self.fragment_interval > 0 {
+    @async.sleep(self.fragment_interval)
   }
   let end = self.offset +
     max.min(self.max_chunk).min(self.input.length() - self.offset)
@@ -46,8 +52,8 @@ impl @http.Transport for MemoryStream with fn read_some(self, max) {
 
 ///|
 impl @http.Transport for MemoryStream with fn write_all(self, data) {
-  if self.write_delay > 0 {
-    @async.sleep(self.write_delay)
+  if self.block_write is Some(gate) {
+    gate.acquire()
   }
   self.writes.push(data.to_owned())
 }
@@ -372,9 +378,13 @@ async test "handler errors use the canonical response and keep the session open"
 ///|
 async test "deadlines close idle, incomplete and stalled connections" {
   let wire = b"GET / HTTP/1.1\r\n\r\n"
-  let idle = memory_stream(b"", read_delay=60000)
-  let fragmented = memory_stream(wire, max_chunk=1, read_delay=250)
-  let stalled_write = memory_stream(wire, write_delay=60000)
+  // The idle read and stalled write wait until their deadlines cancel them.
+  let blocked = @async.Semaphore(1, initial_value=0)
+  let idle = memory_stream(b"", block_read=blocked)
+  // The first byte arrives immediately. Every later byte arrives within one
+  // second, but the whole request takes longer than the read deadline.
+  let fragmented = memory_stream(wire, max_chunk=1, fragment_interval=250)
+  let stalled_write = memory_stream(wire, block_write=blocked)
   let config = memory_config(keepalive_timeout=1)
   // 这里只用作防止测试挂起的上限。
   let requests = @async.with_timeout(60000, () => {

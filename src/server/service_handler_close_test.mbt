@@ -2,6 +2,8 @@
 
 ///|
 async test "closing a service handler twice releases its engine safely" {
+  server_test_io_lock.acquire()
+  defer server_test_io_lock.release()
   let directory = "src/server/.test-service-close-\{@sys.shm_process_id()}"
   @fs.mkdir(directory)
   defer @fs.remove(directory, recursive=true)
