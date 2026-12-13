@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- MoonRoute infrastructure, no OSRM source.
+     Build the native command-line tools and choose a small .osm.pbf extract.
+     Extract: osrm-extract -p profiles/car.lua map.osm.pbf
+     CH: osrm-contract map.osrm
+     MLD: osrm-partition map.osrm then osrm-customize map.osrm
+     Run sh scripts/build-wasm.sh from the project root to create demo/moonroute.wasm.
+     Run python3 -m http.server 8000 from the project root and visit
+     http://localhost:8000/demo/. Select all the map.osrm* files from one dataset.
+     Use a browser with WebAssembly GC and JavaScript string builtins (Chromium 130 or newer).
+-->
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>MoonRoute · 离线路网</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="masthead">
+    <h1>MoonRoute <span>离线路网</span></h1>
+    <p id="dataset" role="status">等待载入数据</p>
+  </header>
+  <main id="workspace">
+    <aside class="panel">
+      <section class="loader" id="drop-area" aria-labelledby="load-title">
+        <h2 id="load-title">地图数据</h2>
+        <label class="file-action">
+          选择 .osrm* 文件
+          <input id="files" type="file" multiple>
+        </label>
+        <p>也可拖入同一组数据文件。</p>
+        <p id="load-status" role="status"></p>
+      </section>
+
+      <section aria-labelledby="query-title">
+        <h2 id="query-title">查询模式</h2>
+        <label class="visually-hidden" for="mode">查询模式</label>
+        <select id="mode">
+          <option value="route">路线</option>
+          <option value="table">矩阵</option>
+          <option value="nearest">最近道路</option>
+          <option value="match">轨迹匹配</option>
+          <option value="trip">行程</option>
+        </select>
+        <p id="instruction"></p>
+        <label id="roundtrip-option" hidden>
+          <input id="roundtrip" type="checkbox" checked> 返回起点
+        </label>
+        <div class="point-actions">
+          <button id="undo" type="button" disabled>撤销末点</button>
+          <button id="clear" type="button" disabled>清除点位</button>
+        </div>
+        <ol id="points" aria-label="已选点位"></ol>
+      </section>
+
+      <section class="result-panel" aria-labelledby="result-title">
+        <div class="result-header">
+          <h2 id="result-title">查询结果</h2>
+          <output id="elapsed" aria-label="查询耗时"></output>
+        </div>
+        <div id="result" aria-live="polite"></div>
+      </section>
+    </aside>
+
+    <section class="map" aria-label="路网地图">
+      <canvas id="map" tabindex="0" aria-label="路网。拖动或按方向键平移，滚轮或加减键缩放，按回车在中心选点。">
+        此浏览器无法显示地图画布。
+      </canvas>
+      <div class="map-controls">
+        <button id="zoom-in" type="button" aria-label="放大">+</button>
+        <button id="zoom-out" type="button" aria-label="缩小">−</button>
+        <button id="fit" type="button">全图</button>
+      </div>
+      <div class="map-empty" id="map-empty">
+        <strong>加载本地路网</strong>
+        <p>载入后点击地图选点。</p>
+      </div>
+      <p class="map-caption" id="map-status" role="status"></p>
+    </section>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
