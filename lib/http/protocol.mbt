@@ -192,29 +192,39 @@ async fn[T : Transport] write_response(
   keep : Bool,
   timeout_seconds : Int32,
   remaining : Int32,
+  version_minor~ : Int32,
+  preserve_connection_headers~ : Bool,
 ) -> Unit {
   let has_payload = response.status != 204 &&
     (response.status < 100 || response.status >= 200)
   let status = response.status
   let out = StringBuilder()
   out.write_string(
-    "HTTP/1.\{request.version_minor} \{status} \{reason_phrase(status)}\r\n",
+    "HTTP/1.\{version_minor} \{status} \{reason_phrase(status)}\r\n",
   )
   for (name, value) in response.headers.iter() {
     // This writer owns message framing and only emits an unchunked body.
-    if !name.equal_ignore_ascii_case("Connection") &&
-      !name.equal_ignore_ascii_case("Keep-Alive") &&
-      !name.equal_ignore_ascii_case("Content-Length") &&
+    if !name.equal_ignore_ascii_case("Content-Length") &&
+      (
+        preserve_connection_headers ||
+        (
+          !name.equal_ignore_ascii_case("Connection") &&
+          !name.equal_ignore_ascii_case("Keep-Alive")
+        )
+      ) &&
       !name.equal_ignore_ascii_case("Transfer-Encoding") {
       write_header(out, name, value)
     }
   }
-  if keep {
+  if !preserve_connection_headers || response.headers.get("Connection") is None {
+    let value = if keep { "keep-alive" } else { "close" }
+    out.write_string("Connection: \{value}\r\n")
+  }
+  if keep &&
+    (!preserve_connection_headers || response.headers.get("Keep-Alive") is None) {
     out.write_string(
-      "Connection: keep-alive\r\nKeep-Alive: timeout=\{timeout_seconds}, max=\{remaining}\r\n",
+      "Keep-Alive: timeout=\{timeout_seconds}, max=\{remaining}\r\n",
     )
-  } else {
-    out.write_string("Connection: close\r\n")
   }
   if has_payload {
     out.write_string("Content-Length: \{response.body.length()}\r\n")

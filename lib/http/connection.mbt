@@ -282,8 +282,18 @@ pub async fn[T : Transport] serve_connection(
   stream : T,
   config : ServerConfig,
   handler : async (Request) -> Response,
+  keep_alive_at_limit~ : Bool = false,
+  respond_http_1_1~ : Bool = false,
 ) -> Unit noraise {
-  serve_session(stream, config, handler, Ref(false), () => false)
+  serve_session(
+    stream,
+    config,
+    handler,
+    Ref(false),
+    () => false,
+    keep_alive_at_limit~,
+    respond_http_1_1~,
+  )
 }
 
 ///|
@@ -293,6 +303,8 @@ async fn[T : Transport] serve_session(
   handler : async (Request) -> Response,
   reading : Ref[Bool],
   stopping : () -> Bool,
+  keep_alive_at_limit~ : Bool = false,
+  respond_http_1_1~ : Bool = false,
 ) -> Unit noraise {
   defer stream.shutdown_write()
   let reader : RequestReader[T] = { stream, pending: b""[:], }
@@ -311,20 +323,27 @@ async fn[T : Transport] serve_session(
     guard request is Some(request) else { break }
     let wants_keep_alive = request_keeps_alive(request)
     let response = handler(request) catch { _ => internal_error_response() }
-    let keep = wants_keep_alive && count + 1 < limit && !stopping()
+    let keep = wants_keep_alive && !stopping()
+    let read_next = keep && count + 1 < limit
     with_io_timeout(config.keepalive_timeout, () => {
       write_response(
         stream,
         request,
         response,
-        keep,
+        if keep_alive_at_limit {
+          keep
+        } else {
+          read_next
+        },
         config.keepalive_timeout,
         limit - count,
+        version_minor=if respond_http_1_1 { 1 } else { request.version_minor },
+        preserve_connection_headers=keep_alive_at_limit,
       )
     }) catch {
       _ => break
     }
-    if !keep {
+    if !read_next {
       break
     }
   }
