@@ -47,37 +47,34 @@ pub fn[T : Compare] BinaryHeap::emplace(
 
 ///|
 pub fn[T : Compare] BinaryHeap::pop(self : BinaryHeap[T]) -> Unit {
-  let last = self.values.pop()
-  if !self.values.is_empty() {
-    match last {
-      Some(value) => self.values[0] = value
-      None => ()
-    }
-    let mut index = 0
-    let mut done = false
-    while !done {
-      let left = index * 2 + 1
-      if left >= self.values.length() {
-        done = true
-      } else {
-        let right = left + 1
-        let child = if right < self.values.length() &&
-          self.values[left] < self.values[right] {
-          right
-        } else {
-          left
-        }
-        if self.values[index] < self.values[child] {
-          let value = self.values[index]
-          self.values[index] = self.values[child]
-          self.values[child] = value
-          index = child
-        } else {
-          done = true
-        }
-      }
-    }
+  guard self.values.pop() is Some(last) else { return }
+  let length = self.values.length()
+  if length == 0 {
+    return
   }
+  // Move the hole down, preferring the right child on a tie, then sift
+  // the saved tail back up using a strict comparison.
+  let mut hole = 0
+  while hole < length / 2 {
+    let left = 2 * hole + 1
+    let right = left + 1
+    let child = if right < length && !(self.values[right] < self.values[left]) {
+      right
+    } else {
+      left
+    }
+    self.values[hole] = self.values[child]
+    hole = child
+  }
+  while hole > 0 {
+    let parent = (hole - 1) / 2
+    if !(self.values[parent] < last) {
+      break
+    }
+    self.values[hole] = self.values[parent]
+    hole = parent
+  }
+  self.values[hole] = last
 }
 
 ///|

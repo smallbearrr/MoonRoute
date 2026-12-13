@@ -5,6 +5,41 @@ struct QueryTestEdge {
   id : UInt32
   u : @base.NodeID
   v : @base.NodeID
+  forward : Bool
+  reverse : Bool
+}
+
+///|
+impl @ds.RTreeEdgeData for QueryTestEdge with fn endpoints(self) {
+  (self.u, self.v)
+}
+
+///|
+impl @ds.RTreeEdgeData for QueryTestEdge with fn mask_directions(
+  self,
+  forward,
+  reverse,
+) {
+  {
+    ..self,
+    forward: self.forward && forward,
+    reverse: self.reverse && reverse,
+  }
+}
+
+///|
+impl @ds.RTreeEdgeData for QueryTestEdge with fn byte_width() {
+  12
+}
+
+///|
+impl @ds.RTreeEdgeData for QueryTestEdge with fn to_bytes(_self) {
+  panic()
+}
+
+///|
+impl @ds.RTreeEdgeData for QueryTestEdge with fn from_bytes(_bytes) {
+  raise @base.exception("test tree is in memory")
 }
 
 ///|
@@ -18,13 +53,13 @@ pub impl GeospatialEdgeData for QueryTestEdge with fn v(self) {
 }
 
 ///|
-pub impl GeospatialEdgeData for QueryTestEdge with fn forward_segment_id(_self) {
-  @base.SegmentID::new(_self.id, true)
+pub impl GeospatialEdgeData for QueryTestEdge with fn forward_segment_id(self) {
+  @base.SegmentID::new(self.id, self.forward)
 }
 
 ///|
-pub impl GeospatialEdgeData for QueryTestEdge with fn reverse_segment_id(_self) {
-  @base.SegmentID::new(_self.id + 1, true)
+pub impl GeospatialEdgeData for QueryTestEdge with fn reverse_segment_id(self) {
+  @base.SegmentID::new(self.id + 1, self.reverse)
 }
 
 ///|
@@ -108,7 +143,65 @@ pub impl GeospatialRTree for QueryTestRTree with fn nearest(
 }
 
 ///|
-struct QueryTestFacade {}
+struct QueryTestFacade {
+  excluded : UInt32?
+  coordinates : ArrayView[@geo.Coordinate]
+}
+
+///|
+struct QueryTestStaticTree(@ds.StaticRTree[QueryTestEdge])
+
+///|
+fn query_test_candidate(
+  candidate : @ds.CandidateSegment[QueryTestEdge],
+) -> &@engine_types.GeospatialCandidateSegment {
+  QueryTestCandidate::{
+    edge: candidate.data,
+    coordinate: @geo.FloatCoordinate::from_coordinate(
+      candidate.fixed_projected_coordinate,
+    ),
+  }
+}
+
+///|
+impl GeospatialRTree for QueryTestStaticTree with fn search_in_box(self, bbox) {
+  self.0
+  .search_in_box(bbox)
+  .map(edge => {
+    let data : &@engine_types.GeospatialEdgeData = edge
+    data
+  })
+}
+
+///|
+impl GeospatialRTree for QueryTestStaticTree with fn search_in_range(
+  self,
+  input,
+  distance,
+  filter,
+) {
+  self.0
+  .search_in_range(input, distance, candidate => {
+    filter(query_test_candidate(candidate))
+  })
+  .map(query_test_candidate)
+}
+
+///|
+impl GeospatialRTree for QueryTestStaticTree with fn nearest(
+  self,
+  input,
+  filter,
+  terminate,
+) {
+  self.0
+  .nearest_with_filter(
+    input,
+    candidate => filter(query_test_candidate(candidate)),
+    (count, candidate) => terminate(count, query_test_candidate(candidate)),
+  )
+  .map(query_test_candidate)
+}
 
 ///|
 pub impl GeospatialDataFacade for QueryTestFacade with fn get_geometry_index(
@@ -129,9 +222,9 @@ pub impl GeospatialDataFacade for QueryTestFacade with fn get_component_id(
 ///|
 pub impl GeospatialDataFacade for QueryTestFacade with fn get_uncompressed_forward_geometry(
   _self,
-  _id,
+  id,
 ) {
-  [0, 1]
+  [id, id + 1]
 }
 
 ///|
@@ -168,18 +261,18 @@ pub impl GeospatialDataFacade for QueryTestFacade with fn get_uncompressed_rever
 
 ///|
 pub impl GeospatialDataFacade for QueryTestFacade with fn get_coordinate_of_node(
-  _self,
-  _node_id,
+  self,
+  node_id,
 ) {
-  @geo.Coordinate::new(@geo.FixedLongitude(0), @geo.FixedLatitude(0))
+  self.coordinates[node_id.reinterpret_as_int()]
 }
 
 ///|
 pub impl GeospatialDataFacade for QueryTestFacade with fn exclude_node(
-  _self,
-  _node_id,
+  self,
+  node_id,
 ) {
-  false
+  self.excluded is Some(id) && (node_id == id || node_id == id + 1)
 }
 
 ///|
@@ -192,7 +285,7 @@ pub impl GeospatialDataFacade for QueryTestFacade with fn is_left_hand_driving(
 
 ///|
 test "GeospatialQuery accepts a generic tree implementation" {
-  let edge = QueryTestEdge::{ id: 1, u: 0, v: 1, }
+  let edge = query_test_edge(1, 0, 1)
   let edge_ref : &@engine_types.GeospatialEdgeData = edge
   let candidate = QueryTestCandidate::{
     edge: edge_ref,
@@ -207,7 +300,10 @@ test "GeospatialQuery accepts a generic tree implementation" {
     @geo.Coordinate::new(@geo.FixedLongitude(0), @geo.FixedLatitude(0)),
     @geo.Coordinate::new(@geo.FixedLongitude(1_000_000), @geo.FixedLatitude(0)),
   ]
-  let query = GeospatialQuery::new(tree, coordinates, QueryTestFacade::{ })
+  let query = @engine_types.GeospatialQuery::new(tree, coordinates, QueryTestFacade::{
+    excluded: None,
+    coordinates,
+  })
   assert_eq(query.search(@geo.RectangleInt2D::default()).length(), 1)
   let nearest = query.nearest_phantom_nodes_within_distance(
     coordinates[0],
@@ -241,8 +337,8 @@ test "GeospatialQuery accepts a generic tree implementation" {
 
 ///|
 test "nearest candidate grouping uses fixed projected coordinates" {
-  let first_edge = QueryTestEdge::{ id: 10, u: 0, v: 1, }
-  let second_edge = QueryTestEdge::{ id: 20, u: 0, v: 1, }
+  let first_edge = query_test_edge(10, 0, 1)
+  let second_edge = query_test_edge(20, 0, 1)
   let first_edge_ref : &@engine_types.GeospatialEdgeData = first_edge
   let second_edge_ref : &@engine_types.GeospatialEdgeData = second_edge
   let first_candidate = QueryTestCandidate::{
@@ -269,7 +365,10 @@ test "nearest candidate grouping uses fixed projected coordinates" {
     @geo.Coordinate::new(@geo.FixedLongitude(0), @geo.FixedLatitude(0)),
     @geo.Coordinate::new(@geo.FixedLongitude(1_000_000), @geo.FixedLatitude(0)),
   ]
-  let query = GeospatialQuery::new(tree, coordinates, QueryTestFacade::{ })
+  let query = @engine_types.GeospatialQuery::new(tree, coordinates, QueryTestFacade::{
+    excluded: None,
+    coordinates,
+  })
   let alternatives = query.nearest_candidates_with_alternative_from_big_component(
     coordinates[0],
     @geo.UNRESTRICTED,
@@ -286,7 +385,7 @@ test "nearest candidate grouping uses fixed projected coordinates" {
 
 ///|
 test "phantom bearing conversion truncates fractional degrees" {
-  let edge = QueryTestEdge::{ id: 30, u: 0, v: 1, }
+  let edge = query_test_edge(30, 0, 1)
   let edge_ref : &@engine_types.GeospatialEdgeData = edge
   let candidate = QueryTestCandidate::{
     edge: edge_ref,
@@ -301,7 +400,10 @@ test "phantom bearing conversion truncates fractional degrees" {
     @geo.Coordinate::new(@geo.FixedLongitude(0), @geo.FixedLatitude(0)),
     @geo.Coordinate::new(@geo.FixedLongitude(1_000), @geo.FixedLatitude(2_000)),
   ]
-  let query = GeospatialQuery::new(tree, coordinates, QueryTestFacade::{ })
+  let query = @engine_types.GeospatialQuery::new(tree, coordinates, QueryTestFacade::{
+    excluded: None,
+    coordinates,
+  })
   let nearest = query.nearest_phantom_nodes(
     coordinates[0],
     @geo.UNRESTRICTED,
@@ -312,4 +414,161 @@ test "phantom bearing conversion truncates fractional degrees" {
   )
   assert_eq(@geo.bearing(coordinates[0], coordinates[1]).to_int(), 26)
   assert_eq(nearest[0].phantom_node.bearing.to_int(), 26)
+}
+
+///|
+fn snapping_test_coordinate(lon : Int32, lat : Int32) -> @geo.Coordinate {
+  @geo.Coordinate::new(@geo.FixedLongitude(lon), @geo.FixedLatitude(lat))
+}
+
+///|
+fn query_test_edge(id : UInt32, u : UInt32, v : UInt32) -> QueryTestEdge {
+  { id, u, v, forward: true, reverse: true, }
+}
+
+///|
+test "route candidates preserve the shared endpoint order after exclusion" {
+  let junction = snapping_test_coordinate(0, 0)
+  let coordinates = [
+    junction,
+    snapping_test_coordinate(-1_000, 0),
+    snapping_test_coordinate(1_000, 0),
+    snapping_test_coordinate(0, -1_000),
+    snapping_test_coordinate(0, 1_000),
+  ]
+  let edges = [
+    query_test_edge(10, 0, 1),
+    query_test_edge(20, 0, 2),
+    query_test_edge(30, 0, 3),
+    query_test_edge(40, 0, 4),
+  ]
+  let tree = QueryTestStaticTree(
+    @ds.StaticRTree::new(
+      edges,
+      @base.VectorView::new(coordinates),
+      branching_factor=2,
+      leaf_page_size=32,
+    ),
+  )
+  let query = @engine_types.GeospatialQuery::new(tree, coordinates, QueryTestFacade::{
+    excluded: Some(40U),
+    coordinates,
+  })
+  let (nearest, alternative) = query.nearest_candidates_with_alternative_from_big_component(
+    junction,
+    @geo.UNRESTRICTED,
+    None,
+    None,
+    None,
+  )
+  assert_eq(nearest.map(node => node.forward_segment_id.id), [30U, 20U, 10U])
+  assert_true(alternative.is_empty())
+  for node in nearest {
+    assert_eq(node.location, junction)
+  }
+}
+
+///|
+test "trip candidates resolve a fixed Mercator tie before projecting the phantom" {
+  let input = snapping_test_coordinate(8_912_109, 53_061_471)
+  let coordinates = [
+    snapping_test_coordinate(8_912_009, 53_061_471),
+    snapping_test_coordinate(8_912_209, 53_061_471),
+    snapping_test_coordinate(8_912_008, 53_061_468),
+    snapping_test_coordinate(8_912_210, 53_061_468),
+    snapping_test_coordinate(8_912_009, 53_061_474),
+    snapping_test_coordinate(8_912_249, 53_061_474),
+  ]
+  let edges = [
+    query_test_edge(2, 0, 1),
+    query_test_edge(10, 2, 3),
+    query_test_edge(20, 4, 5),
+  ]
+  let tree = QueryTestStaticTree(
+    @ds.StaticRTree::new(edges, @base.VectorView::new(coordinates)),
+  )
+  let query = @engine_types.GeospatialQuery::new(tree, coordinates, QueryTestFacade::{
+    excluded: Some(2U),
+    coordinates,
+  })
+  // The excluded edge is popped first. Both remaining projections are five
+  // fixed Mercator units away, so the heap promotes the southern edge next.
+  let (nearest, alternative) = query.nearest_candidates_with_alternative_from_big_component(
+    input,
+    @geo.UNRESTRICTED,
+    None,
+    None,
+    None,
+  )
+  assert_eq(nearest.map(node => node.forward_segment_id.id), [10U])
+  assert_eq(
+    nearest[0].location,
+    snapping_test_coordinate(8_912_109, 53_061_468),
+  )
+  assert_true(alternative.is_empty())
+}
+
+///|
+test "phantom projection rounds once after the inverse Mercator transform" {
+  let input = snapping_test_coordinate(8_912_109, 53_061_471)
+  let coordinates = [
+    snapping_test_coordinate(8_912_108, 53_061_467),
+    snapping_test_coordinate(8_912_113, 53_061_468),
+  ]
+  let tree = @ds.StaticRTree::new(
+    [query_test_edge(2, 0, 1)],
+    @base.VectorView::new(coordinates),
+  )
+  let projected = snapping_test_coordinate(8_912_111, 62_831_547)
+  assert_eq(tree.nearest(input, 1)[0].fixed_projected_coordinate, projected)
+  let query = @engine_types.GeospatialQuery::new(
+    QueryTestStaticTree(tree),
+    coordinates,
+    QueryTestFacade::{ excluded: None, coordinates, },
+  )
+  let nearest = query.nearest_phantom_nodes(
+    input,
+    @geo.UNRESTRICTED,
+    1,
+    None,
+    None,
+    None,
+  )
+  assert_eq(
+    nearest[0].phantom_node.location,
+    snapping_test_coordinate(8_912_111, 53_061_468),
+  )
+  assert_eq(nearest[0].phantom_node.forward_weight.value(), 5)
+  assert_eq(nearest[0].phantom_node.reverse_weight.value(), 5)
+
+  // A tree adapter may expose the floating projection through the trait.
+  // The radius predicate still uses the fixed Mercator point.
+  let (_, floating) = @geo.project_point_on_segment(
+    @geo.from_wgs84(@geo.FloatCoordinate::from_coordinate(coordinates[0])),
+    @geo.from_wgs84(@geo.FloatCoordinate::from_coordinate(coordinates[1])),
+    @geo.from_wgs84(@geo.FloatCoordinate::from_coordinate(input)),
+  )
+  let edge : &@engine_types.GeospatialEdgeData = query_test_edge(2, 0, 1)
+  let candidate : &@engine_types.GeospatialCandidateSegment = QueryTestCandidate::{
+    edge,
+    coordinate: floating,
+  }
+  let floating_query = @engine_types.GeospatialQuery::new(
+    QueryTestRTree::{ edge, candidates: [candidate], },
+    coordinates,
+    QueryTestFacade::{ excluded: None, coordinates, },
+  )
+  let radius = nearest[0].distance
+  assert_true(
+    floating_query
+    .nearest_phantom_nodes(
+      input,
+      @geo.UNRESTRICTED,
+      1,
+      Some(radius),
+      None,
+      None,
+    )
+    .is_empty(),
+  )
 }
