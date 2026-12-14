@@ -209,9 +209,20 @@ pub fn RasterContainer::load_raster_source(
   let cache = RasterCache::get_instance()
   for (loaded_path, source_id) in cache.loaded_source_paths {
     if loaded_path == path {
+      @base.Log::new(@base.LogInfo)
+      .write(
+        "[source loader] Already loaded source '\{path}' at source_id \{source_id}",
+      )
+      .flush()
+      @sys.flush_stdout()
       return source_id
     }
   }
+  @base.Log::new(@base.LogInfo)
+  .write("[source loader] Loading from \{path}  ... ")
+  .flush()
+  @sys.flush_stdout()
+  let start = @bench.monotonic_clock_start()
   let grid = RasterGrid::new(path, ncols, nrows)
   let source = RasterSource::new(
     grid,
@@ -223,8 +234,13 @@ pub fn RasterContainer::load_raster_source(
     @geo.to_fixed_latitude(@geo.FloatLatitude(ymax)).0,
   )
   let source_id = cache.loaded_sources.length()
+  let seconds = @bench.monotonic_clock_end(start) / 1_000_000.0
   cache.loaded_source_paths.push((path, source_id))
   cache.loaded_sources.push(source)
+  @base.Log::new(@base.LogInfo)
+  .write("[source loader] ok, after \{seconds}s")
+  .flush()
+  @sys.flush_stdout()
   source_id
 }
 
