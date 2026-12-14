@@ -4,7 +4,7 @@ import {
 
 rule(
   name: "embed-fixture",
-  command: ":embed -i $input -o $output --name flatbuffer_fixture --text",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name flatbuffer_fixture --text && sed -i \"1i// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
 )
 
 dev_build(

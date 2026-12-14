@@ -8,7 +8,7 @@ import {
 
 rule(
   name: "embed-crossing-points",
-  command: "moon tool embed -i $input -o $output --name dateline_points --text && sed -i '1c// MoonRoute infrastructure, no OSRM source.' $output",
+  command: "sh -c 'moon tool embed -i $1 -o $2 --name dateline_points --text && sed -i \"1c// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",
 )
 
 dev_build(
