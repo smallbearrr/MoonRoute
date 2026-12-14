@@ -232,16 +232,12 @@ pub fn[NodeID, Weight, Data] HeapNode::was_removed(
 }
 
 ///|
-#derive(Eq, Compare)
-struct HeapData[Weight] {
-  weight : Weight
-  index : Int32
-}
-
-///|
 pub struct QueryHeap[NodeID, Weight, Data] {
-  nodes : Array[HeapNode[NodeID, Weight, Data]]
-  heap : DAryHeap[HeapData[Weight]]
+  nodes : Array[NodeID]
+  weights : Array[Weight]
+  data : Array[Data]
+  handles : Array[HeapHandle]
+  heap : Array[Int32]
   indices : QueryHeapIndexStorage[NodeID]
 }
 
@@ -257,7 +253,14 @@ pub fn[NodeID : QueryHeapNodeIndex, Weight, Data] QueryHeap::new(
 pub fn[NodeID, Weight, Data] QueryHeap::new_with_index_storage(
   storage : QueryHeapIndexStorage[NodeID],
 ) -> QueryHeap[NodeID, Weight, Data] {
-  let heap = { nodes: [], heap: DAryHeap::new(arity=4), indices: storage, }
+  let heap = {
+    nodes: [],
+    weights: [],
+    data: [],
+    handles: [],
+    heap: [],
+    indices: storage,
+  }
   heap.clear()
   heap
 }
@@ -268,6 +271,9 @@ pub fn[NodeID, Weight, Data] QueryHeap::clear(
 ) -> Unit {
   self.heap.clear()
   self.nodes.clear()
+  self.weights.clear()
+  self.data.clear()
+  self.handles.clear()
   (self.indices.clear)()
 }
 
@@ -275,7 +281,7 @@ pub fn[NodeID, Weight, Data] QueryHeap::clear(
 pub fn[NodeID, Weight, Data] QueryHeap::size(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Int32 {
-  self.heap.size()
+  self.heap.length()
 }
 
 ///|
@@ -289,16 +295,78 @@ pub fn[NodeID, Weight, Data] QueryHeap::occupancy(
 pub fn[NodeID, Weight, Data] QueryHeap::empty(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Bool {
-  self.heap.empty()
+  self.heap.is_empty()
 }
 
 ///|
-fn[NodeID, Weight, Data] QueryHeap::update_handle(
+fn[NodeID, Weight : Compare, Data] QueryHeap::less(
   self : QueryHeap[NodeID, Weight, Data],
-  item : HeapData[Weight],
-  handle : HeapHandle,
+  left : Int32,
+  right : Int32,
+) -> Bool {
+  let left_weight = self.weights[left]
+  let right_weight = self.weights[right]
+  left_weight < right_weight || (left_weight == right_weight && left < right)
+}
+
+///|
+fn[NodeID, Weight, Data] QueryHeap::swap_heap_entries(
+  self : QueryHeap[NodeID, Weight, Data],
+  left : Int32,
+  right : Int32,
 ) -> Unit {
-  self.nodes[item.index].handle = handle
+  let left_item = self.heap[left]
+  let right_item = self.heap[right]
+  self.heap[left] = right_item
+  self.heap[right] = left_item
+  self.handles[left_item] = right
+  self.handles[right_item] = left
+}
+
+///|
+fn[NodeID, Weight : Compare, Data] QueryHeap::sift_up(
+  self : QueryHeap[NodeID, Weight, Data],
+  start : Int32,
+) -> Unit {
+  let mut index = start
+  while index > 0 {
+    let parent = (index - 1) / 4
+    if self.less(self.heap[index], self.heap[parent]) {
+      self.swap_heap_entries(index, parent)
+      index = parent
+    } else {
+      break
+    }
+  }
+}
+
+///|
+fn[NodeID, Weight : Compare, Data] QueryHeap::sift_down(
+  self : QueryHeap[NodeID, Weight, Data],
+  start : Int32,
+) -> Unit {
+  let mut index = start
+  let mut done = false
+  while !done {
+    let first = index * 4 + 1
+    if first >= self.heap.length() {
+      done = true
+    } else {
+      let mut best = first
+      for child in (first + 1)..<(first + 4) {
+        if child < self.heap.length() &&
+          self.less(self.heap[child], self.heap[best]) {
+          best = child
+        }
+      }
+      if self.less(self.heap[best], self.heap[index]) {
+        self.swap_heap_entries(index, best)
+        index = best
+      } else {
+        done = true
+      }
+    }
+  }
 }
 
 ///|
@@ -309,18 +377,30 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::insert(
   data : Data,
 ) -> Unit {
   let index = self.nodes.length()
-  self.nodes.push({ handle: self.size(), node, weight, data, })
-  self.heap.emplace({ weight, index, }, (item, handle) => {
-    self.update_handle(item, handle)
-  })
+  let handle = self.heap.length()
+  self.nodes.push(node)
+  self.weights.push(weight)
+  self.data.push(data)
+  self.handles.push(handle)
+  self.heap.push(index)
   (self.indices.set)(node, index)
+  self.sift_up(handle)
 }
 
 ///|
-pub fn[NodeID, Weight, Data] QueryHeap::check_invariants(
-  _self : QueryHeap[NodeID, Weight, Data],
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::check_invariants(
+  self : QueryHeap[NodeID, Weight, Data],
 ) -> Unit {
-  ()
+  for handle in 0..<self.heap.length() {
+    let index = self.heap[handle]
+    @base.assertion(self.handles[index] == handle, "invalid heap handle")
+    if handle > 0 {
+      @base.assertion(
+        !self.less(index, self.heap[(handle - 1) / 4]),
+        "invalid heap order",
+      )
+    }
+  }
 }
 
 ///|
@@ -328,7 +408,7 @@ pub fn[NodeID, Weight, Data] QueryHeap::get_data(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> Data {
-  self.get_heap_node(node).data
+  self.data[(self.indices.peek_index)(node)]
 }
 
 ///|
@@ -337,7 +417,7 @@ pub fn[NodeID, Weight, Data] QueryHeap::set_data(
   node : NodeID,
   data : Data,
 ) -> Unit {
-  self.get_heap_node(node).data = data
+  self.data[(self.indices.peek_index)(node)] = data
 }
 
 ///|
@@ -345,7 +425,13 @@ pub fn[NodeID, Weight, Data] QueryHeap::get_heap_node(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> HeapNode[NodeID, Weight, Data] {
-  self.nodes[(self.indices.peek_index)(node)]
+  let index = (self.indices.peek_index)(node)
+  {
+    handle: self.handles[index],
+    node: self.nodes[index],
+    weight: self.weights[index],
+    data: self.data[index],
+  }
 }
 
 ///|
@@ -353,7 +439,7 @@ pub fn[NodeID, Weight, Data] QueryHeap::get_key(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> Weight {
-  self.get_heap_node(node).weight
+  self.weights[(self.indices.peek_index)(node)]
 }
 
 ///|
@@ -380,8 +466,15 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::get_heap_node_if_was_inserted(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> HeapNode[NodeID, Weight, Data]? {
-  match self.nodes.get((self.indices.peek_index)(node)) {
-    Some(entry) if entry.node == node => Some(entry)
+  let index = (self.indices.peek_index)(node)
+  match self.nodes.get(index) {
+    Some(stored_node) if stored_node == node =>
+      Some({
+        handle: self.handles[index],
+        node: stored_node,
+        weight: self.weights[index],
+        data: self.data[index],
+      })
     _ => None
   }
 }
@@ -390,39 +483,60 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::get_heap_node_if_was_inserted(
 pub fn[NodeID, Weight, Data] QueryHeap::min(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> NodeID {
-  self.nodes[self.heap[0].index].node
+  self.nodes[self.heap[0]]
 }
 
 ///|
 pub fn[NodeID, Weight, Data] QueryHeap::min_key(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Weight {
-  self.heap[0].weight
+  self.weights[self.heap[0]]
 }
 
 ///|
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> NodeID {
-  self.delete_min_get_heap_node().node
+  let index = self.remove_min()
+  self.nodes[index]
+}
+
+///|
+fn[NodeID, Weight : Compare, Data] QueryHeap::remove_min(
+  self : QueryHeap[NodeID, Weight, Data],
+) -> Int32 {
+  let index = self.heap[0]
+  self.handles[index] = INVALID_HANDLE
+  match self.heap.pop() {
+    Some(last) if !self.heap.is_empty() => {
+      self.heap[0] = last
+      self.handles[last] = 0
+      self.sift_down(0)
+    }
+    _ => ()
+  }
+  index
 }
 
 ///|
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_get_heap_node(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> HeapNode[NodeID, Weight, Data] {
-  let node = self.nodes[self.heap[0].index]
-  node.handle = INVALID_HANDLE
-  self.heap.pop((item, handle) => self.update_handle(item, handle))
-  node
+  let index = self.remove_min()
+  {
+    handle: INVALID_HANDLE,
+    node: self.nodes[index],
+    weight: self.weights[index],
+    data: self.data[index],
+  }
 }
 
 ///|
 pub fn[NodeID, Weight, Data] QueryHeap::delete_all(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Unit {
-  for node in self.nodes {
-    node.handle = INVALID_HANDLE
+  for index in 0..<self.handles.length() {
+    self.handles[index] = INVALID_HANDLE
   }
   self.heap.clear()
 }
@@ -433,9 +547,9 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key(
   node : NodeID,
   weight : Weight,
 ) -> Unit {
-  let entry = self.get_heap_node(node)
-  entry.weight = weight
-  self.decrease_key_heap_node(entry)
+  let index = (self.indices.peek_index)(node)
+  self.weights[index] = weight
+  self.sift_up(self.handles[index])
 }
 
 ///|
@@ -443,11 +557,10 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_heap_node(
   self : QueryHeap[NodeID, Weight, Data],
   node : HeapNode[NodeID, Weight, Data],
 ) -> Unit {
-  let index = self.heap[node.handle].index
-  self.heap.decrease(node.handle, { weight: node.weight, index, }, (
-    item,
-    handle,
-  ) => self.update_handle(item, handle))
+  let index = (self.indices.peek_index)(node.node)
+  self.weights[index] = node.weight
+  self.data[index] = node.data
+  self.sift_up(self.handles[index])
 }
 
 ///|
@@ -455,9 +568,8 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::increase_key(
   self : QueryHeap[NodeID, Weight, Data],
   node : HeapNode[NodeID, Weight, Data],
 ) -> Unit {
-  let index = self.heap[node.handle].index
-  self.heap.increase(node.handle, { weight: node.weight, index, }, (
-    item,
-    handle,
-  ) => self.update_handle(item, handle))
+  let index = (self.indices.peek_index)(node.node)
+  self.weights[index] = node.weight
+  self.data[index] = node.data
+  self.sift_down(self.handles[index])
 }
