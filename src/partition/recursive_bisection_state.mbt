@@ -24,6 +24,15 @@ pub fn RecursiveBisectionState::get_bisection_id(
 }
 
 ///|
+fn RecursiveBisectionState::set_bisection_id(
+  self : RecursiveBisectionState,
+  original_id : @base.NodeID,
+  bisection_id : @base.BisectionID,
+) -> Unit {
+  self.ids[original_id.reinterpret_as_int()] = bisection_id
+}
+
+///|
 /// Splits the range in place and returns the position of the first right node.
 /// The mask and edge targets use IDs local to the range. The depth must be
 /// at least the SCC depth and less than the bit width of a bisection ID.

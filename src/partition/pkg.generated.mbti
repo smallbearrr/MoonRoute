@@ -3,7 +3,6 @@ package "smallbearrr/moonroute/src/partition"
 
 import {
   "moonbitlang/core/builtin",
-  "moonbitlang/core/set",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
@@ -17,7 +16,7 @@ pub fn[T : BisectionSourceAndTarget] adapt_to_bisection_edge(Array[T]) -> Array[
 
 pub fn bisection_to_partition(ArrayView[UInt32], ArrayView[Int32]) -> (Array[Array[UInt32]], Array[UInt32])
 
-pub fn compute_inertial_flow_cut(BisectionGraphView, Int32, Double, Double) -> MinCut
+pub fn compute_inertial_flow_cut(BisectionGraphView, Int32, Double, Double, workers? : Int32) -> MinCut
 
 pub fn[T : GraphEdgeSource] group_edges_by_source(Array[T]) -> Unit
 
@@ -82,9 +81,9 @@ pub(all) struct BisectionNode {
 pub fn BisectionNode::new(coordinate? : @geo.Coordinate, original_id? : UInt32) -> Self
 
 pub struct DinicMaxFlow(Unit)
-pub fn DinicMaxFlow::call(Self, BisectionGraphView, @set.Set[UInt32], @set.Set[UInt32]) -> MinCut
+pub fn DinicMaxFlow::call(Self, BisectionGraphView, SourceSinkNodes, SourceSinkNodes) -> MinCut
 pub fn DinicMaxFlow::new() -> Self
-pub fn DinicMaxFlow::validate(Self, BisectionGraphView, @set.Set[UInt32], @set.Set[UInt32]) -> Bool
+pub fn DinicMaxFlow::validate(Self, BisectionGraphView, SourceSinkNodes, SourceSinkNodes) -> Bool
 
 #alias(EdgeT)
 pub(all) struct EdgeEntryWrapper[Base] {
@@ -114,6 +113,8 @@ pub fn EdgeIDRange::front(Self) -> UInt32
 pub fn EdgeIDRange::iter(Self) -> Iter[UInt32]
 pub fn EdgeIDRange::size(Self) -> Int32
 pub fn EdgeIDRange::to_array(Self) -> Array[UInt32]
+
+type FlowNeighbors
 
 pub(all) struct GraphConstructionWrapper[Base] {
   value : Base
@@ -175,7 +176,7 @@ pub struct RecursiveBisection {
   // private fields
 }
 pub fn RecursiveBisection::bisection_ids(Self) -> ArrayView[UInt32]
-pub fn RecursiveBisection::new(RemappableGraph[BisectionNode, BisectionEdge], Int32, Double, Double, Int32, Int32) -> Self
+pub fn RecursiveBisection::new(RemappableGraph[BisectionNode, BisectionEdge], Int32, Double, Double, Int32, Int32, workers? : Int32) -> Self
 pub fn RecursiveBisection::scc_depth(Self) -> UInt32
 
 pub struct RecursiveBisectionState {
@@ -213,6 +214,16 @@ pub(all) struct RemappableGraphNode {
   mut edges_begin : Int32
   mut edges_end : Int32
 }
+
+pub struct SourceSinkNodes {
+  members : Array[Bool]
+  ordered : Array[UInt32]
+  mut invalid : Bool
+}
+pub fn SourceSinkNodes::contains(Self, UInt32) -> Bool
+pub fn SourceSinkNodes::insert(Self, UInt32) -> Unit
+pub fn SourceSinkNodes::is_disjoint(Self, Self) -> Bool
+pub fn SourceSinkNodes::new(Int32) -> Self
 
 pub struct TarjanGraphWrapper {
   bisection_graph : RemappableGraph[BisectionNode, BisectionEdge]
@@ -256,8 +267,6 @@ pub type NodeIterator = Int32
 pub using @builtin {type Array as Nodes}
 
 pub type Partition = Array[UInt32]
-
-pub type SourceSinkNodes = @set.Set[UInt32]
 
 // Traits
 pub(open) trait BisectionSourceAndTarget {

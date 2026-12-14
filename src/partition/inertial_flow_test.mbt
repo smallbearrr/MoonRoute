@@ -46,6 +46,18 @@ test "inertial flow preserves the integer weight of the retained cut" {
   assert_eq(cut.num_edges, 3)
   assert_eq(cut.num_nodes_source, 3)
   assert_eq(cut.flags, [true, false, false, false, true, true, false, false])
+  for workers in [2, 8] {
+    let parallel_cut = @partition.compute_inertial_flow_cut(
+      view,
+      2,
+      1.125,
+      0.125,
+      workers~,
+    )
+    assert_eq(parallel_cut.num_edges, cut.num_edges)
+    assert_eq(parallel_cut.num_nodes_source, cut.num_nodes_source)
+    assert_eq(parallel_cut.flags, cut.flags)
+  }
 
   let looser_cut = @partition.compute_inertial_flow_cut(view, 2, 1.75, 0.125)
   assert_eq(looser_cut.num_edges, 2)
