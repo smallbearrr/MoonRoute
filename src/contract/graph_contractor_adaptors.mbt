@@ -114,14 +114,15 @@ pub fn[Input : ContractorInputEdge] to_contractor_graph(
   @base.Log::new(LogInfo)
   .write("merged \{merged_count} edges out of \{edges.length()}")
   .flush()
-  @ds.DynamicGraph::from_edges(number_of_nodes, edges[:kept_count])
+  ContractorGraph::from_edges(number_of_nodes, edges[:kept_count])
 }
 
 ///|
 pub(open) trait ContractorGraphView {
   fn node_count(Self) -> Int32
   fn edge_count(Self) -> Int32
-  fn adjacent_edges(Self, @base.NodeID) -> @base.IntegerRange
+  fn begin_edges(Self, @base.NodeID) -> Int32
+  fn end_edges(Self, @base.NodeID) -> Int32
   fn edge_target(Self, @base.EdgeID) -> @base.NodeID
   fn contractor_edge_data(Self, @base.EdgeID) -> ContractorEdgeData
 }
@@ -137,11 +138,13 @@ pub impl ContractorGraphView for ContractorGraph with fn edge_count(self) {
 }
 
 ///|
-pub impl ContractorGraphView for ContractorGraph with fn adjacent_edges(
-  self,
-  node,
-) {
-  self.get_adjacent_edge_range(node)
+pub impl ContractorGraphView for ContractorGraph with fn begin_edges(self, node) {
+  self.begin_edges(node)
+}
+
+///|
+pub impl ContractorGraphView for ContractorGraph with fn end_edges(self, node) {
+  self.end_edges(node)
 }
 
 ///|
@@ -217,14 +220,13 @@ pub fn[Edge : ContractorOutputEdge, Graph : ContractorGraphView] to_edges(
   let progress = @base.Percent::new(
     progress_log.log,
     node_count.reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   let mut edge_index = 0
   for node in 0..<node_count {
     let source = node.reinterpret_as_uint()
     progress.print_status(source)
-    let adjacent = graph.adjacent_edges(source)
-    for index in adjacent.begin().value()..<adjacent.end().value() {
+    for index in graph.begin_edges(source)..<graph.end_edges(source) {
       let edge = index.reinterpret_as_uint()
       let target = graph.edge_target(edge)
       let data = graph.contractor_edge_data(edge)
