@@ -13,6 +13,14 @@ import {
   "smallbearrr/moonroute/src/storage",
 }
 
+import {
+  "moonbitlang/core/buffer",
+  "smallbearrr/moonroute/lib/inflate",
+  "smallbearrr/moonroute/src/geo",
+  "smallbearrr/moonroute/src/json",
+  "smallbearrr/moonroute/src/mld_data",
+} for "wbtest"
+
 options(
   targets: {
     "data_watchdog_wbtest.mbt": [ "native" ],

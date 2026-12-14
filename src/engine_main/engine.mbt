@@ -40,6 +40,7 @@ priv enum EngineBackend {
 ///|
 pub struct Engine {
   priv backend : EngineBackend
+  priv mut closed : Bool
   priv route_plugin : @engine_plugins.ViaRoutePlugin
   priv table_plugin : @engine_plugins.TablePlugin
   priv nearest_plugin : @engine_plugins.NearestPlugin
@@ -65,15 +66,11 @@ pub fn Engine::new(config : EngineConfig) -> Engine raise {
       let algorithm = engine_algorithm("ch")
       let provider = if config.use_shared_memory {
         CHWatching(
-          WatchingProvider::new(config.dataset_name, algorithm, (
-            owner,
-            metric,
-            slot,
-          ) => {
-            @engine_datafacade.ContiguousInternalMemoryDataFacade::new_ch(
-              owner, metric, slot,
-            )
-          }),
+          WatchingProvider::new(
+            config.dataset_name,
+            algorithm,
+            @engine_datafacade.ContiguousInternalMemoryDataFacade::new_ch,
+          ),
         )
       } else if !config.memory_file.is_empty() || config.use_mmap {
         CHExternal(
@@ -106,15 +103,11 @@ pub fn Engine::new(config : EngineConfig) -> Engine raise {
       let algorithm = engine_algorithm("mld")
       let provider = if config.use_shared_memory {
         MLDWatching(
-          WatchingProvider::new(config.dataset_name, algorithm, (
-            owner,
-            metric,
-            slot,
-          ) => {
-            @engine_datafacade.ContiguousInternalMemoryDataFacade::new_mld(
-              owner, metric, slot,
-            )
-          }),
+          WatchingProvider::new(
+            config.dataset_name,
+            algorithm,
+            @engine_datafacade.ContiguousInternalMemoryDataFacade::new_mld,
+          ),
         )
       } else if !config.memory_file.is_empty() || config.use_mmap {
         MLDExternal(
@@ -146,6 +139,7 @@ pub fn Engine::new(config : EngineConfig) -> Engine raise {
   }
   {
     backend,
+    closed: false,
     route_plugin: @engine_plugins.ViaRoutePlugin::new(
       config.max_locations_viaroute,
       config.max_alternatives,
@@ -179,12 +173,9 @@ fn ch_facade(
   params : @engine_api.BaseParameters,
 ) -> CHFacade? raise {
   match provider {
-    CHWatching(provider) => {
-      let factory = provider.watchdog.refresh()
-      factory.get(params)
-    }
-    CHExternal(provider) => provider.factory.get(params)
-    CHImmutable(provider) => provider.factory.get(params)
+    CHWatching(provider) => provider.watchdog.get(params)
+    CHExternal(provider) => provider.factory.get_or_raise(params)
+    CHImmutable(provider) => provider.factory.get_or_raise(params)
     _ => None
   }
 }
@@ -195,12 +186,9 @@ fn mld_facade(
   params : @engine_api.BaseParameters,
 ) -> MLDFacade? raise {
   match provider {
-    MLDWatching(provider) => {
-      let factory = provider.watchdog.refresh()
-      factory.get(params)
-    }
-    MLDExternal(provider) => provider.factory.get(params)
-    MLDImmutable(provider) => provider.factory.get(params)
+    MLDWatching(provider) => provider.watchdog.get(params)
+    MLDExternal(provider) => provider.factory.get_or_raise(params)
+    MLDImmutable(provider) => provider.factory.get_or_raise(params)
     _ => None
   }
 }
@@ -211,10 +199,7 @@ fn ch_tile_facade(
   params : @engine_api.TileParameters,
 ) -> CHFacade? raise {
   match provider {
-    CHWatching(provider) => {
-      let factory = provider.watchdog.refresh()
-      factory.get_tile(params)
-    }
+    CHWatching(provider) => provider.watchdog.get_tile(params)
     CHExternal(provider) => provider.factory.get_tile(params)
     CHImmutable(provider) => provider.factory.get_tile(params)
     _ => None
@@ -227,10 +212,7 @@ fn mld_tile_facade(
   params : @engine_api.TileParameters,
 ) -> MLDFacade? raise {
   match provider {
-    MLDWatching(provider) => {
-      let factory = provider.watchdog.refresh()
-      factory.get_tile(params)
-    }
+    MLDWatching(provider) => provider.watchdog.get_tile(params)
     MLDExternal(provider) => provider.factory.get_tile(params)
     MLDImmutable(provider) => provider.factory.get_tile(params)
     _ => None
@@ -242,6 +224,7 @@ fn Engine::algorithms(
   self : Engine,
   params : @engine_api.BaseParameters,
 ) -> @routing.RoutingAlgorithms raise {
+  guard !self.closed else { raise @base.exception("Engine is closed") }
   match self.backend {
     CH(provider, heaps) =>
       @routing.RoutingAlgorithms::new_ch(heaps, ch_facade(provider, params))
@@ -255,6 +238,7 @@ fn Engine::tile_algorithms(
   self : Engine,
   params : @engine_api.TileParameters,
 ) -> @routing.RoutingAlgorithms raise {
+  guard !self.closed else { raise @base.exception("Engine is closed") }
   match self.backend {
     CH(provider, heaps) =>
       @routing.RoutingAlgorithms::new_ch(
@@ -312,6 +296,8 @@ pub impl EngineInterface for Engine with fn close(self) {
 
 ///|
 pub fn Engine::close(self : Engine) -> Unit raise {
+  // Closing may release some mappings before an error is reported.
+  self.closed = true
   match self.backend {
     CH(provider, _) => close_engine_provider(provider)
     MLD(provider, _) => close_engine_provider(provider)

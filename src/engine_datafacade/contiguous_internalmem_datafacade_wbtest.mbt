@@ -3,11 +3,19 @@
 ///|
 struct FacadeTestAllocator {
   index : @io.SharedDataIndex
+  cache : FacadeDataCache
 }
 
 ///|
 impl ContiguousBlockAllocator for FacadeTestAllocator with fn get_index(self) {
   self.index
+}
+
+///|
+impl ContiguousBlockAllocator for FacadeTestAllocator with fn get_facade_cache(
+  self,
+) {
+  Some(self.cache)
 }
 
 ///|
@@ -23,6 +31,7 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
   let properties = @model.ProfileProperties::new()
   properties.set_weight_name("duration")
   properties.set_excludable_classes(0, 0)
+  properties.set_excludable_classes(1, 1)
   let south_west = @geo.Coordinate::new(
     @geo.FixedLongitude(0),
     @geo.FixedLatitude(0),
@@ -88,6 +97,11 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
       @io.Bytewise::to_bytes(1UL),
     ),
     (
+      "/ch/metrics/duration/exclude/1/edge_filter",
+      1UL,
+      @io.Bytewise::to_bytes(0UL),
+    ),
+    (
       "/mld/multilevelpartition/level_data",
       1UL,
       Bytes::from_array(level_data[:]),
@@ -130,9 +144,13 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
       "/mld/multilevelpartition/cell_to_children", "/mld/cellstorage/source_boundary",
       "/mld/cellstorage/destination_boundary", "/mld/cellstorage/cells", "/mld/cellstorage/level_to_cell_offset",
       "/mld/metrics/duration/exclude/0/durations", "/mld/metrics/duration/exclude/0/distances",
+      "/mld/metrics/duration/exclude/1/durations", "/mld/metrics/duration/exclude/1/distances",
     ] {
     blocks.push((name, 0UL, b""))
   }
+  blocks.push(
+    ("/mld/metrics/duration/exclude/1/weights", 1UL, @io.Bytewise::to_bytes(29)),
+  )
   let layout = @io.ContiguousDataLayout::new()
   for block in blocks {
     let (name, count, bytes) = block
@@ -160,10 +178,9 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
     }
   }
 
+  let allocator = FacadeTestAllocator::{ index, cache: FacadeDataCache::new(), }
   let facade = ContiguousInternalMemoryDataFacade::new_ch(
-    FacadeTestAllocator::{ index, },
-    "duration",
-    0,
+    allocator, "duration", 0,
   )
   let common : &BaseDataFacade = facade
   let base : &BaseDataFacade = facade.base
@@ -177,11 +194,25 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
     (0U, true),
   )
   assert_eq(CHAlgorithmDataFacade::get_edge_data(facade, 0).turn_id, 5U)
+  let excluded = ContiguousInternalMemoryDataFacade::new_ch(
+    allocator, "duration", 1,
+  )
+  assert_true(physical_equal(facade.base.data, excluded.base.data))
+  assert_true(
+    physical_equal(
+      facade.algorithm.graph.topology,
+      excluded.algorithm.graph.topology,
+    ),
+  )
+  assert_eq(excluded.base.exclude_mask, 1)
+  assert_eq(AlgorithmDataFacade::get_out_degree(excluded, 0), 0U)
+  assert_eq(AlgorithmDataFacade::get_out_degree(facade, 0), 1U)
+  let edge = CHAlgorithmDataFacade::get_edge_data(facade, 0)
+  edge.turn_id = 7U
+  assert_eq(CHAlgorithmDataFacade::get_edge_data(facade, 0).turn_id, 5U)
 
   let mld = ContiguousInternalMemoryDataFacade::new_mld(
-    FacadeTestAllocator::{ index, },
-    "duration",
-    0,
+    allocator, "duration", 0,
   )
   let mld_graph : &MLDAlgorithmDataFacade = mld
   let mld_common : &BaseDataFacade = mld
@@ -196,6 +227,22 @@ test "contiguous facade reads the selected graph and reports disabled datasets" 
   assert_false(mld_graph.is_backward_edge(0))
   assert_eq(mld_graph.get_border_edge_range(0, 0).size(), 1)
   assert_eq(mld_graph.get_multi_level_partition().get_number_of_levels(), 1)
+  assert_eq(mld_graph.get_cell_metric().weights[0].value(), 19)
+  let mld_excluded = ContiguousInternalMemoryDataFacade::new_mld(
+    allocator, "duration", 1,
+  )
+  assert_true(physical_equal(mld.base.data, mld_excluded.base.data))
+  assert_true(physical_equal(mld.algorithm.graph, mld_excluded.algorithm.graph))
+  assert_true(
+    physical_equal(
+      mld.algorithm.cell_storage,
+      mld_excluded.algorithm.cell_storage,
+    ),
+  )
+  assert_true(
+    physical_equal(mld.algorithm.partition, mld_excluded.algorithm.partition),
+  )
+  assert_eq(mld_excluded.algorithm.get_cell_metric().weights[0].value(), 29)
   assert_eq(mld_graph.get_cell_metric().weights[0].value(), 19)
 
   let edges = common.get_edges_in_box(south_west, north_east)

@@ -16,30 +16,33 @@ pub const DATASET_INTERSECTION_BEARINGS : String = "IntersectionBearings"
 pub const DATASET_ENTRY_CLASS : String = "EntryClass"
 
 ///|
-/// Common data shared by the routing algorithms. Loaded views own decoded
-/// copies of the shared memory blocks.
+/// Data loaded once per dataset generation and shared by all exclusion slots.
+priv struct CommonFacadeData {
+  properties : @model.ProfileProperties
+  datasources : @model.Datasources
+  checksum : UInt32
+  timestamp : String
+  coordinates : ArrayView[@geo.Coordinate]
+  osm_node_ids : @storage.PackedVectorView[@base.OSMNodeID]
+  turn_lanes : TurnLanes?
+  turn_weights : Bytes
+  turn_durations : Bytes
+  segment_data : @model.SegmentDataView
+  node_data : QueryNodeData
+  turn_data : QueryTurnData?
+  overrides : @base.VectorView[@model.StorageManeuverOverride]
+  override_node_sequences : @base.VectorView[@base.NodeID]
+  search_tree : FacadeSearchTree
+  open_areas : OpenAreas?
+  intersection_bearings : @model.IntersectionBearingsView?
+  string_table : @model.StringTableView?
+  entry_classes : Bytes?
+}
+
+///|
 pub struct ContiguousInternalMemoryDataFacadeBase {
-  priv _allocator : &ContiguousBlockAllocator
+  priv data : CommonFacadeData
   priv exclude_mask : @model.ClassData
-  priv properties : @model.ProfileProperties
-  priv datasources : @model.Datasources
-  priv checksum : UInt32
-  priv timestamp : String
-  priv coordinates : @base.VectorView[@geo.Coordinate]
-  priv osm_node_ids : @storage.PackedVectorView[@base.OSMNodeID]
-  priv turn_lanes : TurnLanes?
-  priv turn_weights : @base.VectorView[@base.TurnPenalty]
-  priv turn_durations : @base.VectorView[@base.TurnPenalty]
-  priv segment_data : @model.SegmentDataView
-  priv node_data : @model.EdgeBasedNodeDataView
-  priv turn_data : @model.TurnDataView?
-  priv overrides : @base.VectorView[@model.StorageManeuverOverride]
-  priv override_node_sequences : @base.VectorView[@base.NodeID]
-  priv search_tree : FacadeSearchTree
-  priv open_areas : OpenAreas?
-  priv intersection_bearings : @model.IntersectionBearingsView?
-  priv string_table : @model.StringTableView?
-  priv entry_classes : @base.VectorView[@model.EntryClass]?
 }
 
 ///|
@@ -89,10 +92,26 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
   exclude_index : Int32,
 ) -> ContiguousInternalMemoryDataFacadeBase raise {
   let index = allocator.get_index()
+  let data = match allocator.get_facade_cache() {
+    Some(cache) =>
+      match cache.base {
+        Some(data) => data
+        None => {
+          let data = CommonFacadeData::load(index)
+          cache.base = Some(data)
+          data
+        }
+      }
+    None => CommonFacadeData::load(index)
+  }
+  { data, exclude_mask: data.properties.excludable_classes[exclude_index], }
+}
+
+///|
+fn CommonFacadeData::load(index : @io.SharedDataIndex) -> Self raise {
   let properties : @model.ProfileProperties = read_facade_block(
     index, "/common/properties",
   )
-  let exclude_mask = properties.excludable_classes[exclude_index]
   let checksum_path = if index.list("/mld/connectivity_checksum").is_empty() {
     "/ch/connectivity_checksum"
   } else {
@@ -100,12 +119,13 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
   }
   let checksum = read_facade_block(index, checksum_path)
   let timestamp = @storage.make_timestamp_view(index, "/common/timestamp")
-  let (coordinates, osm_node_ids) = @storage.make_nbn_data_view(
-    index, "/common/nbn_data",
+  let osm_node_ids = @storage.make_osm_ids_view(
+    index, "/common/nbn_data/osm_node_ids",
   )
   let search_tree = FacadeSearchTree(
     @storage.make_search_tree_view(index, "/common/rtree"),
   )
+  let coordinates = search_tree.0.coordinates
   let open_areas = if index.list("/common/open_areas/areas").is_empty() {
     None
   } else {
@@ -117,11 +137,11 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
     )
     Some({ tree, vertices, ring_lengths, })
   }
-  let node_data = @storage.make_ebn_data_view(index, "/common/ebg_node_data")
+  let node_data = QueryNodeData::load(index)
   let turn_data = if index.list("/common/turn_data").is_empty() {
     None
   } else {
-    Some(@storage.make_turn_data_view(index, "/common/turn_data"))
+    Some(QueryTurnData::load(index))
   }
   let string_table = if index.list("/common/names").is_empty() {
     None
@@ -137,11 +157,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
     let pairs = @storage.make_lane_data_view(index, "/common/turn_lanes")
     Some({ offsets, masks, pairs, })
   }
-  let turn_weights = @storage.make_turn_weight_view(
-    index, "/common/turn_penalty",
-  )
-  let turn_durations = @storage.make_turn_duration_view(
-    index, "/common/turn_penalty",
+  let turn_weights = read_query_block(index, "/common/turn_penalty/weight", 2UL)
+  let turn_durations = read_query_block(
+    index, "/common/turn_penalty/duration", 2UL,
   )
   let segment_data = @storage.make_segment_data_view(
     index, "/common/segment_data",
@@ -158,15 +176,13 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
           index, "/common/intersection_bearings",
         ),
       ),
-      Some(@storage.make_entry_classes_view(index, "/common/entry_classes")),
+      Some(read_query_block(index, "/common/entry_classes", 8UL)),
     )
   }
   let (overrides, override_node_sequences) = @storage.make_maneuver_overrides_views(
     index, "/common/maneuver_overrides",
   )
   {
-    _allocator: allocator,
-    exclude_mask,
     properties,
     datasources,
     checksum,
@@ -193,14 +209,14 @@ pub fn ContiguousInternalMemoryDataFacadeBase::new(
 pub fn ContiguousInternalMemoryDataFacadeBase::get_check_sum(
   self : Self,
 ) -> UInt32 {
-  self.checksum
+  self.data.checksum
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_timestamp(
   self : Self,
 ) -> String {
-  self.timestamp
+  self.data.timestamp
 }
 
 ///|
@@ -208,7 +224,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_coordinate_of_node(
   self : Self,
   node : @base.NodeID,
 ) -> @geo.Coordinate {
-  self.coordinates[node.reinterpret_as_int()]
+  self.data.coordinates[node.reinterpret_as_int()]
 }
 
 ///|
@@ -216,7 +232,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_osm_node_id_of_node(
   self : Self,
   node : @base.NodeID,
 ) -> @base.OSMNodeID {
-  self.osm_node_ids[node.reinterpret_as_int()]
+  self.data.osm_node_ids[node.reinterpret_as_int()]
 }
 
 ///|
@@ -224,7 +240,11 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_penalty_for_edge_id(
   self : Self,
   edge : @base.EdgeID,
 ) -> @base.TurnPenalty {
-  self.turn_weights[edge.reinterpret_as_int()]
+  @base.to_alias(
+    Int16::reinterpret_from_uint16(
+      read_query_halfword(self.data.turn_weights, edge),
+    ),
+  )
 }
 
 ///|
@@ -232,7 +252,11 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_duration_penalty_for_edge_id(
   self : Self,
   edge : @base.EdgeID,
 ) -> @base.TurnPenalty {
-  self.turn_durations[edge.reinterpret_as_int()]
+  @base.to_alias(
+    Int16::reinterpret_from_uint16(
+      read_query_halfword(self.data.turn_durations, edge),
+    ),
+  )
 }
 
 ///|
@@ -240,7 +264,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_turn_instruction_for_edge_id(
   self : Self,
   edge : @base.EdgeID,
 ) -> @model.TurnInstruction raise @base.DisabledDatasetException {
-  require_dataset(self.turn_data, DATASET_TURN_DATA).get_turn_instruction(edge)
+  require_dataset(self.data.turn_data, DATASET_TURN_DATA).instruction(edge)
 }
 
 ///|
@@ -248,7 +272,10 @@ pub fn ContiguousInternalMemoryDataFacadeBase::pre_turn_bearing(
   self : Self,
   edge : @base.EdgeID,
 ) -> @model.TurnBearing raise @base.DisabledDatasetException {
-  require_dataset(self.turn_data, DATASET_TURN_DATA).get_pre_turn_bearing(edge)
+  read_query_bearing(
+    require_dataset(self.data.turn_data, DATASET_TURN_DATA).pre_bearings,
+    edge,
+  )
 }
 
 ///|
@@ -256,7 +283,10 @@ pub fn ContiguousInternalMemoryDataFacadeBase::post_turn_bearing(
   self : Self,
   edge : @base.EdgeID,
 ) -> @model.TurnBearing raise @base.DisabledDatasetException {
-  require_dataset(self.turn_data, DATASET_TURN_DATA).get_post_turn_bearing(edge)
+  read_query_bearing(
+    require_dataset(self.data.turn_data, DATASET_TURN_DATA).post_bearings,
+    edge,
+  )
 }
 
 ///|
@@ -264,9 +294,10 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_bearing_class(
   self : Self,
   node : @base.NodeID,
 ) -> @model.BearingClass raise @base.DisabledDatasetException {
-  require_dataset(self.intersection_bearings, DATASET_INTERSECTION_BEARINGS).get_bearing_class(
-    node,
-  )
+  require_dataset(
+    self.data.intersection_bearings,
+    DATASET_INTERSECTION_BEARINGS,
+  ).get_bearing_class(node)
 }
 
 ///|
@@ -274,9 +305,12 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_entry_class(
   self : Self,
   edge : @base.EdgeID,
 ) -> @model.EntryClass raise @base.DisabledDatasetException {
-  let classes = require_dataset(self.entry_classes, DATASET_ENTRY_CLASS)
-  let turns = require_dataset(self.turn_data, DATASET_TURN_DATA)
-  classes.at(turns.get_entry_class_id(edge).to_int())
+  let classes = require_dataset(self.data.entry_classes, DATASET_ENTRY_CLASS)
+  let turns = require_dataset(self.data.turn_data, DATASET_TURN_DATA)
+  read_query_entry_class(
+    classes,
+    read_query_halfword(turns.entry_class_ids, edge),
+  )
 }
 
 ///|
@@ -284,7 +318,8 @@ pub fn ContiguousInternalMemoryDataFacadeBase::has_lane_data(
   self : Self,
   edge : @base.EdgeID,
 ) -> Bool raise @base.DisabledDatasetException {
-  require_dataset(self.turn_data, DATASET_TURN_DATA).has_lane_data(edge)
+  let turns = require_dataset(self.data.turn_data, DATASET_TURN_DATA)
+  read_query_halfword(turns.lane_data_ids, edge) != @base.INVALID_LANE_DATAID
 }
 
 ///|
@@ -292,10 +327,11 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_lane_data(
   self : Self,
   edge : @base.EdgeID,
 ) -> @model.LaneTupleIdPair raise @base.DisabledDatasetException {
-  let turns = require_dataset(self.turn_data, DATASET_TURN_DATA)
-  let lanes = require_dataset(self.turn_lanes, DATASET_TURN_LANE_DATA)
-  @base.assertion(turns.has_lane_data(edge), "edge has no lane data")
-  lanes.pairs.at(turns.get_lane_data_id(edge).to_int())
+  let turns = require_dataset(self.data.turn_data, DATASET_TURN_DATA)
+  let lanes = require_dataset(self.data.turn_lanes, DATASET_TURN_LANE_DATA)
+  let lane_id = read_query_halfword(turns.lane_data_ids, edge)
+  @base.assertion(lane_id != @base.INVALID_LANE_DATAID, "edge has no lane data")
+  lanes.pairs.at(lane_id.to_int())
 }
 
 ///|
@@ -303,7 +339,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_turn_description(
   self : Self,
   lane_description_id : @base.LaneDescriptionID,
 ) -> @model.TurnLaneDescription raise @base.DisabledDatasetException {
-  let lanes = require_dataset(self.turn_lanes, DATASET_TURN_LANE_DATA)
+  let lanes = require_dataset(self.data.turn_lanes, DATASET_TURN_LANE_DATA)
   if lane_description_id == @base.INVALID_LANE_DESCRIPTIONID {
     return []
   }
@@ -318,7 +354,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_datasource_name(
   self : Self,
   id : @base.DatasourceID,
 ) -> String {
-  self.datasources.get_source_name(id)
+  self.data.datasources.get_source_name(id)
 }
 
 ///|
@@ -327,7 +363,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_classes(
   class_data : @model.ClassData,
 ) -> Array[String] {
   @model.getClassIndexes(class_data).map(index => {
-    self.properties.get_class_name_for_index(index)
+    self.data.properties.get_class_name_for_index(index)
   })
 }
 
@@ -336,28 +372,28 @@ pub fn ContiguousInternalMemoryDataFacadeBase::exclude_node(
   self : Self,
   node : @base.NodeID,
 ) -> Bool {
-  (self.node_data.get_class_data(node) & self.exclude_mask) > 0
+  (self.data.node_data.classes(node) & self.exclude_mask) > 0
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_continue_straight_default(
   self : Self,
 ) -> Bool {
-  self.properties.continue_straight_at_waypoint
+  self.data.properties.continue_straight_at_waypoint
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_map_matching_max_speed(
   self : Self,
 ) -> Double {
-  self.properties.get_max_speed_for_map_matching()
+  self.data.properties.get_max_speed_for_map_matching()
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_precision(
   self : Self,
 ) -> UInt32 {
-  self.properties.weight_precision
+  self.data.properties.weight_precision
 }
 
 ///|
@@ -365,9 +401,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_overrides_that_start_at(
   self : Self,
   node : @base.NodeID,
 ) -> Array[@model.ManeuverOverride] {
-  let start = for low = 0, high = self.overrides.size(); low < high; {
+  let start = for low = 0, high = self.data.overrides.size(); low < high; {
     let mid = low + (high - low) / 2
-    if self.overrides[mid].start_node < node {
+    if self.data.overrides[mid].start_node < node {
       continue mid + 1, high
     }
     continue low, mid
@@ -375,9 +411,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_overrides_that_start_at(
     low
   }
   let results : Array[@model.ManeuverOverride] = []
-  let sequences = self.override_node_sequences.data()
-  for i in start..<self.overrides.size() {
-    let entry = self.overrides[i]
+  let sequences = self.data.override_node_sequences.data()
+  for i in start..<self.data.overrides.size() {
+    let entry = self.data.overrides[i]
     if entry.start_node != node {
       break
     }
@@ -398,7 +434,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_geometry
   self : Self,
   id : @base.PackedGeometryID,
 ) -> NodeForwardRange {
-  self.segment_data.get_forward_geometry(id)
+  self.data.segment_data.get_forward_geometry(id)
 }
 
 ///|
@@ -406,7 +442,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_geometry
   self : Self,
   id : @base.PackedGeometryID,
 ) -> NodeReverseRange {
-  self.segment_data.get_reverse_geometry(id)
+  self.data.segment_data.get_reverse_geometry(id)
 }
 
 ///|
@@ -414,7 +450,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_duration
   self : Self,
   id : @base.PackedGeometryID,
 ) -> DurationForwardRange {
-  self.segment_data.get_forward_durations(id)
+  self.data.segment_data.get_forward_durations(id)
 }
 
 ///|
@@ -422,7 +458,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_duration
   self : Self,
   id : @base.PackedGeometryID,
 ) -> DurationReverseRange {
-  self.segment_data.get_reverse_durations(id)
+  self.data.segment_data.get_reverse_durations(id)
 }
 
 ///|
@@ -430,7 +466,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_weights(
   self : Self,
   id : @base.PackedGeometryID,
 ) -> WeightForwardRange {
-  self.segment_data.get_forward_weights(id)
+  self.data.segment_data.get_forward_weights(id)
 }
 
 ///|
@@ -438,7 +474,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_weights(
   self : Self,
   id : @base.PackedGeometryID,
 ) -> WeightReverseRange {
-  self.segment_data.get_reverse_weights(id)
+  self.data.segment_data.get_reverse_weights(id)
 }
 
 ///|
@@ -446,7 +482,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_forward_datasour
   self : Self,
   id : @base.PackedGeometryID,
 ) -> DatasourceForwardRange {
-  self.segment_data.get_forward_datasources(id)
+  self.data.segment_data.get_forward_datasources(id)
 }
 
 ///|
@@ -454,7 +490,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_datasour
   self : Self,
   id : @base.PackedGeometryID,
 ) -> DatasourceReverseRange {
-  self.segment_data.get_reverse_datasources(id)
+  self.data.segment_data.get_reverse_datasources(id)
 }
 
 ///|
@@ -462,7 +498,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_geometry_index(
   self : Self,
   node : @base.NodeID,
 ) -> @base.GeometryID {
-  self.node_data.get_geometry_id(node)
+  self.data.node_data.geometry(node)
 }
 
 ///|
@@ -470,7 +506,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_component_id(
   self : Self,
   node : @base.NodeID,
 ) -> @base.ComponentID {
-  self.node_data.get_component_id(node)
+  self.data.node_data.component(node)
 }
 
 ///|
@@ -478,7 +514,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_travel_mode(
   self : Self,
   node : @base.NodeID,
 ) -> @model.TravelMode {
-  self.node_data.get_travel_mode(node)
+  self.data.node_data.annotations[self.data.node_data.annotation_offset(node) +
+  7] &
+  15
 }
 
 ///|
@@ -486,7 +524,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_class_data(
   self : Self,
   node : @base.NodeID,
 ) -> @model.ClassData {
-  self.node_data.get_class_data(node)
+  self.data.node_data.classes(node)
 }
 
 ///|
@@ -494,7 +532,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_name_index(
   self : Self,
   node : @base.NodeID,
 ) -> @base.StringViewID {
-  self.node_data.get_name_id(node)
+  self.data.node_data.annotations.unsafe_read_uint32_le(
+    self.data.node_data.annotation_offset(node),
+  )
 }
 
 ///|
@@ -502,7 +542,12 @@ pub fn ContiguousInternalMemoryDataFacadeBase::is_left_hand_driving(
   self : Self,
   node : @base.NodeID,
 ) -> Bool {
-  self.node_data.is_left_hand_driving(node)
+  (
+    self.data.node_data.annotations[self.data.node_data.annotation_offset(node) +
+    7] &
+    16
+  ) !=
+  0
 }
 
 ///|
@@ -510,7 +555,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::is_segregated(
   self : Self,
   node : @base.NodeID,
 ) -> Bool {
-  self.node_data.is_segregated(node)
+  self.data.node_data.node_word(node, 8) >> 31 != 0U
 }
 
 ///|
@@ -518,7 +563,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_name_for_id(
   self : Self,
   id : @base.StringViewID,
 ) -> String raise @base.DisabledDatasetException {
-  require_dataset(self.string_table, DATASET_STRING_DATA).get_name_for_id(id)
+  require_dataset(self.data.string_table, DATASET_STRING_DATA).get_name_for_id(
+    id,
+  )
 }
 
 ///|
@@ -526,7 +573,9 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_ref_for_id(
   self : Self,
   id : @base.StringViewID,
 ) -> String raise @base.DisabledDatasetException {
-  require_dataset(self.string_table, DATASET_STRING_DATA).get_ref_for_id(id)
+  require_dataset(self.data.string_table, DATASET_STRING_DATA).get_ref_for_id(
+    id,
+  )
 }
 
 ///|
@@ -534,7 +583,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_pronunciation_for_id(
   self : Self,
   id : @base.StringViewID,
 ) -> String raise @base.DisabledDatasetException {
-  require_dataset(self.string_table, DATASET_STRING_DATA).get_pronunciation_for_id(
+  require_dataset(self.data.string_table, DATASET_STRING_DATA).get_pronunciation_for_id(
     id,
   )
 }
@@ -544,7 +593,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_destinations_for_id(
   self : Self,
   id : @base.StringViewID,
 ) -> String raise @base.DisabledDatasetException {
-  require_dataset(self.string_table, DATASET_STRING_DATA).get_destinations_for_id(
+  require_dataset(self.data.string_table, DATASET_STRING_DATA).get_destinations_for_id(
     id,
   )
 }
@@ -554,28 +603,30 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_exits_for_id(
   self : Self,
   id : @base.StringViewID,
 ) -> String raise @base.DisabledDatasetException {
-  require_dataset(self.string_table, DATASET_STRING_DATA).get_exits_for_id(id)
+  require_dataset(self.data.string_table, DATASET_STRING_DATA).get_exits_for_id(
+    id,
+  )
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_max_collapse_distance(
   self : Self,
 ) -> Double {
-  self.properties.get_max_collapse_distance()
+  self.data.properties.get_max_collapse_distance()
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_name(
   self : Self,
 ) -> String {
-  self.properties.get_weight_name()
+  self.data.properties.get_weight_name()
 }
 
 ///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_weight_multiplier(
   self : Self,
 ) -> Double {
-  self.properties.get_weight_multiplier()
+  self.data.properties.get_weight_multiplier()
 }
 
 ///|
@@ -590,7 +641,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_edges_in_box(
     south_west.lat,
     north_east.lat,
   )
-  self.search_tree.0.search_in_box(box).map(segment => segment.get_data())
+  self.data.search_tree.0.search_in_box(box).map(segment => segment.get_data())
 }
 
 ///|
@@ -598,7 +649,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_open_areas_at(
   self : Self,
   coordinate : @geo.Coordinate,
 ) -> Array[@model.AreaPolygonSegment] {
-  guard self.open_areas is Some(areas) else { return [] }
+  guard self.data.open_areas is Some(areas) else { return [] }
   let box = @geo.RectangleInt2D::new(
     coordinate.lon,
     coordinate.lon,
@@ -613,7 +664,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_open_area_rings(
   self : Self,
   area : @model.AreaPolygonSegment,
 ) -> Array[ArrayView[@geo.Coordinate]] {
-  guard self.open_areas is Some(areas) else { return [] }
+  guard self.data.open_areas is Some(areas) else { return [] }
   let vertices = areas.vertices.data()
   let first_ring = area.rings_offset.reinterpret_as_int()
   let mut start = area.vertices_offset.reinterpret_as_int()
@@ -631,8 +682,8 @@ fn ContiguousInternalMemoryDataFacadeBase::geospatial_query(
   self : Self,
 ) -> @engine_types.GeospatialQuery[FacadeSearchTree, Self] {
   @engine_types.GeospatialQuery::new(
-    self.search_tree,
-    self.coordinates.data(),
+    self.data.search_tree,
+    self.data.coordinates,
     self,
   )
 }
@@ -898,8 +949,7 @@ impl @engine_types.GeospatialDataFacade for ContiguousInternalMemoryDataFacadeBa
 
 ///|
 pub struct ContiguousInternalMemoryCHAlgorithmDataFacade {
-  priv _allocator : &ContiguousBlockAllocator
-  priv mut graph : @ds.FilteredGraphView[CHEdgeData]
+  priv mut graph : QueryCHGraph
 }
 
 ///|
@@ -908,21 +958,14 @@ pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::new(
   metric_name : String,
   exclude_index : Int32,
 ) -> ContiguousInternalMemoryCHAlgorithmDataFacade raise {
-  let graph = load_ch_graph(allocator.get_index(), metric_name, exclude_index)
-  { _allocator: allocator, graph, }
-}
-
-///|
-fn load_ch_graph(
-  index : @io.SharedDataIndex,
-  metric_name : String,
-  exclude_index : Int32,
-) -> @ds.FilteredGraphView[CHEdgeData] raise {
-  @storage.make_filtered_graph_view(
-    index,
-    "/ch/metrics/" + metric_name,
-    exclude_index,
-  )
+  {
+    graph: QueryCHGraph::load(
+      allocator.get_index(),
+      metric_name,
+      exclude_index,
+      cache=allocator.get_facade_cache(),
+    ),
+  }
 }
 
 ///|
@@ -932,7 +975,7 @@ pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::initialize_internal_pointe
   metric_name : String,
   exclude_index : Int32,
 ) -> Unit raise {
-  self.graph = load_ch_graph(index, metric_name, exclude_index)
+  self.graph = QueryCHGraph::load(index, metric_name, exclude_index)
 }
 
 ///|
@@ -942,21 +985,34 @@ pub fn ContiguousInternalMemoryCHAlgorithmDataFacade::find_smallest_edge(
   to : @base.NodeID,
   filter : (CHEdgeData) -> Bool raise?,
 ) -> @base.EdgeID raise? {
-  self.graph.find_smallest_edge(from, to, filter)
+  let mut smallest_edge = @base.SPECIAL_EDGEID
+  let mut smallest_weight = @base.invalid_edge_weight
+  let range = self.get_adjacent_edge_range(from)
+  for iter = range.begin(); !iter.is_end(); iter = iter.next() {
+    let edge = iter.current().reinterpret_as_uint()
+    if self.graph.topology.target(edge) == to {
+      let data = self.graph.edge_data(edge)
+      if data.weight < smallest_weight && filter(data) {
+        smallest_edge = edge
+        smallest_weight = data.weight
+      }
+    }
+  }
+  smallest_edge
 }
 
 ///|
 pub impl AlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_number_of_nodes(
   self,
 ) {
-  self.graph.get_number_of_nodes().reinterpret_as_uint()
+  self.graph.topology.node_count()
 }
 
 ///|
 pub impl AlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_number_of_edges(
   self,
 ) {
-  self.graph.get_number_of_edges().reinterpret_as_uint()
+  self.graph.topology.edge_count
 }
 
 ///|
@@ -964,7 +1020,12 @@ pub impl AlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade w
   self,
   node,
 ) {
-  self.graph.get_out_degree(node).reinterpret_as_uint()
+  let mut degree = 0U
+  let range = self.get_adjacent_edge_range(node)
+  for iter = range.begin(); !iter.is_end(); iter = iter.next() {
+    degree += 1U
+  }
+  degree
 }
 
 ///|
@@ -972,7 +1033,11 @@ pub impl AlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade w
   self,
   edge,
 ) {
-  self.graph.get_target(edge)
+  @base.assertion(
+    self.graph.accepts(edge.reinterpret_as_int()),
+    "cannot access a filtered edge",
+  )
+  self.graph.topology.target(edge)
 }
 
 ///|
@@ -980,7 +1045,11 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
   self,
   edge,
 ) {
-  self.graph.get_edge_data(edge)
+  @base.assertion(
+    self.graph.accepts(edge.reinterpret_as_int()),
+    "cannot access a filtered edge",
+  )
+  self.graph.edge_data(edge)
 }
 
 ///|
@@ -988,7 +1057,12 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
   self,
   node,
 ) {
-  self.graph.get_adjacent_edge_range(node)
+  let graph = self.graph
+  @base.filtered_irange(
+    graph.topology.first_edge(node),
+    graph.topology.first_edge(node + 1U),
+    edge => graph.accepts(edge),
+  )
 }
 
 ///|
@@ -997,7 +1071,14 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
   from,
   to,
 ) {
-  self.graph.find_edge(from, to)
+  let range = self.get_adjacent_edge_range(from)
+  for iter = range.begin(); !iter.is_end(); iter = iter.next() {
+    let edge = iter.current().reinterpret_as_uint()
+    if self.graph.topology.target(edge) == to {
+      return edge
+    }
+  }
+  @base.SPECIAL_EDGEID
 }
 
 ///|
@@ -1006,7 +1087,7 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
   from,
   to,
 ) {
-  self.graph.find_edge_in_either_direction(from, to)
+  self.find_edge_indicate_if_reverse(from, to).0
 }
 
 ///|
@@ -1015,7 +1096,13 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
   from,
   to,
 ) {
-  self.graph.find_edge_indicate_if_reverse(from, to)
+  let edge = self.find_edge(from, to)
+  if edge != @base.SPECIAL_EDGEID {
+    (edge, false)
+  } else {
+    let reverse = self.find_edge(to, from)
+    (reverse, reverse != @base.SPECIAL_EDGEID)
+  }
 }
 
 ///|
@@ -1047,11 +1134,26 @@ pub extend ContiguousInternalMemoryCHAlgorithmDataFacade with CHAlgorithmDataFac
 
 ///|
 pub struct ContiguousInternalMemoryMLDAlgorithmDataFacade {
-  priv _allocator : &ContiguousBlockAllocator
   priv partition : @mld_data.MultiLevelPartitionView
   priv cell_storage : @mld_data.CellStorageView
   priv cell_metric : @mld_data.CellMetricView
-  priv graph : @mld_data.MultiLevelEdgeBasedGraphView
+  priv graph : QueryMLDGraph
+}
+
+///|
+priv struct MLDGraphData {
+  partition : @mld_data.MultiLevelPartitionView
+  cell_storage : @mld_data.CellStorageView
+  graph : QueryMLDGraph
+}
+
+///|
+fn MLDGraphData::load(index : @io.SharedDataIndex) -> Self raise {
+  {
+    partition: @storage.make_partition_view(index, "/mld/multilevelpartition"),
+    cell_storage: @storage.make_cell_storage_view(index, "/mld/cellstorage"),
+    graph: QueryMLDGraph::load(index),
+  }
 }
 
 ///|
@@ -1061,33 +1163,38 @@ pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::new(
   exclude_index : Int32,
 ) -> ContiguousInternalMemoryMLDAlgorithmDataFacade raise {
   let index = allocator.get_index()
-  let partition = @storage.make_partition_view(
-    index, "/mld/multilevelpartition",
-  )
+  let { partition, cell_storage, graph, } = match allocator.get_facade_cache() {
+    Some(cache) =>
+      match cache.mld {
+        Some(data) => data
+        None => {
+          let data = MLDGraphData::load(index)
+          cache.mld = Some(data)
+          data
+        }
+      }
+    None => MLDGraphData::load(index)
+  }
   let cell_metric = @storage.make_filtered_cell_metric_view(
     index,
     "/mld/metrics/" + metric_name,
     exclude_index,
   )
-  let cell_storage = @storage.make_cell_storage_view(index, "/mld/cellstorage")
-  let graph = @storage.make_multi_level_graph_view(
-    index, "/mld/multilevelgraph",
-  )
-  { _allocator: allocator, partition, cell_storage, cell_metric, graph, }
+  { partition, cell_storage, cell_metric, graph, }
 }
 
 ///|
 pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade with fn get_number_of_nodes(
   self,
 ) {
-  self.graph.graph().get_number_of_nodes().reinterpret_as_uint()
+  self.graph.topology.node_count()
 }
 
 ///|
 pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade with fn get_number_of_edges(
   self,
 ) {
-  self.graph.graph().get_number_of_edges().reinterpret_as_uint()
+  self.graph.topology.edge_count
 }
 
 ///|
@@ -1095,8 +1202,8 @@ pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade 
   self,
   node,
 ) {
-  let graph = self.graph.graph()
-  graph.end_edges(node) - graph.begin_edges(node)
+  (self.graph.topology.first_edge(node + 1U) -
+  self.graph.topology.first_edge(node)).reinterpret_as_uint()
 }
 
 ///|
@@ -1104,7 +1211,7 @@ pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade 
   self,
   edge,
 ) {
-  self.graph.graph().get_target(edge)
+  self.graph.topology.target(edge)
 }
 
 ///|
@@ -1132,7 +1239,7 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
 pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade with fn get_max_border_node_id(
   self,
 ) {
-  self.graph.graph().get_max_border_node_id()
+  ((self.graph.border_offsets.length() - 1) / self.graph.levels() - 1).reinterpret_as_uint()
 }
 
 ///|
@@ -1140,7 +1247,10 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   node,
 ) {
-  self.graph.graph().get_adjacent_edge_range(node)
+  @base.irange(
+    self.graph.topology.first_edge(node),
+    self.graph.topology.first_edge(node + 1U),
+  )
 }
 
 ///|
@@ -1148,7 +1258,7 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   node,
 ) {
-  self.graph.get_node_weight(node)
+  @base.to_alias(read_query_word(self.graph.weights, node).reinterpret_as_int())
 }
 
 ///|
@@ -1156,7 +1266,9 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   node,
 ) {
-  self.graph.get_node_duration(node)
+  @base.to_alias(
+    read_query_word(self.graph.durations, node).reinterpret_as_int(),
+  )
 }
 
 ///|
@@ -1164,7 +1276,9 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   node,
 ) {
-  self.graph.get_node_distance(node)
+  @base.to_alias(
+    Float::reinterpret_from_uint(read_query_word(self.graph.distances, node)),
+  )
 }
 
 ///|
@@ -1172,7 +1286,7 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   edge,
 ) {
-  self.graph.is_forward_edge(edge)
+  self.graph.forward.at(edge.reinterpret_as_int())
 }
 
 ///|
@@ -1180,7 +1294,7 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   edge,
 ) {
-  self.graph.is_backward_edge(edge)
+  self.graph.backward.at(edge.reinterpret_as_int())
 }
 
 ///|
@@ -1188,7 +1302,15 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   edge,
 ) {
-  self.graph.graph().get_edge_data(edge)
+  let (bytes, offset) = self.graph.topology.edge_record(edge)
+  @mld_data.EdgeBasedGraphEdgeData::with_values(
+    bytes.unsafe_read_uint32_le(offset + 4),
+    @base.to_alias(0),
+    @base.to_alias(0.0F),
+    @base.to_alias(0),
+    false,
+    false,
+  )
 }
 
 ///|
@@ -1197,7 +1319,7 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   level,
   node,
 ) {
-  self.graph.graph().get_border_edge_range(level, node)
+  self.graph.border_edges(level, node)
 }
 
 ///|
@@ -1206,7 +1328,14 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   from,
   to,
 ) {
-  self.graph.graph().find_edge(from, to)
+  let topology = self.graph.topology
+  for offset in topology.first_edge(from)..<topology.first_edge(from + 1U) {
+    let edge = offset.reinterpret_as_uint()
+    if topology.target(edge) == to {
+      return edge
+    }
+  }
+  @base.SPECIAL_EDGEID
 }
 
 ///|

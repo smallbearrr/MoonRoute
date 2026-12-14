@@ -46,14 +46,23 @@ fn[Facade] WatchdogData::new(
   algorithm : @engine_types.Algorithm,
   build_facade : (&@engine_datafacade.ContiguousBlockAllocator, String, Int32) -> Facade raise,
 ) -> WatchdogData[Facade] raise {
-  let allocator = @engine_datafacade.SharedMemoryAllocator::new([
+  let attach = @engine_datafacade.SharedMemoryAllocator::attachment_factory([
     static_region.proj_id,
     updatable_region.proj_id,
   ])
+  let allocator = attach()
   errdefer (allocator.close() catch { _ => () })
-  let factory = DataFacadeFactory::new(
-    allocator,
-    (owner, metric, slot) => build_facade(owner, metric, slot),
+  let factory = DataFacadeFactory::new_with_slot_builders(
+    allocator.get_index(),
+    metric => build_facade(allocator, metric, 0),
+    (metric, slot) => {
+      // Lazy reads run under the registry lock for the current generation.
+      let attached = attach()
+      errdefer (attached.close() catch { _ => () })
+      let facade = build_facade(attached, metric, slot)
+      attached.close()
+      facade
+    },
     algorithm~,
   )
   // Facades own decoded copies of the shared blocks. Releasing the mappings
@@ -169,9 +178,10 @@ fn[Facade] WatchdogData::update(
 }
 
 ///|
-fn[Facade] DataWatchdog::refresh(
+fn[Facade, Result] DataWatchdog::with_current_factory(
   self : DataWatchdog[Facade],
-) -> DataFacadeFactory[Facade] raise {
+  select : (DataFacadeFactory[Facade]) -> Result raise,
+) -> Result raise {
   guard self.data is Some(current) else {
     raise @base.exception("DataWatchdog is closed")
   }
@@ -187,7 +197,7 @@ fn[Facade] DataWatchdog::refresh(
     self.build_facade,
   )
   self.data = Some(updated)
-  updated.factory
+  select(updated.factory)
 }
 
 ///|
@@ -196,7 +206,7 @@ pub fn[Facade] DataWatchdog::get(
   self : DataWatchdog[Facade],
   params : @engine_api.BaseParameters,
 ) -> Facade? raise {
-  self.refresh().get(params)
+  self.with_current_factory(factory => factory.get_or_raise(params))
 }
 
 ///|
@@ -205,7 +215,7 @@ pub fn[Facade] DataWatchdog::get_tile(
   self : DataWatchdog[Facade],
   params : @engine_api.TileParameters,
 ) -> Facade? raise {
-  self.refresh().get_tile(params)
+  self.with_current_factory(factory => factory.get_tile(params))
 }
 
 ///|
