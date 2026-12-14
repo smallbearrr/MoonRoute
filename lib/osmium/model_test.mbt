@@ -58,6 +58,23 @@ test "node locations populate way references" {
 }
 
 ///|
+test "location index resolves signed unsorted IDs and keeps the latest position" {
+  let index = LocationIndex::new()
+  let older = Location::new(lon=12.0, lat=13.0)
+  let latest = Location::new(lon=-12.0, lat=-13.0)
+  index.set(10L, older)
+  index.set(-9223372036854775808L, latest)
+  index.set(9223372036854775807L, older)
+  index.set(10L, latest)
+  assert_true(index.get(10L) == latest)
+  assert_true(index.get(-9223372036854775808L) == latest)
+  assert_true(index.get(9223372036854775807L) == older)
+  assert_false(index.get_noexcept(-10L).is_defined())
+  index.set(10L, older)
+  assert_true(index.get(10L) == older)
+}
+
+///|
 test "way closure and area identifiers use references" {
   let way = Way::{
     id: 10L,

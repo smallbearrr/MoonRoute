@@ -10,6 +10,8 @@ pub fn[H : Handler] apply(Buffer, H) -> Unit raise
 
 pub fn detect_format(String, BytesView) -> Format raise OsmError
 
+pub fn for_each_relation_buffer(&ByteSource, workers~ : UInt32, read_meta~ : Bool, (Buffer) -> Unit raise) -> Unit raise
+
 pub fn[F : TagFilter] match_any_of(TagList, F) -> Bool
 
 pub fn[F : TagFilter] match_none_of(TagList, F) -> Bool

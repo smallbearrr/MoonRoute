@@ -15,6 +15,12 @@ priv struct PbfStream {
 }
 
 ///|
+priv struct PbfBlob {
+  number : Int64
+  bytes : BytesView
+}
+
+///|
 fn PbfStream::error(self : PbfStream, message : String) -> OsmError {
   OsmError("PBF block \{self.block}: \{message}")
 }
@@ -46,7 +52,7 @@ fn PbfStream::read_exact(
 }
 
 ///|
-fn PbfStream::frame(self : PbfStream, expected : String) -> BytesView? raise {
+fn PbfStream::read_blob(self : PbfStream, expected : String) -> PbfBlob? raise {
   self.block += 1L
   guard self.read_exact(4, allow_eof=true) is Some(prefix) else { return None }
   let length = (prefix[0].to_int() << 24) |
@@ -60,11 +66,18 @@ fn PbfStream::frame(self : PbfStream, expected : String) -> BytesView? raise {
   let size = parse_blob_header(header, expected) catch {
     OsmError(message) => raise self.error(message)
   }
-  let blob = self.read_exact(size).unwrap()
-  let payload = parse_blob(blob) catch {
-    OsmError(message) => raise self.error(message)
+  Some({ number: self.block, bytes: self.read_exact(size).unwrap(), })
+}
+
+///|
+fn PbfBlob::decode(
+  self : PbfBlob,
+  entities : EntityBits,
+  read_meta : Bool,
+) -> Buffer raise OsmError {
+  parse_primitive_block(parse_blob(self.bytes), entities, read_meta) catch {
+    OsmError(message) => raise OsmError("PBF block \{self.number}: \{message}")
   }
-  Some(payload)
 }
 
 ///|
@@ -136,10 +149,10 @@ fn PbfStream::open(
   read_meta : Bool,
 ) -> (Header, PbfStream) raise {
   let stream = { input, entities, read_meta, block: 0L, }
-  guard stream.frame("OSMHeader") is Some(bytes) else {
+  guard stream.read_blob("OSMHeader") is Some(blob) else {
     raise stream.error("missing OSMHeader")
   }
-  let header = parse_pbf_header(bytes) catch {
+  let header = parse_pbf_header(parse_blob(blob.bytes)) catch {
     OsmError(message) => raise stream.error(message)
   }
   (header, stream)
@@ -147,10 +160,8 @@ fn PbfStream::open(
 
 ///|
 fn PbfStream::read(self : PbfStream) -> Buffer? raise {
-  while self.frame("OSMData") is Some(bytes) {
-    let output = parse_primitive_block(bytes, self.entities, self.read_meta) catch {
-      OsmError(message) => raise self.error(message)
-    }
+  while self.read_blob("OSMData") is Some(blob) {
+    let output = blob.decode(self.entities, self.read_meta)
     if output.len() != 0 {
       return Some(output)
     }

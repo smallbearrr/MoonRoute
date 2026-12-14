@@ -12,13 +12,24 @@ test "PBF batches evaluate contiguous blocks in children and replay in input ord
   for workers in [2U, 4U] {
     let pids : Map[Int32, Array[Int64]] = Map([])
     let seen = []
+    let next_read = @sys.ForkJoinBuffer::new(1, 4)
+    defer next_read.close()
     let profile = BlockProfile::new(_ => {
+      // The read-ahead callback releases the children. Waiting before decoding
+      // the next batch would make them time out and replay in the parent.
+      for _ in 0..<1000 {
+        if next_read.get_int(0) == 1 {
+          break
+        }
+        @sys.sleep_millis(1)
+      }
+      assert_eq(next_read.get_int(0), 1)
       let result = @profile_api.ExtractionWay::new()
       result.forward_speed = @sys.shm_process_id().to_double()
       ([result], [])
     })
-    let replayed = process_pbf_batch(
-      blocks[:],
+    let (replayed, _) = process_pbf_batch(
+      { blocks, jobs: Array::makei(8, index => index), },
       workers,
       profile,
       @profile_api.ScriptingEnvironmentState::new(),
@@ -29,6 +40,10 @@ test "PBF batches evaluate contiguous blocks in children and replay in input ord
         assert_true(pid != parent)
         seen.push(way.id)
         pids.get_or_init(pid, () => []).push(way.id)
+      },
+      () => {
+        next_read.set_int(0, 1)
+        { blocks: [], jobs: [], }
       },
     )
     assert_eq(replayed, 8)

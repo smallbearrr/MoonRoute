@@ -2,25 +2,15 @@
 
 ///|
 pub struct LocationIndex {
-  priv nonnegative : Map[Int64, Location]
-  priv negative : Map[Int64, Location]
+  priv ids : Array[Int64]
+  priv locations : Array[Location]
+  // Writes below the sorted tail are merged before the next batch of lookups.
+  priv pending : Array[(Int64, Location)]
 }
 
 ///|
 pub fn LocationIndex::new() -> LocationIndex {
-  { nonnegative: {}, negative: {}, }
-}
-
-///|
-fn LocationIndex::entries(
-  self : LocationIndex,
-  id : Int64,
-) -> Map[Int64, Location] {
-  if id < 0L {
-    self.negative
-  } else {
-    self.nonnegative
-  }
+  { ids: [], locations: [], pending: [], }
 }
 
 ///|
@@ -29,7 +19,78 @@ pub fn LocationIndex::set(
   id : Int64,
   location : Location,
 ) -> Unit {
-  self.entries(id)[id] = location
+  let count = self.ids.length()
+  if count > 0 {
+    let last_id = self.ids[count - 1]
+    if id == last_id {
+      self.locations[count - 1] = location
+      return
+    }
+    if id < last_id {
+      self.pending.push((id, location))
+      return
+    }
+  }
+  self.ids.push(id)
+  self.locations.push(location)
+}
+
+///|
+fn LocationIndex::prepare_for_lookup(self : LocationIndex) -> Unit {
+  if self.pending.is_empty() {
+    return
+  }
+  // Equal IDs stay in input order. Merging from the back selects the last
+  // position for each ID before discarding any earlier positions.
+  let updates = self.pending.mut_view()
+  updates.stable_sort_by(fn(a, b) { a.0.compare(b.0) })
+  let base_count = self.ids.length()
+  let max_count = base_count + self.pending.length()
+  for _ in base_count..<max_count {
+    self.ids.push(0L)
+    self.locations.push(updates[0].1)
+  }
+  let mut base = base_count - 1
+  let mut update = self.pending.length() - 1
+  let mut next = max_count
+  while update >= 0 {
+    next -= 1
+    let (id, location) = updates[update]
+    if base >= 0 && self.ids[base] > id {
+      self.ids[next] = self.ids[base]
+      self.locations[next] = self.locations[base]
+      base -= 1
+    } else {
+      if base >= 0 && self.ids[base] == id {
+        base -= 1
+      }
+      self.ids[next] = id
+      self.locations[next] = location
+      update -= 1
+      while update >= 0 && updates[update].0 == id {
+        update -= 1
+      }
+    }
+  }
+  let duplicates = next - (base + 1)
+  if duplicates > 0 {
+    for index in next..<max_count {
+      self.ids[index - duplicates] = self.ids[index]
+      self.locations[index - duplicates] = self.locations[index]
+    }
+    self.ids.truncate(max_count - duplicates)
+    self.locations.truncate(max_count - duplicates)
+  }
+  self.pending.clear()
+  self.pending.shrink_to_fit()
+}
+
+///|
+fn LocationIndex::find(self : LocationIndex, id : Int64) -> Location? {
+  match self.ids.binary_search_by(candidate => candidate.compare(id)) {
+    Ok(index) => Some(self.locations[index])
+    Err(_) => None
+  }
 }
 
 ///|
@@ -37,7 +98,8 @@ pub fn LocationIndex::get(
   self : LocationIndex,
   id : Int64,
 ) -> Location raise NotFound {
-  match self.entries(id).get(id) {
+  self.prepare_for_lookup()
+  match self.find(id) {
     Some(location) => location
     None => raise NotFound::NotFound("node location not found")
   }
@@ -48,10 +110,8 @@ pub fn LocationIndex::get_noexcept(
   self : LocationIndex,
   id : Int64,
 ) -> Location {
-  match self.entries(id).get(id) {
-    Some(location) => location
-    None => Location::undefined()
-  }
+  self.prepare_for_lookup()
+  self.find(id).unwrap_or_else(Location::undefined)
 }
 
 ///|
@@ -95,11 +155,12 @@ pub impl Handler for NodeLocationsForWays with fn node(self, node) {
 
 ///|
 pub impl Handler for NodeLocationsForWays with fn way(self, way) {
+  self.index.prepare_for_lookup()
   for node_ref in way.nodes {
-    let location = if self.ignore_missing {
-      self.index.get_noexcept(node_ref.ref)
-    } else {
-      self.index.get(node_ref.ref)
+    let location = match self.index.find(node_ref.ref) {
+      Some(location) => location
+      None if self.ignore_missing => Location::undefined()
+      None => raise NotFound::NotFound("node location not found")
     }
     node_ref.set_location(location)
   }
