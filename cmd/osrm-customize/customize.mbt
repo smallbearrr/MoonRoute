@@ -212,6 +212,7 @@ fn run(args : Array[String]) -> Int32 {
 ///|
 fn main {
   @base.get_instance().unmute()
+  @sys.mimalloc_enable_large_os_pages()
   let exit_code = run(@env.args())
   if exit_code != 0 {
     @env.exit(exit_code)
