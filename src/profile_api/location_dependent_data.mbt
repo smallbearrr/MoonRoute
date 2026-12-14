@@ -79,6 +79,12 @@ pub fn LocationDependentData::new(file_paths : Array[String]) -> Self raise {
     entries.push((polygon.bounds, index))
   }
   data.tree = @geometry.RTree::build(entries)
+  @base.Log::new(@base.LogInfo)
+  .write(
+    "Parsed \{data.properties.length()} location-dependent features with \{data.polygons.length()} GeoJSON polygons",
+  )
+  .flush()
+  @sys.flush_stdout()
   data
 }
 

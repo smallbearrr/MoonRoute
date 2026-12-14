@@ -111,9 +111,14 @@ pub fn Sol2ScriptingEnvironment::new(
 
 ///|
 fn lua_error(error : @lua.LuaError) -> @base.Exception {
-  @base.UnbufferedLog::new(@base.LogError)
-  .write(@lua.error_trace(error) + "\n")
-  .flush()
+  @sys.flush_stdout()
+  let log = @base.UnbufferedLog::new(@base.LogError).write(error.message())
+  let trace = @lua.error_trace(error)
+  if trace != "" {
+    let frames = trace[:].strip_suffix("\n").unwrap_or(trace[:])
+    ignore(log.write("\nstack traceback:\n\{frames}"))
+  }
+  log.flush()
   @base.exception("Lua error (see stderr for traceback)")
 }
 
@@ -182,7 +187,11 @@ fn LuaScriptingContext::init(
   let state = self.state
   state.set_file_reader(read_lua_file)
   state.set_getenv(@sys.fs_getenv)
-  state.set_stdout(bytes => write_lua_output(1, bytes))
+  state.set_stdout(bytes => {
+    // Flush buffered log lines before writing Lua's bytes to the same stream.
+    @sys.flush_stdout()
+    write_lua_output(1, bytes)
+  })
   state.set_stderr(bytes => write_lua_output(2, bytes))
   bind_helpers(state)
   bind_enums(state)
