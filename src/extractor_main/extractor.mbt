@@ -288,47 +288,48 @@ fn Extractor::parse_osm_data(
   )
   let maneuver_override_parser = @profile_api.ManeuverOverrideRelationParser::new()
 
-  let relation_input = ExtractorInput::new(self.config.input_path)
-  defer (relation_input.reader.close() catch { _ => () })
-  let relation_reader = @osmium.Reader::new(
-    relation_input,
-    entities=@osmium.EntityBits::relation(),
-    read_meta=self.config.use_metadata,
-  )
   let relation_types = @profile_api.ScriptingEnvironment::get_relations(
     scripting_environment,
   )
-  let relation_filter = @osmium.TagsFilter::new(false)
-  for relation_type in relation_types {
-    relation_filter.add_rule(
-      true,
-      @osmium.TagMatcher::key_value("type", relation_type),
-    )
-  }
   let state = @profile_api.ScriptingEnvironment::state(scripting_environment)
   let area_manager = state.area_manager
-  while relation_reader.read() is Some(buffer) {
-    for relation in buffer.relations() {
-      if !relation_types.is_empty() &&
-        @osmium.match_any_of(relation.tags, relation_filter) {
-        state.relations_stash.add_relation(relation)
-      }
-    }
-    if area_manager.is_enabled() {
-      let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
-      @profile_api.ScriptingEnvironment::process_relation(
-        scripting_environment, results,
-      )
-    }
-  }
-
-  let data_input = ExtractorInput::new(self.config.input_path)
-  defer (data_input.reader.close() catch { _ => () })
   let workers = if self.config.requested_num_threads == 0U {
     @sys.hardware_concurrency()
   } else {
     self.config.requested_num_threads
   }
+  if !relation_types.is_empty() || area_manager.is_enabled() {
+    let relation_filter = @osmium.TagsFilter::new(false)
+    for relation_type in relation_types {
+      relation_filter.add_rule(
+        true,
+        @osmium.TagMatcher::key_value("type", relation_type),
+      )
+    }
+    let relation_input = ExtractorInput::new(self.config.input_path)
+    defer (relation_input.reader.close() catch { _ => () })
+    @osmium.for_each_relation_buffer(
+      relation_input,
+      workers~,
+      read_meta=self.config.use_metadata,
+      buffer => {
+        for relation in buffer.relations() {
+          if @osmium.match_any_of(relation.tags, relation_filter) {
+            state.relations_stash.add_relation(relation)
+          }
+        }
+        if area_manager.is_enabled() {
+          let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+          @profile_api.ScriptingEnvironment::process_relation(
+            scripting_environment, results,
+          )
+        }
+      },
+    )
+  }
+
+  let data_input = ExtractorInput::new(self.config.input_path)
+  defer (data_input.reader.close() catch { _ => () })
   let parallel_profile = if workers > 1U &&
     @sys.shm_process_id() > 0 &&
     !area_manager.is_enabled() &&
@@ -389,7 +390,13 @@ fn Extractor::parse_osm_data(
   }
   if parallel_profile is Some(profile) {
     process_pbf_blocks(
-      reader, workers, profile, state, prepare_block, process_block, consume_block,
+      () => reader.read(),
+      workers,
+      profile,
+      state,
+      prepare_block,
+      process_block,
+      consume_block,
     )
   } else {
     while reader.read() is Some(buffer) {
@@ -411,14 +418,16 @@ fn Extractor::parse_osm_data(
     )
     let area_handler = area_manager.handler()
     let area_locations = @osmium.LocationIndex::new()
-    for node in extraction.all_nodes_list {
-      area_locations.set(
-        @base.from_alias(node.node_id).reinterpret_as_int64(),
-        @osmium.Location::new(
-          lon=@geo.to_floating_longitude(node.lon).0,
-          lat=@geo.to_floating_latitude(node.lat).0,
-        ),
-      )
+    if self.config.use_locations_cache {
+      for node in extraction.all_nodes_list {
+        area_locations.set(
+          @base.from_alias(node.node_id).reinterpret_as_int64(),
+          @osmium.Location::new(
+            lon=@geo.to_floating_longitude(node.lon).0,
+            lat=@geo.to_floating_latitude(node.lat).0,
+          ),
+        )
+      }
     }
     let area_location_handler = @osmium.NodeLocationsForWays::new(
       area_locations,

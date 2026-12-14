@@ -162,6 +162,53 @@ test "protobuf metadata and entity filtering retain visibility and skip empty ou
 }
 
 ///|
+test "relation pre-read preserves interleaved relation blocks and reports errors in order" {
+  // Start each group at its first OSMData frame, leaving one file header.
+  let start = pbf_header.length()
+  let nodes = pbf_node[start:].to_owned()
+  let relation = pbf_relation[start:].to_owned()
+  let tail = pbf_multiple[start:].to_owned()
+  let valid = pbf_header + relation + nodes + tail + relation
+  let broken = valid + b"\x00\x00"
+  for workers in [1U, 2U, 4U] {
+    let ids = []
+    let error = try {
+      @osmium.for_each_relation_buffer(
+        ByteAtATime::{ data: broken, offset: 0, },
+        workers~,
+        read_meta=false,
+        buffer => {
+          for item in buffer.iter() {
+            ids.push(item.id())
+          }
+        },
+      )
+      None
+    } catch {
+      @osmium.OsmError(message) => Some(message)
+      error => raise error
+    }
+    let expected = []
+    let reader = @osmium.Reader::new(
+      @osmium.BytesSource::new(valid),
+      entities=@osmium.EntityBits::relation(),
+      read_meta=false,
+    )
+    while reader.read() is Some(buffer) {
+      for item in buffer.iter() {
+        expected.push(item.id())
+      }
+    }
+    assert_eq(expected.length(), 3)
+    assert_eq(ids, expected)
+    guard error is Some(message) else {
+      fail("expected a truncated PBF header")
+    }
+    assert_true(message.has_suffix("truncated input"), msg=message)
+  }
+}
+
+///|
 fn encode_varint(value : UInt64) -> Bytes {
   let out = @buffer.Buffer()
   let mut value = value

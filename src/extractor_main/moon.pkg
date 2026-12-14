@@ -17,6 +17,14 @@ import {
   "moonbitlang/core/encoding/utf8",
 }
 
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "wbtest"
+
 options(
-  targets: { "parallel_profile_native_wbtest.mbt": [ "native" ] },
+  targets: {
+    "parallel_profile_native_wbtest.mbt": [ "native" ],
+    "parallel_extraction_native_wbtest.mbt": [ "native" ],
+  },
 )
