@@ -57,17 +57,6 @@ curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overv
 
 To use MLD instead of CH, replace the contract step with `osrm-partition` and `osrm-customize`, then start `osrm-routed` with `--algorithm MLD`.
 
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `cmd/` | Command-line tools: extract, contract, partition, customize, routed, datastore, components |
-| `src/` | The engine: extraction, graph building, CH/MLD preprocessing, routing algorithms, guidance, map matching, HTTP API, WebAssembly API |
-| `lib/` | Standalone libraries: OSM PBF/XML, DEFLATE, FlatBuffers, tar, Lua 5.4, HTTP, CLI, geometry, system |
-| `profiles/` | Lua routing profiles |
-| `sdk/js/`, `demo/` | JavaScript SDK and browser demo for the WebAssembly build |
-| `features/`, `test/` | Scenario tests and test data |
-
 ## Acknowledgements and license
 
 MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and follows its data formats, HTTP API and routing profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org) implementation. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).

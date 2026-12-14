@@ -57,17 +57,6 @@ curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overv
 
 改用 MLD 时，把 contract 一步换成 `osrm-partition` 和 `osrm-customize`，再用 `--algorithm MLD` 启动 `osrm-routed`。
 
-## 项目结构
-
-| 路径 | 内容 |
-| --- | --- |
-| `cmd/` | 命令行工具：extract、contract、partition、customize、routed、datastore、components |
-| `src/` | 引擎本体：数据提取、建图、CH/MLD 预处理、路由算法、导航指引、轨迹匹配、HTTP API、WebAssembly API |
-| `lib/` | 可单独复用的基础库：OSM PBF/XML、DEFLATE、FlatBuffers、tar、Lua 5.4、HTTP、命令行解析、几何、系统接口 |
-| `profiles/` | Lua 车辆配置 |
-| `sdk/js/`、`demo/` | WebAssembly 版本的 JavaScript SDK 和浏览器演示 |
-| `features/`、`test/` | 场景测试和测试数据 |
-
 ## 致谢与许可
 
 MoonRoute 是 [Project OSRM](https://github.com/Project-OSRM/osrm-backend)（v26.11.0）的 MoonBit 实现，沿用其数据格式、HTTP API 和车辆配置。Lua 解释器遵循官方 [Lua 5.4](https://www.lua.org) 的语义。地图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)。
