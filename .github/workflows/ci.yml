@@ -1,3 +1,4 @@
+# Ported from osrm-backend v26.11.0 (BSD-2-Clause): .github/workflows/osrm-backend.yml
 name: CI
 
 on:
@@ -68,3 +69,40 @@ jobs:
           test -s features/generated/fbresult.js
       - name: Verify clean working tree
         run: test -z "$(git status --porcelain)"
+
+  cucumber:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install MoonBit
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+      - name: Verify MoonBit version
+        run: moon version | grep -F '0.1.20261207'
+      - run: moon update
+      - name: Build native commands
+        run: moon build --target native --release
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install FlatBuffers compiler
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/flatc.zip" https://github.com/google/flatbuffers/releases/download/v25.9.23/Linux.flatc.binary.g++-13.zip
+          echo "de0c6ad114a5a686ecf64322528c602c7d4512446a93f290f54f00ee5abea487  $RUNNER_TEMP/flatc.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/flatc.zip" -d "$RUNNER_TEMP/flatc"
+          chmod +x "$RUNNER_TEMP/flatc/flatc"
+      - name: Run Cucumber suites
+        env:
+          RUNNER_TEMP: ${{ runner.temp }}
+          FLATC: ${{ runner.temp }}/flatc/flatc
+        run: bash scripts/ci-cucumber.sh
+      - name: Upload Cucumber logs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: cucumber-logs
+          path: ${{ runner.temp }}/cucumber/logs
+          if-no-files-found: warn
