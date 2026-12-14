@@ -572,19 +572,17 @@ pub fn Sol2ScriptingEnvironment::process_elements(
   guard results.osmium_buffer is Some(buffer) else {
     raise @base.exception("Scripting results require an input buffer")
   }
+  let empty_node_result = @profile_api.ExtractionNode::new()
   for item in buffer.iter() {
     match item {
       Node(node) => {
-        let result = @profile_api.ExtractionNode::new()
         if ctx.has_node_function &&
           (node.tags.size() > 0 || ctx.properties.call_tagless_node_function) {
-          ctx.process_node(
-            node,
-            @profile_api.ExtractionNode::{ node: Some(node), },
-            self.shared.relations_stash,
-          )
+          let result = @profile_api.ExtractionNode::{ node: Some(node), }
+          ctx.process_node(node, result, self.shared.relations_stash)
         }
-        results.resulting_nodes.push((node, result))
+        // The result carries the node only while writing obstacles in Lua.
+        results.resulting_nodes.push((node, empty_node_result))
       }
       Way(way) => {
         let result = @profile_api.ExtractionWay::new()

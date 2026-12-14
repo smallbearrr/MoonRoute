@@ -1,9 +1,9 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
-priv struct Member[T] {
-  get : (T) -> Value raise LuaError
-  set : ((T, Value) -> Unit raise LuaError)?
+priv enum Member[T] {
+  Method(Value)
+  Property((T) -> Value raise LuaError, ((T, Value) -> Unit raise LuaError)?)
 }
 
 ///|
@@ -20,7 +20,7 @@ priv struct StringMap[T] {
 
 ///|
 priv struct BaseLink[T] {
-  lookup : (String) -> Member[T]?
+  lookup : (Bytes) -> Member[T]?
   install : (Table, () -> T) -> Unit
   includes : (Value) -> Bool
 }
@@ -35,7 +35,7 @@ priv struct Extractor[T] {
 ///|
 priv struct Binding[T] {
   extractor : Extractor[T]
-  members : Map[String, Member[T]]
+  members : Map[Bytes, Member[T]]
   bases : Array[BaseLink[T]]
   mut sequence : Sequence[T]?
   mut string_map : StringMap[T]?
@@ -83,7 +83,7 @@ pub fn[T, R : ToLua + FromLua] UserType::property(
   let write = setter.map(fn(f) {
     fn(obj, value) raise LuaError { f(obj, FromLua::from_lua_property(value)) }
   })
-  self.binding.members.set(name, { get: read, set: write, })
+  self.binding.members.set(name_bytes(name), Property(read, write))
 }
 
 ///|
@@ -93,10 +93,10 @@ pub fn[T, R : ToLua] UserType::property_raw(
   getter : (T) -> R raise LuaError,
   setter : (T, Value) -> Unit raise LuaError,
 ) -> Unit {
-  self.binding.members.set(name, {
-    get: obj => ToLua::to_lua(getter(obj)),
-    set: Some(setter),
-  })
+  self.binding.members.set(
+    name_bytes(name),
+    Property(obj => ToLua::to_lua(getter(obj)), Some(setter)),
+  )
 }
 
 ///|
@@ -105,10 +105,10 @@ pub fn[T, R : ToLua] UserType::read_only(
   name : String,
   getter : (T) -> R raise LuaError,
 ) -> Unit {
-  self.binding.members.set(name, {
-    get: obj => ToLua::to_lua(getter(obj)),
-    set: None,
-  })
+  self.binding.members.set(
+    name_bytes(name),
+    Property(obj => ToLua::to_lua(getter(obj)), None),
+  )
 }
 
 ///|
@@ -128,7 +128,7 @@ pub fn[T] UserType::method(
     }
     f(obj, Args::new(name, values[1:].to_owned()))
   })
-  self.binding.members.set(name, { get: _ => callable, set: None, })
+  self.binding.members.set(name_bytes(name), Method(callable))
 }
 
 ///|
@@ -148,7 +148,7 @@ pub fn[T] UserType::static_fn(
 ) -> Unit {
   let function = Value::native(name, (_, values) => f(Args::new(name, values)))
   self.class_table.set_str(name, function)
-  self.binding.members.set(name, { get: fn(_) { function }, set: None, })
+  self.binding.members.set(name_bytes(name), Method(function))
 }
 
 ///|
@@ -168,7 +168,7 @@ pub fn[T] UserType::constructors(
 }
 
 ///|
-fn[T] Binding::find_member(self : Binding[T], name : String) -> Member[T]? {
+fn[T] Binding::find_member(self : Binding[T], name : Bytes) -> Member[T]? {
   if self.members.get(name) is Some(entry) {
     return Some(entry)
   }
@@ -178,6 +178,11 @@ fn[T] Binding::find_member(self : Binding[T], name : String) -> Member[T]? {
     }
   }
   None
+}
+
+///|
+fn name_bytes(name : String) -> Bytes {
+  Value::str(name).as_bytes().unwrap()
 }
 
 ///|
@@ -203,8 +208,14 @@ pub fn[T, P] UserType::base(
       base
       .find_member(name)
       .map(entry => {
-        get: obj => (entry.get)(as_parent(obj)),
-        set: entry.set.map(set => (obj, value) => set(as_parent(obj), value)),
+        match entry {
+          Method(callable) => Method(callable)
+          Property(get, set) =>
+            Property(
+              obj => get(as_parent(obj)),
+              set.map(write => (obj, value) => write(as_parent(obj), value)),
+            )
+        }
       })
     },
     install: (meta, get_obj) => {
@@ -311,11 +322,14 @@ fn[T] Binding::read(
   obj : T,
   key : Value,
 ) -> Value raise LuaError {
-  if key.as_string() is Some(name) {
-    if self.find_member(name) is Some(entry) {
-      return (entry.get)(obj)
+  if key is String(bytes) {
+    match self.find_member(bytes) {
+      Some(Method(callable)) => return callable
+      Some(Property(get, _)) => return get(obj)
+      None => ()
     }
     if self.string_map is Some(mapping) {
+      let name : String = FromLua::from_lua(key)
       return (mapping.get)(obj, name)
     }
   }
@@ -337,21 +351,27 @@ fn[T] Binding::write(
   key : Value,
   value : Value,
 ) -> Unit raise LuaError {
-  if key.as_string() is Some(name) {
-    if self.find_member(name) is Some(entry) {
-      guard entry.set is Some(setter) else {
+  if key is String(bytes) {
+    match self.find_member(bytes) {
+      Some(Property(_, Some(set))) => set(obj, value)
+      Some(_) => {
+        let name : String = FromLua::from_lua(key)
         raise binding_error("member '\{name}' is read-only")
       }
-      setter(obj, value)
-      return
+      None if self.string_map is Some(mapping) => {
+        let name : String = FromLua::from_lua(key)
+        (mapping.set)(obj, name, value)
+      }
+      None => {
+        let name : String = FromLua::from_lua(key)
+        raise binding_error(
+          "unknown member '\{name}' of \{self.extractor.name}",
+        )
+      }
     }
-    if self.string_map is Some(mapping) {
-      (mapping.set)(obj, name, value)
-      return
-    }
-    raise binding_error("unknown member '\{name}' of \{self.extractor.name}")
+  } else {
+    raise binding_error("invalid member key for \{self.extractor.name}")
   }
-  raise binding_error("invalid member key for \{self.extractor.name}")
 }
 
 ///|
