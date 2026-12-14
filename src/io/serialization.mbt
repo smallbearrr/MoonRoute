@@ -356,11 +356,11 @@ fn write_packed_bools(
 ) -> Unit raise {
   writer.write_element_count64(name, count.to_uint64())
   let mut index = 0
-  writer.write_streaming(name, packed_bool_block_count(count), () => {
+  writer.write_streaming_encoded(name, packed_bool_block_count(count), 8, encoded => {
     let bit_count = (count - index).min(64)
     let packed = pack_bool_block(index, bit_count, get)
     index = index + bit_count
-    packed
+    encoded.write_uint64_le(packed)
   })
 }
 

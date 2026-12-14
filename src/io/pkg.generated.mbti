@@ -2,6 +2,7 @@
 package "smallbearrr/moonroute/src/io"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/debug",
   "moonbitlang/core/sorted_map",
   "smallbearrr/moonroute/lib/tar",
@@ -187,6 +188,7 @@ pub struct FileReader {
   mut position : Int64
   mut closed : Bool
   mut stream_error : @base.ErrorCode?
+  // private fields
 }
 pub fn FileReader::close(Self) -> Unit raise
 pub fn FileReader::get_size(Self) -> Int64 raise
@@ -208,8 +210,10 @@ pub struct FileWriter {
   fingerprint : FingerprintFlag
   mut position : Int64
   mut closed : Bool
+  // private fields
 }
 pub fn FileWriter::close(Self) -> Unit raise
+pub fn FileWriter::flush(Self) -> Unit raise
 pub fn FileWriter::new(String, FingerprintFlag) -> Self raise
 pub fn FileWriter::seek(Self, Int64) -> Unit raise
 pub fn FileWriter::skip(Self, UInt64, element_width? : Int32) -> Unit raise
@@ -393,6 +397,7 @@ pub(open) trait Bytewise {
   fn byte_width() -> Int32
   fn to_bytes(Self) -> Bytes
   fn from_bytes(BytesView) -> Self raise
+  fn encode(Self, @buffer.Buffer, Int32?) -> Unit raise = _
 }
 pub impl Bytewise for Bool
 pub impl Bytewise for Byte
