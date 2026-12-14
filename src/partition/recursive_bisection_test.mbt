@@ -62,6 +62,23 @@ test "unit_tests/partitioner/recursive_bisection.cpp::recursive_bisection/dividi
   )
   let result = bisection.bisection_ids()
 
+  for workers in [2, 8] {
+    let parallel_graph = @partition.make_bisection_graph(
+      coordinates,
+      @partition.adapt_to_bisection_edge(edges),
+    )
+    let parallel_bisection = @partition.RecursiveBisection::new(
+      parallel_graph,
+      120,
+      1.1,
+      0.25,
+      10,
+      1,
+      workers~,
+    )
+    assert_eq(parallel_bisection.bisection_ids().to_owned(), result.to_owned())
+  }
+
   for cell in 0..<4 {
     let first_id = result[cell * nodes_per_cell]
     for node in 0..<nodes_per_cell {

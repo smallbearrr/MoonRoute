@@ -23,8 +23,8 @@ test "unit_tests/partitioner/dinic.cpp::dinic_algorithm/horizontal_cut_between_t
   let graph = make_partition_test_graph(coordinates, edges)
   let _state = @partition.RecursiveBisectionState::new(graph)
   let view = @partition.BisectionGraphView::new(graph)
-  let sources : @partition.SourceSinkNodes = Set([])
-  let sinks : @partition.SourceSinkNodes = Set([])
+  let sources = @partition.SourceSinkNodes::new(view.number_of_nodes())
+  let sinks = @partition.SourceSinkNodes::new(view.number_of_nodes())
   for i in 0..<10 {
     sources.insert(i.reinterpret_as_uint())
     sinks.insert((1000 + i).reinterpret_as_uint())

@@ -7,7 +7,54 @@ pub struct DinicMaxFlow(Unit)
 pub type Level = UInt32
 
 ///|
-pub type SourceSinkNodes = Set[@base.NodeID]
+pub struct SourceSinkNodes {
+  members : Array[Bool]
+  ordered : Array[@base.NodeID]
+  mut invalid : Bool
+}
+
+///|
+pub fn SourceSinkNodes::new(node_count : Int32) -> Self {
+  { members: Array::make(node_count, false), ordered: [], invalid: false, }
+}
+
+///|
+pub fn SourceSinkNodes::insert(
+  self : SourceSinkNodes,
+  node : @base.NodeID,
+) -> Unit {
+  let index = node.reinterpret_as_int()
+  if index < 0 || index >= self.members.length() {
+    self.invalid = true
+    return
+  }
+  if !self.members[index] {
+    self.members[index] = true
+    self.ordered.push(node)
+  }
+}
+
+///|
+pub fn SourceSinkNodes::contains(
+  self : SourceSinkNodes,
+  node : @base.NodeID,
+) -> Bool {
+  let index = node.reinterpret_as_int()
+  index >= 0 && index < self.members.length() && self.members[index]
+}
+
+///|
+pub fn SourceSinkNodes::is_disjoint(
+  self : SourceSinkNodes,
+  other : SourceSinkNodes,
+) -> Bool {
+  for node in self.ordered {
+    if other.contains(node) {
+      return false
+    }
+  }
+  true
+}
 
 ///|
 pub(all) struct MinCut {
@@ -23,7 +70,41 @@ const INVALID_LEVEL : Level = 0xFFFFFFFF
 type LevelGraph = FixedArray[Level]
 
 ///|
-type FlowEdges = FixedArray[Set[@base.NodeID]?]
+struct FlowNeighbors {
+  bits : Array[UInt64]
+}
+
+///|
+fn FlowNeighbors::new(node_count : Int32) -> Self {
+  { bits: Array::make((node_count + 63) / 64, 0UL), }
+}
+
+///|
+fn FlowNeighbors::contains(self : FlowNeighbors, node : @base.NodeID) -> Bool {
+  let index = node.reinterpret_as_int()
+  (self.bits[index / 64] & (1UL << (index % 64))) != 0UL
+}
+
+///|
+fn FlowNeighbors::insert(self : FlowNeighbors, node : @base.NodeID) -> Unit {
+  let index = node.reinterpret_as_int()
+  self.bits[index / 64] = self.bits[index / 64] | (1UL << (index % 64))
+}
+
+///|
+fn FlowNeighbors::remove(self : FlowNeighbors, node : @base.NodeID) -> Bool {
+  let index = node.reinterpret_as_int()
+  let mask = 1UL << (index % 64)
+  let word = index / 64
+  if (self.bits[word] & mask) == 0UL {
+    return false
+  }
+  self.bits[word] = self.bits[word] & (0xFFFFFFFFFFFFFFFFUL ^ mask)
+  true
+}
+
+///|
+type FlowEdges = FixedArray[FlowNeighbors?]
 
 ///|
 pub fn DinicMaxFlow::new() -> DinicMaxFlow {
@@ -39,9 +120,11 @@ pub fn DinicMaxFlow::validate(
   sink_nodes : SourceSinkNodes,
 ) -> Bool {
   let count = view.number_of_nodes().reinterpret_as_uint()
-  source_nodes.is_disjoint(sink_nodes) &&
-  source_nodes.iter().all(node => node < count) &&
-  sink_nodes.iter().all(node => node < count)
+  !source_nodes.invalid &&
+  !sink_nodes.invalid &&
+  source_nodes.members.length().reinterpret_as_uint() == count &&
+  sink_nodes.members.length().reinterpret_as_uint() == count &&
+  source_nodes.is_disjoint(sink_nodes)
 }
 
 ///|
@@ -66,7 +149,7 @@ pub fn DinicMaxFlow::call(
         levels[node.reinterpret_as_int()] != INVALID_LEVEL
       }) {
       // Interior source nodes may never have been visited by the search.
-      for source in source_nodes.iter() {
+      for source in source_nodes.ordered {
         levels[source.reinterpret_as_int()] = 0
       }
       return make_cut(levels, flow_value)
@@ -81,7 +164,7 @@ fn border_nodes(
   terminals : SourceSinkNodes,
 ) -> Array[@base.NodeID] {
   let border : Array[@base.NodeID] = []
-  for node in terminals.iter() {
+  for node in terminals.ordered {
     for edge in view.edges(node) {
       if !terminals.contains(edge.value.target) {
         border.push(node)
@@ -179,12 +262,16 @@ fn blocking_flow(
         let to = path[i]
         // Cancel existing flow on the reverse edge before sending flow forward.
         if flow[to.reinterpret_as_int()] is Some(targets) &&
-          targets.remove_and_check(from) {
+          targets.remove(from) {
           continue
         }
         match flow[from.reinterpret_as_int()] {
           Some(targets) => targets.insert(to)
-          None => flow[from.reinterpret_as_int()] = Some(Set([to]))
+          None => {
+            let targets = FlowNeighbors::new(levels.length())
+            targets.insert(to)
+            flow[from.reinterpret_as_int()] = Some(targets)
+          }
         }
       }
       flow_increase += 1

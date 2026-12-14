@@ -133,6 +133,7 @@ fn get_graph_bisection(
     config.boundary_factor,
     config.num_optimizing_cuts,
     config.small_component_size,
+    workers=config.requested_num_threads.to_int(),
   )
   recursive_bisection.bisection_ids()
 }
@@ -201,14 +202,16 @@ pub fn Partitioner::run(
     edge_based_graph, partitions,
   )
   @base.Log::new(@base.LogInfo)
-  .write("Fixed {num_unconnected} unconnected nodes")
+  .write("Fixed \{num_unconnected} unconnected nodes")
   .flush()
 
   @base.Log::new(@base.LogInfo).write("Edge-based-graph annotation:").flush()
   for level, number_of_cells in level_to_num_cells {
     let bit_size = @math.ceil(@math.log2(number_of_cells.to_double() + 1.0))
     @base.Log::new(@base.LogInfo)
-    .write("  level {level + 1} #cells {number_of_cells} bit size {bit_size}")
+    .write(
+      "  level \{level + 1} #cells \{number_of_cells} bit size \{bit_size}",
+    )
     .flush()
   }
 
