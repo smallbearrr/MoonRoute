@@ -12,3 +12,10 @@ import {
 import {
   "moonbitlang/core/random",
 } for "wbtest"
+
+import {
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ds",
+  "smallbearrr/moonroute/src/mld_data",
+  "smallbearrr/moonroute/src/model",
+} for "test"

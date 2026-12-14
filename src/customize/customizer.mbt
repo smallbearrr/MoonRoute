@@ -11,31 +11,33 @@ pub fn Customizer::new() -> Customizer {
 ///|
 priv struct PartitionGraphAdapter {
   graph : @mld_data.MultiLevelEdgeBasedGraph
-  edge_ids : Array[@base.EdgeID]
 }
 
 ///|
-impl CustomizerGraph for PartitionGraphAdapter with fn get_number_of_nodes(self) {
+impl CellGraph for PartitionGraphAdapter with fn number_of_nodes(self) {
   self.graph.get_number_of_nodes()
 }
 
 ///|
-impl CustomizerGraph for PartitionGraphAdapter with fn get_internal_edge_range(
+impl CellGraph for PartitionGraphAdapter with fn internal_edges(
   self,
   level,
   node,
 ) {
-  let range = self.graph.get_internal_edge_range(level, node)
-  self.edge_ids[range.first:range.last]
+  {
+    start: self.graph.begin_edges(node).reinterpret_as_int(),
+    end: self.graph.begin_border_edges(level, node).reinterpret_as_int(),
+    ids: [],
+  }
 }
 
 ///|
-impl CustomizerGraph for PartitionGraphAdapter with fn get_target(self, edge) {
+impl CellGraph for PartitionGraphAdapter with fn target(self, edge) {
   self.graph.get_target(edge)
 }
 
 ///|
-impl CustomizerGraph for PartitionGraphAdapter with fn get_edge_data(self, edge) {
+impl CellGraph for PartitionGraphAdapter with fn edge_data(self, edge) {
   self.graph.get_edge_data(edge).base
 }
 
@@ -109,9 +111,7 @@ fn load_and_update_edge_expanded_graph(
     config.get_path(".osrm.enw"),
   )
   let directed = @mld_data.split_bidirectional_edges(edges[:])
-  let tidied : Array[@mld_data.DynamicEdgeBasedGraphEdge] = @mld_data.prepare_edges_for_usage_in_graph(
-    directed[:],
-  )
+  let tidied = prepare_customizer_edges(directed[:])
   let graph = @mld_data.MultiLevelGraph::new(partition, node_count, tidied[:])
   (
     graph,
@@ -130,13 +130,7 @@ fn customize_filtered_metrics(
   node_filters : Array[Array[Bool]],
   workers : UInt32,
 ) -> Array[@mld_data.CellMetric] raise {
-  let adapter : PartitionGraphAdapter = {
-    graph,
-    // Keep contiguous ID slices available for the search across all filters.
-    edge_ids: Array::makei(graph.get_number_of_edges(), index => {
-      index.reinterpret_as_uint()
-    }),
-  }
+  let adapter : PartitionGraphAdapter = { graph, }
   node_filters.map(filter => {
     let metric = storage.make_metric()
     customizer.customize_with_workers(

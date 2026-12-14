@@ -93,15 +93,11 @@ test "multilevel metric archives are identical with one, two, and eight workers"
 
   // Force a single cell's matrix to cross a buffer boundary as well as the
   // whole level. Verify that each level still takes the fork-join path.
-  let adapter : PartitionGraphAdapter = {
-    graph,
-    edge_ids: Array::makei(graph.get_number_of_edges(), index => {
-      index.reinterpret_as_uint()
-    }),
-  }
+  let adapter : PartitionGraphAdapter = { graph, }
   let split = filters.map(filter => {
     let metric = storage.make_metric()
-    let heap : Heap = @ds.QueryHeap::new(graph.get_number_of_nodes())
+    let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.get_number_of_nodes())
+    let destination_stamps = DestinationStamps::new(filter.length())
     for level in [1, 2, 3] {
       let level_id = level.to_byte()
       let count = partition.get_number_of_cells(level_id).reinterpret_as_int()
@@ -109,6 +105,7 @@ test "multilevel metric archives are identical with one, two, and eight workers"
         customizer.try_customize_level_in_parallel(
           adapter,
           heap,
+          destination_stamps,
           storage,
           filter[:],
           metric,
