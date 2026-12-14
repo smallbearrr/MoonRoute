@@ -335,6 +335,12 @@ pub fn[T : PackedValue] PackedVector::push_back(
     if required > 2147483647L {
       raise @base.exception("packed vector exceeds array capacity")
     }
+    let capacity = self.words.capacity().to_int64()
+    if required > capacity {
+      // The archive includes every word in the array's logical length.
+      let grown_capacity = (capacity * 2L).max(required).min(2147483647L)
+      self.words.reserve_capacity(grown_capacity.to_int())
+    }
     self.words.resize(required.to_int(), 0UL)
   }
   self.set_value(index, value)
