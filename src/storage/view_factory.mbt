@@ -33,6 +33,38 @@ fn view_block_address(
 }
 
 ///|
+fn read_view_bytes(index : @io.SharedDataIndex, name : String) -> Bytes raise {
+  let count = view_block_count(index, name)
+  let address = view_block_address(index, name, count, 1)
+  let bytes = Bytes::make(count, 0)
+  if count != 0 {
+    @sys.shm_read(address, 0, bytes, count)
+  }
+  bytes
+}
+
+///|
+fn read_view_words(
+  index : @io.SharedDataIndex,
+  name : String,
+  count : Int32,
+) -> Array[UInt64] raise {
+  let address = view_block_address(index, name, count, 8)
+  let words = Array(capacity=count)
+  let per_chunk = VIEW_CHUNK_BYTES / 8
+  for start = 0; start < count; {
+    let length = (count - start).min(per_chunk)
+    let bytes = Bytes::make(length * 8, 0)
+    @sys.shm_read(address + start.to_int64() * 8L, 0, bytes, bytes.length())
+    for i in 0..<length {
+      words.push(bytes.unsafe_read_uint64_le(i * 8))
+    }
+    continue start + length
+  }
+  words
+}
+
+///|
 fn[T] decode_view_block(
   index : @io.SharedDataIndex,
   name : String,
@@ -130,12 +162,10 @@ pub fn make_bool_vector_view(
   name : String,
 ) -> @base.PackedBoolVectorView raise {
   let count = view_block_count(index, name)
-  let words = decode_view_block(
+  let words = read_view_words(
     index,
     name,
     ((count.to_int64() + 63L) / 64L).to_int(),
-    8,
-    bytes => bytes.unsafe_read_uint64_le(0),
   )
   @base.PackedBoolVectorView::new(words, count)
 }
@@ -214,7 +244,8 @@ pub fn[T : @ds.PackedValue] make_packed_vector_view(
   guard width > 0 && width <= 64 else {
     raise @base.exception("invalid packed vector width")
   }
-  let words : Array[UInt64] = read_block_array(index, name + "/packed")
+  let name = name + "/packed"
+  let words = read_view_words(index, name, view_block_count(index, name))
   let capacity = (words.length().to_int64() * 64L / width.to_int64())
     .min(2147483647L)
     .to_int()
@@ -229,9 +260,10 @@ fn[T : @ds.PackedValue] read_packed_vector(
   width : Int32,
   size : Int32,
 ) -> @ds.PackedVectorView[T] raise {
+  let name = name + "/packed"
   @ds.PackedVector::new_view(
     width~,
-    read_block_array(index, name + "/packed"),
+    read_view_words(index, name, view_block_count(index, name)),
     size,
   )
 }
@@ -343,8 +375,8 @@ pub fn make_segment_data_view(
     reverse_weights,
     forward_durations,
     reverse_durations,
-    read_block_array(index, name + "/forward_data_sources"),
-    read_block_array(index, name + "/reverse_data_sources"),
+    read_view_bytes(index, name + "/forward_data_sources").to_array(),
+    read_view_bytes(index, name + "/reverse_data_sources").to_array(),
   )
 }
 
@@ -567,8 +599,8 @@ pub fn make_timestamp_view(
   index : @io.SharedDataIndex,
   name : String,
 ) -> String raise {
-  let bytes : Array[Byte] = read_block_array(index, name)
-  @utf8.decode(Bytes::from_array(bytes[:])[:]) catch {
+  let bytes = read_view_bytes(index, name)
+  @utf8.decode(bytes[:]) catch {
     _ => raise @base.exception("invalid timestamp encoding")
   }
 }
@@ -832,15 +864,12 @@ fn[Data : @ds.RTreeEdgeData] make_rtree_view(
   )
   let starts = make_vector_view(index, name + "/search_tree_level_starts")
   let coordinates = make_coordinates_view(index, coordinate_name)
-  let path_bytes : Array[Byte] = read_block_array(
-    index,
-    name + "/file_index_path",
-  )
+  let path_bytes = read_view_bytes(index, name + "/file_index_path")
   let mut end = 0
   while end < path_bytes.length() && path_bytes[end] != 0 {
     end += 1
   }
-  let path = @utf8.decode(Bytes::from_array(path_bytes[:end])[:]) catch {
+  let path = @utf8.decode(path_bytes[:end]) catch {
     _ => raise @base.exception("invalid file path encoding")
   }
   let status = @sys.fs_path_status(path)

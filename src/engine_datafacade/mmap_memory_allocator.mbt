@@ -5,6 +5,7 @@
 /// after the index and its block addresses are no longer needed.
 pub struct MMapMemoryAllocator {
   priv index : @io.SharedDataIndex
+  priv facade_cache : FacadeDataCache
   priv mapped_files : Array[(Int64, Int64)]
   priv leaf_paths : Array[Int64]
 }
@@ -73,7 +74,12 @@ pub fn MMapMemoryAllocator::new(
     }
   }
 
-  { index: @io.SharedDataIndex::new(regions), mapped_files, leaf_paths, }
+  {
+    index: @io.SharedDataIndex::new(regions),
+    facade_cache: FacadeDataCache::new(),
+    mapped_files,
+    leaf_paths,
+  }
 }
 
 ///|
@@ -87,9 +93,17 @@ pub impl ContiguousBlockAllocator for MMapMemoryAllocator with fn get_index(
 pub extend MMapMemoryAllocator with ContiguousBlockAllocator::{get_index}
 
 ///|
+pub impl ContiguousBlockAllocator for MMapMemoryAllocator with fn get_facade_cache(
+  self,
+) {
+  Some(self.facade_cache)
+}
+
+///|
 /// Releases the paths and mappings after the index and its block addresses
 /// are no longer needed. Repeated calls are safe and retry failed unmaps.
 pub fn MMapMemoryAllocator::close(self : MMapMemoryAllocator) -> Unit raise {
+  self.facade_cache.clear()
   release_mmap_regions(self.mapped_files, self.leaf_paths)
 }
 

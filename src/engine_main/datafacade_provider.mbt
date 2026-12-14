@@ -25,11 +25,7 @@ pub fn[Facade] ExternalProvider::new(
 ) -> ExternalProvider[Facade] raise {
   let allocator = @engine_datafacade.MMapMemoryAllocator::new(config)
   errdefer (allocator.close() catch { _ => () })
-  let factory = DataFacadeFactory::new(
-    allocator,
-    (owner, metric, slot) => build_facade(owner, metric, slot),
-    algorithm~,
-  )
+  let factory = DataFacadeFactory::new(allocator, build_facade, algorithm~)
   { factory, allocator, }
 }
 
@@ -45,7 +41,7 @@ fn[Facade : @engine_datafacade.BaseDataFacade] facade_as_base(
 pub impl[Facade : @engine_datafacade.BaseDataFacade] DataFacadeProvider for ExternalProvider[
   Facade,
 ] with fn get(self, params) -> &@engine_datafacade.BaseDataFacade? raise {
-  self.factory.get(params).map(facade_as_base)
+  self.factory.get_or_raise(params).map(facade_as_base)
 }
 
 ///|
@@ -69,11 +65,7 @@ pub fn[Facade] ImmutableProvider::new(
 ) -> ImmutableProvider[Facade] raise {
   let allocator = @engine_datafacade.ProcessMemoryAllocator::new(config)
   errdefer allocator.close()
-  let factory = DataFacadeFactory::new(
-    allocator,
-    (owner, metric, slot) => build_facade(owner, metric, slot),
-    algorithm~,
-  )
+  let factory = DataFacadeFactory::new(allocator, build_facade, algorithm~)
   { factory, allocator, }
 }
 
@@ -81,7 +73,7 @@ pub fn[Facade] ImmutableProvider::new(
 pub impl[Facade : @engine_datafacade.BaseDataFacade] DataFacadeProvider for ImmutableProvider[
   Facade,
 ] with fn get(self, params) -> &@engine_datafacade.BaseDataFacade? raise {
-  self.factory.get(params).map(facade_as_base)
+  self.factory.get_or_raise(params).map(facade_as_base)
 }
 
 ///|

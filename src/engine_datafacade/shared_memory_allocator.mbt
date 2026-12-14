@@ -6,11 +6,32 @@
 pub struct SharedMemoryAllocator {
   priv index : @io.SharedDataIndex
   priv memory_regions : Array[@storage.SharedMemory]
+  priv facade_cache : FacadeDataCache
 }
 
 ///|
 pub fn SharedMemoryAllocator::new(
   proj_ids : ArrayView[@storage.ProjID],
+) -> SharedMemoryAllocator raise {
+  SharedMemoryAllocator::attach(proj_ids, FacadeDataCache::new())
+}
+
+///|
+/// Opens temporary attachments to one dataset generation, reusing decoded
+/// facade data across attachments. Use the opener only while those regions
+/// still belong to the same generation.
+pub fn SharedMemoryAllocator::attachment_factory(
+  proj_ids : ArrayView[@storage.ProjID],
+) -> () -> SharedMemoryAllocator raise {
+  let projects = proj_ids.to_array()
+  let cache = FacadeDataCache::new()
+  () => SharedMemoryAllocator::attach(projects[:], cache)
+}
+
+///|
+fn SharedMemoryAllocator::attach(
+  proj_ids : ArrayView[@storage.ProjID],
+  facade_cache : FacadeDataCache,
 ) -> SharedMemoryAllocator raise {
   let regions : Array[@io.AllocatedRegion] = []
   let memory_regions : Array[@storage.SharedMemory] = []
@@ -28,7 +49,7 @@ pub fn SharedMemoryAllocator::new(
     // resulting block address with shm_read and a zero Int32 offset.
     regions.push({ memory_ptr: (address + layout_size).to_uint64(), layout, })
   }
-  { index: @io.SharedDataIndex::new(regions), memory_regions, }
+  { index: @io.SharedDataIndex::new(regions), memory_regions, facade_cache, }
 }
 
 ///|
@@ -59,6 +80,13 @@ pub impl ContiguousBlockAllocator for SharedMemoryAllocator with fn get_index(
   self,
 ) {
   self.index
+}
+
+///|
+pub impl ContiguousBlockAllocator for SharedMemoryAllocator with fn get_facade_cache(
+  self,
+) {
+  Some(self.facade_cache)
 }
 
 ///|

@@ -143,6 +143,10 @@ pub fn ContiguousInternalMemoryMLDAlgorithmDataFacade::new(&ContiguousBlockAlloc
 pub impl AlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade
 pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade
 
+pub struct FacadeDataCache {
+  // private fields
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct Hint {
   segment_hints : Array[SegmentHint]
@@ -185,6 +189,7 @@ pub impl Show for SegmentHint
 pub struct SharedMemoryAllocator {
   // private fields
 }
+pub fn SharedMemoryAllocator::attachment_factory(ArrayView[UInt16]) -> () -> Self raise
 pub fn SharedMemoryAllocator::close(Self) -> Unit raise
 pub fn SharedMemoryAllocator::get_index(Self) -> @io.SharedDataIndex
 pub fn SharedMemoryAllocator::new(ArrayView[UInt16]) -> Self raise
@@ -289,6 +294,7 @@ pub(open) trait CHAlgorithmDataFacade : AlgorithmDataFacade {
 
 pub(open) trait ContiguousBlockAllocator {
   fn get_index(Self) -> @io.SharedDataIndex
+  fn get_facade_cache(Self) -> FacadeDataCache? = _
 }
 
 pub(open) trait MLDAlgorithmDataFacade : AlgorithmDataFacade {

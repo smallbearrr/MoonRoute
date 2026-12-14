@@ -5,6 +5,7 @@
 /// after the index and its block addresses are no longer needed.
 pub struct ProcessMemoryAllocator {
   priv index : @io.SharedDataIndex
+  priv facade_cache : FacadeDataCache
   priv mut address : Int64
 }
 
@@ -32,7 +33,7 @@ pub fn ProcessMemoryAllocator::new(
   ])
   storage.populate_static_data(index)
   storage.populate_updatable_data(index)
-  { index, address, }
+  { index, address, facade_cache: FacadeDataCache::new(), }
 }
 
 ///|
@@ -46,9 +47,17 @@ pub impl ContiguousBlockAllocator for ProcessMemoryAllocator with fn get_index(
 pub extend ProcessMemoryAllocator with ContiguousBlockAllocator::{get_index}
 
 ///|
+pub impl ContiguousBlockAllocator for ProcessMemoryAllocator with fn get_facade_cache(
+  self,
+) {
+  Some(self.facade_cache)
+}
+
+///|
 /// Releases process-local memory after the index and its block addresses are
 /// no longer needed. Repeated calls are safe.
 pub fn ProcessMemoryAllocator::close(self : ProcessMemoryAllocator) -> Unit {
+  self.facade_cache.clear()
   if self.address != 0L {
     // Backends without native memory fail in the constructor before this call.
     @sys.mem_free(self.address) catch {
