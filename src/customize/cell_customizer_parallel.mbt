@@ -47,7 +47,7 @@ fn CellResultBuffers::read(
 }
 
 ///|
-fn[Graph : CustomizerGraph] CellCustomizer::customize_with_workers(
+fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   self : CellCustomizer,
   graph : Graph,
   cells : @mld_data.CellStorage,
@@ -61,11 +61,12 @@ fn[Graph : CustomizerGraph] CellCustomizer::customize_with_workers(
     workers
   }
   if workers <= 1U {
-    self.customize_all(graph, cells, allowed_nodes, metric)
+    self.customize_all_cells(graph, cells, allowed_nodes, metric)
     return
   }
-  // Each child inherits a private copy of this heap and reuses it for its cells.
-  let heap : Heap = @ds.QueryHeap::new(graph.get_number_of_nodes())
+  // Each child inherits its own search state and reuses it for its cells.
+  let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
+  let destination_stamps = DestinationStamps::new(allowed_nodes.length())
   for level in 1..<self.partition.get_number_of_levels().to_int() {
     let level_id = level.to_byte()
     let count = self.partition
@@ -73,20 +74,23 @@ fn[Graph : CustomizerGraph] CellCustomizer::customize_with_workers(
       .reinterpret_as_int()
     if count <= 1 ||
       !self.try_customize_level_in_parallel(
-        graph, heap, cells, allowed_nodes, metric, level_id, count, workers,
+        graph, heap, destination_stamps, cells, allowed_nodes, metric, level_id,
+        count, workers,
       ) {
       self.customize_level(
-        graph, heap, cells, allowed_nodes, metric, level_id, count,
+        graph, heap, destination_stamps, cells, allowed_nodes, metric, level_id,
+        count,
       )
     }
   }
 }
 
 ///|
-fn[Graph : CustomizerGraph] CellCustomizer::try_customize_level_in_parallel(
+fn[Graph : CellGraph] CellCustomizer::try_customize_level_in_parallel(
   self : CellCustomizer,
   graph : Graph,
-  heap : Heap,
+  heap : CellHeap[Int32],
+  destination_stamps : DestinationStamps,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
   metric : @mld_data.CellMetric,
@@ -140,6 +144,7 @@ fn[Graph : CustomizerGraph] CellCustomizer::try_customize_level_in_parallel(
         self.customize_rows(
           graph,
           heap,
+          destination_stamps,
           cells,
           allowed_nodes,
           metric,
