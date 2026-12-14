@@ -11,6 +11,8 @@
 
 # 文档最后统一写，在此之前不入库
 *.md
+!README.md
+!README.zh-CN.md
 /docs/
 
 # 构建产物
