@@ -77,6 +77,58 @@ fn assert_json_field(
 }
 
 ///|
+fn assert_route_step_class_order(
+  class_names_by_bit : ArrayView[String],
+  expected : ArrayView[String],
+) -> Unit raise {
+  let properties = @model.ProfileProperties::new()
+  for index, name in class_names_by_bit {
+    properties.set_class_name(index, name)
+  }
+  let mask = @model.getClassData(0) | @model.getClassData(1)
+  let intersection = @engine_guidance.get_invalid_intersection()
+  intersection.classes = @model.getClassIndexes(mask).map(index => {
+    properties.get_class_name_for_index(index)
+  })
+  let step = sample_route_step()
+  step.intersections = [intersection]
+  let result = @engine_api.make_route_step(
+    step,
+    @json.Value::Object(sample_line_string()),
+  )
+  guard result.values.get("intersections")
+    is Some(@json.Value::Array(intersections)) &&
+    intersections.values is [@json.Value::Object(rendered)] else {
+    fail("expected one route step intersection")
+  }
+  assert_json_field(
+    rendered,
+    "classes",
+    @json.Value::Array({
+      values: [
+        for name in expected => @json.Value::String({ value: name, })
+      ],
+    }),
+  )
+}
+
+///|
+test "route step emits motorway before restricted when restricted is assigned first" {
+  assert_route_step_class_order(
+    ["restricted", "motorway", "toll", "ferry", "tunnel"],
+    ["motorway", "restricted"],
+  )
+}
+
+///|
+test "route step emits toll before motorway when motorway is assigned first" {
+  assert_route_step_class_order(
+    ["motorway", "toll", "ferry", "restricted", "tunnel"],
+    ["toll", "motorway"],
+  )
+}
+
+///|
 test "route step owns its geometry" {
   let geometry = sample_line_string()
   let step = @engine_api.make_route_step(
