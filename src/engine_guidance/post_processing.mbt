@@ -71,12 +71,15 @@ fn process_roundabout_exits(
   }
 
   // A roundabout intersection can use one maneuver across the entry and exit.
-  let compression_end = if enters_intersection && first.mode == last.mode {
-    end
+  if enters_intersection && have_same_mode(first, last) {
+    compress_roundabout_range(steps, start, end)
   } else {
-    end - 1
+    compress_roundabout_range(steps, start, end - 1)
+    // Standalone exits use the same public maneuver for either roundabout type.
+    if has_turn_type_equal(last, @model.ExitRoundaboutIntersection) {
+      set_instruction_type(last, @model.ExitRoundabout)
+    }
   }
-  compress_roundabout_range(steps, start, compression_end)
 }
 
 ///|

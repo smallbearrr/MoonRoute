@@ -216,10 +216,117 @@ test "an adjacent roundabout starts counting exits again" {
   assert_eq(steps[0].intersections.length(), 2)
   assert_eq(steps[1].maneuver.exit, 2)
   assert_eq(steps[2].maneuver.exit, 1)
+  assert_eq(
+    steps[2].maneuver.instruction.type_,
+    @model.EnterRoundaboutIntersection,
+  )
   assert_eq(steps[2].maneuver.instruction.direction_modifier, @model.Right)
   assert_eq(steps[2].name, "Second exit")
   assert_eq(steps[2].geometry_end, 6)
   assert_true(steps[3].maneuver.waypoint_type == Arrive)
   assert_eq(stay.maneuver.instruction.type_, @model.StayOnRoundabout)
   assert_eq(enter.maneuver.exit, 0)
+}
+
+///|
+fn roundabout_exit_step(
+  depart : @engine_guidance.RouteStep,
+  index : Int32,
+) -> @engine_guidance.RouteStep {
+  {
+    ..depart,
+    geometry_begin: index,
+    geometry_end: index + 2,
+    maneuver: {
+      ..depart.maneuver,
+      waypoint_type: None,
+      instruction: @model.TurnInstruction::new(
+        @model.ExitRoundaboutIntersection,
+        @model.Right,
+      ),
+    },
+    intersections: [
+      {
+        ..depart.intersections[0],
+        bearings: [0, 90],
+        entry: [true, false],
+        in_index: 1,
+        out: 0,
+      },
+    ],
+  }
+}
+
+///|
+test "departing on a roundabout intersection announces a standalone exit" {
+  let (endpoints, _) = guidance_assembly_fixture()
+  let depart = endpoints[0]
+  let arrive = endpoints[1]
+  depart.maneuver.instruction = @model.TurnInstruction::no_turn()
+  depart.geometry_end = 2
+  let exit = roundabout_exit_step(depart, 1)
+
+  let steps = @engine_guidance.handle_roundabouts([depart, exit, arrive][:])
+
+  assert_eq(steps.length(), 3)
+  assert_true(steps[0].maneuver.waypoint_type == Depart)
+  assert_eq(steps[1].maneuver.instruction.type_, @model.ExitRoundabout)
+  assert_eq(steps[1].maneuver.instruction.direction_modifier, @model.Right)
+  assert_eq(steps[1].maneuver.exit, 1)
+  assert_true(steps[2].maneuver.waypoint_type == Arrive)
+}
+
+///|
+test "changing travel mode at a roundabout exit keeps the entry and exit" {
+  let (endpoints, _) = guidance_assembly_fixture()
+  let depart = endpoints[0]
+  let arrive = endpoints[1]
+  depart.maneuver.instruction = @model.TurnInstruction::no_turn()
+  depart.mode = @model.TRAVEL_MODE_CYCLING
+  depart.geometry_end = 2
+  arrive.mode = @model.TRAVEL_MODE_PUSHING_BIKE
+  arrive.geometry_begin = 3
+  arrive.geometry_end = 4
+  let exit = roundabout_exit_step(depart, 2)
+  exit.mode = arrive.mode
+  let enter : @engine_guidance.RouteStep = {
+    ..depart,
+    geometry_begin: 1,
+    geometry_end: 3,
+    maneuver: {
+      ..depart.maneuver,
+      waypoint_type: None,
+      instruction: @model.TurnInstruction::new(
+        @model.EnterRoundaboutIntersection,
+        @model.Left,
+      ),
+    },
+    intersections: [
+      {
+        ..exit.intersections[0],
+        bearings: [180, 270],
+        entry: [false, true],
+        in_index: 0,
+        out: 1,
+      },
+    ],
+  }
+
+  let steps = @engine_guidance.handle_roundabouts(
+    [depart, enter, exit, arrive][:],
+  )
+
+  assert_eq(steps.length(), 4)
+  assert_true(steps[0].maneuver.waypoint_type == Depart)
+  assert_eq(
+    steps[1].maneuver.instruction.type_,
+    @model.EnterRoundaboutIntersection,
+  )
+  assert_eq(steps[1].maneuver.instruction.direction_modifier, @model.Straight)
+  assert_eq(steps[1].maneuver.exit, 1)
+  assert_eq(steps[1].mode, @model.TRAVEL_MODE_CYCLING)
+  assert_eq(steps[2].maneuver.instruction.type_, @model.ExitRoundabout)
+  assert_eq(steps[2].maneuver.instruction.direction_modifier, @model.Right)
+  assert_eq(steps[2].mode, @model.TRAVEL_MODE_PUSHING_BIKE)
+  assert_true(steps[3].maneuver.waypoint_type == Arrive)
 }
