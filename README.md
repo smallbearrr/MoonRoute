@@ -14,20 +14,13 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-## Why MoonRoute
+## Core features
 
-- **Routing is infrastructure.** Navigation, delivery, ride-hailing and mobility analytics all depend on fast shortest-path and travel-time queries over real road networks. The established open-source engines are large C++ systems that are heavy to deploy and hard to bring to the browser or other constrained environments.
-- **A complete engine, not an algorithm demo.** MoonRoute covers the whole pipeline in MoonBit: reading raw OpenStreetMap data, extracting the road graph with Lua vehicle profiles, preprocessing with Contraction Hierarchies (CH) or Multi-Level Dijkstra (MLD), and answering route, table, nearest, match, trip and tile queries. Data files, the HTTP API and the Lua profiles are compatible with [OSRM](https://github.com/Project-OSRM/osrm-backend), so existing clients and tooling work unchanged.
-- **One codebase, two runtimes.** Compiled to native code it serves queries as a multi-threaded HTTP service; compiled to WebAssembly it routes entirely inside the browser, so map data and locations never leave the device — useful offline, on weak networks, or wherever privacy matters.
-- **A large system on MoonBit.** About 180k lines of MoonBit across 60+ packages, including standalone libraries that are useful on their own: OSM PBF/XML readers, a DEFLATE decoder, FlatBuffers, tar, and a Lua 5.4 interpreter.
-
-## Features
-
-- **Preprocessing:** `osrm-extract`, `osrm-contract` (CH), `osrm-partition` + `osrm-customize` (MLD), `osrm-datastore`, `osrm-components`
-- **Queries:** route (with turn-by-turn guidance), table, nearest, match, trip and vector tiles, served by `osrm-routed` over the OSRM v5 HTTP API
-- **Profiles:** car, bicycle and foot Lua profiles, executed by a built-in Lua 5.4 interpreter
-- **Backends:** native and wasm-gc; the WebAssembly build ships with a JavaScript SDK (`sdk/js`) and a demo page (`demo/`)
-- **Self-contained:** no C/C++ dependencies — parsing, decompression and serialization are all implemented in MoonBit
+- **Map preprocessing** — reads OpenStreetMap PBF/XML, extracts the road network with Lua profiles (car, bicycle, foot) and builds Contraction Hierarchies (CH) or Multi-Level Dijkstra (MLD) routing data
+- **Routing queries** — route with turn-by-turn instructions, distance/duration table, nearest road, map matching, trip planning and vector tiles
+- **HTTP service** — `osrm-routed` serves the OSRM v5 HTTP API; data files are OSRM-compatible
+- **Runs in the browser** — the same code compiles to WebAssembly (wasm-gc), with a JavaScript SDK
+- **Pure MoonBit** — no C/C++ dependencies
 
 ## Quick start
 
@@ -56,17 +49,6 @@ curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overv
 ```
 
 To use MLD instead of CH, replace the contract step with `osrm-partition` and `osrm-customize`, then start `osrm-routed` with `--algorithm MLD`.
-
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `cmd/` | Command-line tools: extract, contract, partition, customize, routed, datastore, components |
-| `src/` | The engine: extraction, graph building, CH/MLD preprocessing, routing algorithms, guidance, map matching, HTTP API, WebAssembly API |
-| `lib/` | Standalone libraries: OSM PBF/XML, DEFLATE, FlatBuffers, tar, Lua 5.4, HTTP, CLI, geometry, system |
-| `profiles/` | Lua routing profiles |
-| `sdk/js/`, `demo/` | JavaScript SDK and browser demo for the WebAssembly build |
-| `features/`, `test/` | Scenario tests and test data |
 
 ## Acknowledgements and license
 
