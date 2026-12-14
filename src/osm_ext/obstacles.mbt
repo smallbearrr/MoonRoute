@@ -267,48 +267,57 @@ pub fn ObstacleMap::preProcess(
   node_ids : ArrayView[@base.OSMNodeID],
   way_node_offsets : ArrayView[Int32],
 ) -> Unit {
-  let occurrence : Array[(@base.OSMNodeID, Int32)] = []
+  let directional_nodes : Set[@base.OSMNodeID] = Set([])
+  for entry in self.osm_obstacles {
+    if entry.obstacle.direction == Forward ||
+      entry.obstacle.direction == Backward {
+      directional_nodes.insert(entry.to)
+    }
+  }
+  if directional_nodes.is_empty() {
+    return
+  }
+
+  let ways_by_node : Map[@base.OSMNodeID, Array[Int32]] = Map([])
   for way_index in 0..<(way_node_offsets.length() - 1) {
     let start = way_node_offsets[way_index]
     let end = way_node_offsets[way_index + 1]
     for index in start..<end {
       let node_id = node_ids[index]
-      if self.osm_obstacles.any(entry => {
-          entry.to == node_id &&
-          (
-            entry.obstacle.direction == Direction::Forward ||
-            entry.obstacle.direction == Direction::Backward
-          )
-        }) {
-        occurrence.push((node_id, way_index))
+      if directional_nodes.contains(node_id) {
+        // Preserve traversal order and one entry per node occurrence.
+        match ways_by_node.get(node_id) {
+          Some(ways) => ways.push(way_index)
+          None => ways_by_node[node_id] = [way_index]
+        }
       }
     }
   }
 
   let new_entries : Array[OsmObstacle] = []
   for entry in self.osm_obstacles {
-    if entry.obstacle.direction == Direction::Forward ||
-      entry.obstacle.direction == Direction::Backward {
-      let forward = entry.obstacle.direction == Direction::Forward
-      for (node_id, way_index) in occurrence {
-        if node_id == entry.to {
-          let start = way_node_offsets[way_index]
-          let end = way_node_offsets[way_index + 1]
-          let search_start = if forward { start + 1 } else { start }
-          let search_end = if forward { end } else { end - 1 }
-          let mut index = search_start
-          while index < search_end && node_ids[index] != entry.to {
-            index += 1
-          }
-          let neighbor = if forward { index - 1 } else { index + 1 }
-          if index < search_end && neighbor >= start && neighbor < end {
-            new_entries.push({
-              from: @base.to_alias(node_ids[neighbor].value()),
-              to: entry.to,
-              obstacle: entry.obstacle,
-            })
-          }
-        }
+    let forward = match entry.obstacle.direction {
+      Forward => true
+      Backward => false
+      _ => continue
+    }
+    guard ways_by_node.get(entry.to) is Some(ways) else { continue }
+    for way_index in ways {
+      let start = way_node_offsets[way_index]
+      let end = way_node_offsets[way_index + 1]
+      let search_start = if forward { start + 1 } else { start }
+      let search_end = if forward { end } else { end - 1 }
+      let mut index = search_start
+      while index < search_end && node_ids[index] != entry.to {
+        index += 1
+      }
+      let neighbor = if forward { index - 1 } else { index + 1 }
+      if index < search_end && neighbor >= start && neighbor < end {
+        new_entries.push({
+          from: @base.to_alias(node_ids[neighbor].value()),
+          to: entry.to,
+          obstacle: entry.obstacle,
+        })
       }
     }
   }
