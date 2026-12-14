@@ -49,6 +49,10 @@ const CHECKSUM_OFFSET : Int32 = 10
 let fingerprint_magic : Bytes = b"OSRP"
 
 ///|
+// OS zero and pointer width zero identify the fixed-width little-endian format.
+let portable_dataset_descriptor : Bytes = b"\x00\x01\x00"
+
+///|
 // CRC-8-CCITT over the bytes preceding the checksum.
 fn fingerprint_checksum(bytes : BytesView) -> Byte {
   let mut checksum = 0
@@ -82,12 +86,19 @@ pub fn FingerPrint::to_bytes(self : FingerPrint) -> Bytes {
 }
 
 ///|
+#cfg(target="native")
+fn uses_portable_fingerprint() -> Bool {
+  false
+}
+
+///|
+#cfg(not(target="native"))
+fn uses_portable_fingerprint() -> Bool {
+  true
+}
+
+///|
 pub fn FingerPrint::get_valid() -> FingerPrint {
-  let endianness : Byte = match @sys.is_little_endian() {
-    Some(true) => 1
-    Some(false) => 2
-    None => 0
-  }
   let bytes : Array[Byte] = [
     fingerprint_magic[0],
     fingerprint_magic[1],
@@ -96,10 +107,21 @@ pub fn FingerPrint::get_valid() -> FingerPrint {
     @base.VERSION_MAJOR.to_byte(),
     @base.VERSION_MINOR.to_byte(),
     @base.VERSION_PATCH.to_byte(),
-    @sys.operating_system().to_byte(),
-    endianness,
-    @sys.pointer_bytes().to_byte(),
   ]
+  if uses_portable_fingerprint() {
+    for byte in portable_dataset_descriptor {
+      bytes.push(byte)
+    }
+  } else {
+    let endianness : Byte = match @sys.is_little_endian() {
+      Some(true) => 1
+      Some(false) => 2
+      None => 0
+    }
+    bytes.push(@sys.operating_system().to_byte())
+    bytes.push(endianness)
+    bytes.push(@sys.pointer_bytes().to_byte())
+  }
   let checksum = fingerprint_checksum(Bytes::from_array(bytes[:])[:])
   bytes.push(checksum)
   { bytes: Bytes::from_array(bytes[:]), }
@@ -113,12 +135,36 @@ pub fn FingerPrint::is_valid(self : FingerPrint) -> Bool {
 }
 
 ///|
+fn FingerPrint::is_portable_dataset(self : FingerPrint) -> Bool {
+  self.bytes[OS_OFFSET:CHECKSUM_OFFSET] == portable_dataset_descriptor[:]
+}
+
+///|
+fn FingerPrint::has_supported_native_layout(self : FingerPrint) -> Bool {
+  self.bytes[ENDIANNESS_OFFSET] == 1 &&
+  (match (self.bytes[OS_OFFSET], self.bytes[POINTER_BYTES_OFFSET]) {
+    (1, 8) | (2, 8) | (3, 8) => true
+    _ => false
+  })
+}
+
+///|
 pub fn FingerPrint::is_abi_compatible(
   self : FingerPrint,
   other : FingerPrint,
 ) -> Bool {
-  self.bytes[OS_OFFSET:CHECKSUM_OFFSET] ==
-  other.bytes[OS_OFFSET:CHECKSUM_OFFSET]
+  if self.bytes[OS_OFFSET:CHECKSUM_OFFSET] ==
+    other.bytes[OS_OFFSET:CHECKSUM_OFFSET] {
+    true
+  } else if uses_portable_fingerprint() && self.is_portable_dataset() {
+    other.has_supported_native_layout() ||
+    // Preserve reads of files written with the previous portable descriptor.
+    other.bytes[OS_OFFSET:CHECKSUM_OFFSET] == b"\x00\x01\x04"[:]
+  } else {
+    // A native reader can decode the marked format. Native datasets still
+    // require an exact ABI match.
+    self.has_supported_native_layout() && other.is_portable_dataset()
+  }
 }
 
 ///|

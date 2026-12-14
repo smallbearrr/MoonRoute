@@ -39,7 +39,7 @@ test "unit_tests/util/fingerprint.cpp::fingerprint/abi_mismatch_breaks_compatibi
   assert_true(same.is_valid())
   assert_true(current.is_abi_compatible(same))
   assert_true(current.is_data_compatible(same))
-  let other_os = with_abi(if os == 1 { 2 } else { 1 }, endian, pointer)
+  let other_os = with_abi(if os == 4 { 1 } else { 4 }, endian, pointer)
   assert_true(other_os.is_valid())
   assert_false(current.is_abi_compatible(other_os))
   assert_false(current.is_data_compatible(other_os))
@@ -98,7 +98,7 @@ test "unit_tests/util/fingerprint.cpp::fingerprint/io_reader_rejects_foreign_abi
   let file = "foreign_abi_io.tmp"
   defer (@sys.fileio_remove(file) catch { _ => () })
   let raw = @io.FingerPrint::get_valid().to_bytes()
-  let foreign = with_abi(if raw[7] == 1 { 2 } else { 1 }, raw[8], raw[9])
+  let foreign = with_abi(if raw[7] == 4 { 1 } else { 4 }, raw[8], raw[9])
   let out = @io.FileWriter::new(file, HasNoFingerprint)
   out.write_one(foreign)
   out.close()
@@ -121,7 +121,7 @@ test "unit_tests/util/fingerprint.cpp::fingerprint/tar_reader_rejects_foreign_ab
   let file = "foreign_abi_tar.tmp"
   defer (@sys.fileio_remove(file) catch { _ => () })
   let raw = @io.FingerPrint::get_valid().to_bytes()
-  let foreign = with_abi(if raw[7] == 1 { 2 } else { 1 }, raw[8], raw[9])
+  let foreign = with_abi(if raw[7] == 4 { 1 } else { 4 }, raw[8], raw[9])
   let out = @io.TarFileWriter::new(file, HasNoFingerprint)
   out.write_one("osrm_fingerprint.meta", foreign)
   out.finish()
