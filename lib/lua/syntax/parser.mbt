@@ -379,7 +379,7 @@ fn Parser::resolve_name(
                   )
                 None => {
                   self.use_environment()
-                  Expr::Var(VariableRef::Global(name), line)
+                  Expr::Var(VariableRef::Global(name, @utf8.encode(name)), line)
                 }
               }
             }
@@ -473,11 +473,17 @@ fn Parser::suffix(
       value = Expr::MethodCall(
         value,
         name.text,
+        @utf8.encode(name.text),
         self.arguments(depth),
         primary_line,
       )
     } else if self.at("(") || self.at("{") || token.value is Quoted(_) {
-      value = Expr::Call(value, self.arguments(depth), primary_line)
+      value = Expr::Call(
+        value,
+        self.arguments(depth),
+        primary_line,
+        value.variable_name(self.locals, self.upvalues),
+      )
     } else {
       break
     }
@@ -498,8 +504,8 @@ fn expression_line(expression : Expr) -> Int32 {
     | Expr::Unary(_, _, line)
     | Expr::Binary(_, _, _, line)
     | Expr::Index(_, _, line)
-    | Expr::Call(_, _, line)
-    | Expr::MethodCall(_, _, _, line)
+    | Expr::Call(_, _, line, _)
+    | Expr::MethodCall(_, _, _, _, line)
     | Expr::Function(_, line)
     | Expr::Table(_, line) => line
   }
@@ -524,7 +530,11 @@ fn Parser::table(
       let name = self.take()
       self.expect("=")
       fields.push(
-        TableField::NamedField(name.text, self.expression(0, depth + 1)),
+        TableField::NamedField(
+          name.text,
+          @utf8.encode(name.text),
+          self.expression(0, depth + 1),
+        ),
       )
     } else {
       fields.push(TableField::ArrayField(self.expression(0, depth + 1)))
@@ -851,7 +861,7 @@ fn Parser::statement(self : Parser) -> Stmt raise SyntaxError {
       Stmt::Assign(targets, values, first.line)
     } else {
       match targets[0] {
-        Expr::Call(_, _, _) | Expr::MethodCall(_, _, _, _) =>
+        Expr::Call(_, _, _, _) | Expr::MethodCall(_, _, _, _, _) =>
           Stmt::CallStmt(targets[0], first.line)
         _ =>
           raise syntax_error(
@@ -879,7 +889,7 @@ fn Parser::check_assignable(
     }
     Expr::Var(VariableRef::Upvalue(index), _) =>
       (self.upvalues[index].name, self.upvalue_attributes[index])
-    Expr::Var(VariableRef::Global(_), _) | Expr::Index(_, _, _) => return
+    Expr::Var(VariableRef::Global(_, _), _) | Expr::Index(_, _, _) => return
     _ =>
       raise syntax_error(
         self.display,

@@ -164,7 +164,15 @@ pub fn Table::set(
 
 ///|
 pub fn Table::get_str(self : Table, key : String) -> Value {
-  self.get(Value::str(key))
+  self.get_bytes(@utf8.encode(key))
+}
+
+///|
+fn Table::get_bytes(self : Table, key : Bytes) -> Value {
+  match self.positions.get(StringKey(key)) {
+    Some(index) => self.entries[index].1
+    None => Nil
+  }
 }
 
 ///|
@@ -172,8 +180,12 @@ pub fn Table::set_str(self : Table, key : String, value : Value) -> Unit {
   if self.frozen_name is Some(_) {
     return
   }
-  let bytes = @utf8.encode(key)
-  self.set_hash(StringKey(bytes), String(bytes), value)
+  self.set_bytes(@utf8.encode(key), value)
+}
+
+///|
+fn Table::set_bytes(self : Table, key : Bytes, value : Value) -> Unit {
+  self.set_hash(StringKey(key), String(key), value)
 }
 
 ///|

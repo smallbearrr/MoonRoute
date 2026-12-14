@@ -14,6 +14,7 @@ pub struct State {
   calls : Array[CallFrame]
   next_iterator : Value
   ipairs_iterator : Value
+  priv scratch : ScratchPool
 }
 
 ///|
@@ -26,12 +27,51 @@ pub struct CallFrame {
 }
 
 ///|
+priv enum CallSite {
+  HostCall
+  ExpressionCall((String, String)?)
+  MethodCall(String)
+  IteratorCall
+}
+
+///|
+priv struct ScratchPool {
+  free_values : FixedArray[Array[Value]?]
+  mut free_value_count : Int32
+}
+
+///|
+fn ScratchPool::new() -> ScratchPool {
+  { free_values: FixedArray::make(32, None), free_value_count: 0, }
+}
+
+///|
+fn CallSite::display_name(self : CallSite) -> String? {
+  match self {
+    HostCall => None
+    ExpressionCall(Some((_, name))) => Some(name)
+    ExpressionCall(None) => None
+    MethodCall(name) => Some(name)
+    IteratorCall => Some("for iterator")
+  }
+}
+
+///|
+fn CallSite::call_error_info(self : CallSite) -> String {
+  match self {
+    HostCall | ExpressionCall(None) => ""
+    ExpressionCall(Some((kind, name))) => " (\{kind} '\{name}')"
+    MethodCall(name) => " (method '\{name}')"
+    IteratorCall => " (for iterator)"
+  }
+}
+
+///|
 priv struct Invocation {
   target : Value
   arguments : Array[Value]
-  name : String?
-  is_method : Bool
-  info : String
+  site : CallSite
+  recycle_arguments : Bool
 }
 
 ///|
@@ -49,6 +89,7 @@ pub fn State::new() -> State {
     calls: [],
     next_iterator: Value::native("next", base_next),
     ipairs_iterator: Value::native("ipairs iterator", ipairs_next),
+    scratch: ScratchPool::new(),
   }
   state.open_base()
   state
@@ -191,34 +232,68 @@ pub fn State::call(
   self.invoke({
     target: function,
     arguments: args,
-    name: None,
-    is_method: false,
-    info: "",
+    site: HostCall,
+    recycle_arguments: false,
   })
+}
+
+///|
+fn State::take_values(self : State) -> Array[Value] {
+  let pool = self.scratch
+  if pool.free_value_count == 0 {
+    return []
+  }
+  pool.free_value_count -= 1
+  let at = pool.free_value_count
+  let values = pool.free_values[at]
+  pool.free_values[at] = None
+  match values {
+    Some(values) => values
+    None => []
+  }
+}
+
+///|
+fn State::recycle_values(self : State, values : Array[Value]) -> Unit {
+  // Keep only small scratch buffers and release their references immediately.
+  let pool = self.scratch
+  if values.capacity() <= 64 &&
+    pool.free_value_count < pool.free_values.length() {
+    values.clear()
+    values.release_unused(placeholder=Nil)
+    pool.free_values[pool.free_value_count] = Some(values)
+    pool.free_value_count += 1
+  }
+}
+
+///|
+fn State::pop_calls(self : State, depth : Int32) -> Unit {
+  // A callback can retain any active frame after it leaves the stack.
+  while self.calls.length() > depth {
+    ignore(self.calls.pop())
+  }
 }
 
 ///|
 fn State::invoke(
   self : State,
   request : Invocation,
+  results? : Array[Value],
 ) -> Array[Value] raise LuaError {
   if self.calls.length() >= self.max_call_depth {
+    if request.recycle_arguments {
+      self.recycle_values(request.arguments)
+    }
     raise self.failure("stack overflow")
   }
   let depth = self.calls.length()
-  let result = self.dispatch(request, depth) catch {
+  defer self.pop_calls(depth)
+  self.dispatch(request, depth, results) catch {
     LuaError(value, trace) => {
       let trace = if trace == "" { self.traceback() } else { trace }
-      while self.calls.length() > depth {
-        ignore(self.calls.pop())
-      }
       raise LuaError(value, trace)
     }
   }
-  while self.calls.length() > depth {
-    ignore(self.calls.pop())
-  }
-  result
 }
 
 ///|
@@ -226,57 +301,79 @@ fn State::dispatch(
   self : State,
   request : Invocation,
   depth : Int32,
+  results : Array[Value]?,
 ) -> Array[Value] raise LuaError {
   let mut invocation = request
+  let mut lua_results = results
   while true {
+    let current = invocation
+    let mut recycle_current = current.recycle_arguments
+    defer (if recycle_current { self.recycle_values(current.arguments) })
     let mut target = invocation.target
     let mut args = invocation.arguments
     for _ in 0..<2000 {
       if target is Function(_) {
         break
       }
-      let callable = self.metafield(target, "__call")
+      let callable = self.metafield(target, b"__call")
       if callable is Nil {
+        let info = invocation.site.call_error_info()
         raise self.failure(
-          "attempt to call a \{target.type_name()} value\{invocation.info}",
+          "attempt to call a \{target.type_name()} value\{info}",
         )
       }
       args = [target, ..args]
       target = callable
     }
-    let context : CallFrame = match target {
-      Function(Native(native)) =>
-        {
+    match target {
+      Function(Native(native)) => {
+        self.calls.push({
           chunk: None,
-          name: Some(invocation.name.unwrap_or(native.name)),
-          is_method: invocation.is_method,
+          name: Some(invocation.site.display_name().unwrap_or(native.name)),
+          is_method: invocation.site is MethodCall(_),
           values: args,
           line: 0,
+        })
+        let returned = (native.f)(self, args)
+        if results is Some(values) {
+          values.append(returned)
+          return values
         }
-      Function(Lua(closure)) =>
-        {
+        return returned
+      }
+      Function(Lua(closure)) => {
+        let context : CallFrame = {
           chunk: Some(closure.chunk),
-          name: invocation.name,
-          is_method: invocation.is_method,
+          name: invocation.site.display_name(),
+          is_method: invocation.site is MethodCall(_),
           values: [],
           line: closure.proto.start_line,
         }
-      _ => raise self.failure("'__call' chain too long; possible loop")
-    }
-    if self.calls.length() == depth || target is Function(Native(_)) {
-      self.calls.push(context)
-    } else {
-      self.calls[depth] = context
-    }
-    match target {
-      Function(Native(native)) => return (native.f)(self, args)
-      Function(Lua(closure)) =>
-        match self.execute(closure, args) {
-          Returned(values) => return values
-          Tail(next) => invocation = next
-          _ => return []
+        if self.calls.length() == depth {
+          self.calls.push(context)
+        } else {
+          self.calls[depth] = context
         }
-      _ => return []
+        let values = match lua_results {
+          Some(values) => values
+          None => {
+            let values = []
+            lua_results = Some(values)
+            values
+          }
+        }
+        match self.execute(closure, args, values) {
+          Tail(next) => {
+            if recycle_current {
+              self.recycle_values(current.arguments)
+              recycle_current = false
+            }
+            invocation = next
+          }
+          _ => return values
+        }
+      }
+      _ => raise self.failure("'__call' chain too long; possible loop")
     }
   }
   []

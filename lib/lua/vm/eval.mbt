@@ -3,53 +3,64 @@
 ///|
 priv enum Flow {
   Continue
-  Returned(Array[Value])
+  Returned
   Tail(Invocation)
   Broken
   Jump(Int32)
 }
 
 ///|
-priv enum Slot {
-  Direct(Value)
-  Captured(Cell)
-}
-
-///|
 priv struct Frame {
   closure : LuaClosure
-  slots : FixedArray[Slot]
-  varargs : Array[Value]
+  slots : FixedArray[Value]
+  mut captured : FixedArray[Cell?]?
+  varargs : Array[Value]?
+  results : Array[Value]
 }
 
 ///|
 priv enum Destination {
   Variable(@syntax.VariableRef)
-  Field(Value, Value, String)
+  Field(Value, Value, @syntax.Expr?)
 }
 
 ///|
 fn Frame::bind_slot(self : Frame, slot : Int32, value : Value) -> Unit {
-  self.slots[slot] = if self.closure.proto.locals[slot].captured {
-    Captured({ value, })
+  if self.closure.proto.locals[slot].captured {
+    self.capture_slot(slot, { value, })
   } else {
-    Direct(value)
+    self.slots[slot] = value
   }
 }
 
 ///|
+fn Frame::capture_slot(self : Frame, slot : Int32, cell : Cell) -> Unit {
+  let cells = match self.captured {
+    Some(cells) => cells
+    None => {
+      let cells = FixedArray::make(self.slots.length(), None)
+      self.captured = Some(cells)
+      cells
+    }
+  }
+  cells[slot] = Some(cell)
+}
+
+///|
 fn Frame::read(self : Frame, slot : Int32) -> Value {
-  match self.slots[slot] {
-    Direct(value) => value
-    Captured(cell) => cell.value
+  if self.captured is Some(cells) && cells[slot] is Some(cell) {
+    cell.value
+  } else {
+    self.slots[slot]
   }
 }
 
 ///|
 fn Frame::write(self : Frame, slot : Int32, value : Value) -> Unit {
-  match self.slots[slot] {
-    Direct(_) => self.slots[slot] = Direct(value)
-    Captured(cell) => cell.value = value
+  if self.captured is Some(cells) && cells[slot] is Some(cell) {
+    cell.value = value
+  } else {
+    self.slots[slot] = value
   }
 }
 
@@ -61,13 +72,13 @@ fn Frame::make_closure(self : Frame, proto : @syntax.FuncProto) -> Value {
       @syntax.UpvalueSource::ParentUpvalue(index) =>
         self.closure.upvalues[index]
       @syntax.UpvalueSource::LocalSlot(slot) =>
-        match self.slots[slot] {
-          Captured(cell) => cell
-          Direct(value) => {
-            let cell : Cell = { value, }
-            self.slots[slot] = Captured(cell)
-            cell
-          }
+        if self.captured is Some(cells) && cells[slot] is Some(cell) {
+          cell
+        } else {
+          let cell : Cell = { value: self.slots[slot], }
+          self.capture_slot(slot, cell)
+          self.slots[slot] = Nil
+          cell
         }
     }
   })
@@ -84,18 +95,25 @@ fn State::execute(
   self : State,
   closure : LuaClosure,
   args : Array[Value],
+  results : Array[Value],
 ) -> Flow raise LuaError {
   let proto = closure.proto
-  let varargs = []
-  if proto.is_vararg {
+  let varargs = if proto.is_vararg {
+    let values = self.take_values()
     for at = proto.parameter_count; at < args.length(); at = at + 1 {
-      varargs.push(args[at])
+      values.push(args[at])
     }
+    Some(values)
+  } else {
+    None
   }
+  defer (if varargs is Some(values) { self.recycle_values(values) })
   let frame : Frame = {
     closure,
-    slots: FixedArray::make(proto.locals.length(), Direct(Nil)),
+    slots: FixedArray::make(proto.locals.length(), Nil),
+    captured: None,
     varargs,
+    results,
   }
   for at in 0..<proto.parameter_count {
     frame.bind_slot(at, argument(args, at))
@@ -141,18 +159,14 @@ fn State::destination(
   expression : @syntax.Expr,
 ) -> Destination raise LuaError {
   match expression {
-    @syntax.Expr::Var(@syntax.VariableRef::Global(name), _) =>
-      Field(
-        frame.closure.environment.value,
-        Value::str(name),
-        " (upvalue '_ENV')",
-      )
+    @syntax.Expr::Var(@syntax.VariableRef::Global(_, key), _) =>
+      Field(frame.closure.environment.value, Value::bytes(key), None)
     @syntax.Expr::Var(variable, _) => Variable(variable)
     @syntax.Expr::Index(object, key, _) =>
       Field(
         self.eval_one(frame, object),
         self.eval_one(frame, key),
-        frame.variable_info(object),
+        Some(object),
       )
     _ => raise self.failure("invalid assignment target")
   }
@@ -169,9 +183,16 @@ fn State::assign(
     Variable(@syntax.VariableRef::Local(slot)) => frame.write(slot, value)
     Variable(@syntax.VariableRef::Upvalue(slot)) =>
       frame.closure.upvalues[slot].value = value
-    Variable(@syntax.VariableRef::Global(name)) =>
-      self.set_index(frame.closure.environment.value, Value::str(name), value)
-    Field(object, key, info) => self.set_index_named(object, key, value, info)
+    Variable(@syntax.VariableRef::Global(_, key)) =>
+      self.set_index(frame.closure.environment.value, Value::bytes(key), value)
+    Field(object, key, expression) =>
+      self.set_index_named(
+        object,
+        key,
+        value,
+        origin=frame.closure,
+        expression?,
+      )
   }
 }
 
@@ -184,13 +205,22 @@ fn State::execute_stmt(
   match stmt {
     @syntax.Stmt::Empty(_) | @syntax.Stmt::Label(_, _, _, _, _, _) => Continue
     @syntax.Stmt::LocalDecl(locals, expressions, line) => {
-      let values = self.eval_list(frame, expressions)
+      if locals.length() == 1 && expressions.length() <= 1 {
+        let value = if expressions.length() == 1 {
+          self.eval_one(frame, expressions[0])
+        } else {
+          Nil
+        }
+        self.set_line(line)
+        frame.bind_local(self, locals[0], value)
+        return Continue
+      }
+      let values = self.take_values()
+      defer self.recycle_values(values)
+      self.eval_list_into(frame, expressions, values)
       self.set_line(line)
       for at, binding in locals {
-        if binding.attribute is @syntax.LocalAttribute::Close {
-          raise self.failure("to-be-closed variables are not supported")
-        }
-        frame.bind_slot(binding.slot, argument(values, at))
+        frame.bind_local(self, binding, argument(values, at))
       }
       Continue
     }
@@ -200,11 +230,20 @@ fn State::execute_stmt(
       Continue
     }
     @syntax.Stmt::Assign(variables, expressions, line) => {
+      if variables.length() == 1 && expressions.length() == 1 {
+        let target = self.destination(frame, variables[0])
+        let value = self.eval_one(frame, expressions[0])
+        self.set_line(line)
+        self.assign(frame, target, value)
+        return Continue
+      }
       let targets = []
       for expression in variables {
         targets.push(self.destination(frame, expression))
       }
-      let values = self.eval_list(frame, expressions)
+      let values = self.take_values()
+      defer self.recycle_values(values)
+      self.eval_list_into(frame, expressions, values)
       self.set_line(line)
       for at = targets.length() - 1; at >= 0; at = at - 1 {
         self.assign(frame, targets[at], argument(values, at))
@@ -218,16 +257,18 @@ fn State::execute_stmt(
       Continue
     }
     @syntax.Stmt::CallStmt(expression, _) => {
-      ignore(self.invoke(self.prepare_call(frame, expression)))
+      self.eval_call_discard(frame, expression)
       Continue
     }
     @syntax.Stmt::Return(expressions, _) =>
       if expressions.length() == 1 &&
         expressions[0]
-        is (@syntax.Expr::Call(_, _, _) | @syntax.Expr::MethodCall(_, _, _, _)) {
+        is (@syntax.Expr::Call(_, _, _, _)
+        | @syntax.Expr::MethodCall(_, _, _, _, _)) {
         Tail(self.prepare_call(frame, expressions[0]))
       } else {
-        Returned(self.eval_list(frame, expressions))
+        self.eval_list_into(frame, expressions, frame.results)
+        Returned
       }
     @syntax.Stmt::If(branches, otherwise, _) => {
       for (condition, block) in branches {
@@ -274,22 +315,34 @@ fn State::execute_stmt(
       self.numeric_for(frame, slot, initial, limit, step, body)
     }
     @syntax.Stmt::GenericFor(variables, expressions, body, line, _) => {
-      let values = self.eval_list(frame, expressions)
+      let values = self.take_values()
+      defer self.recycle_values(values)
+      self.eval_list_into(frame, expressions, values)
       let iterator = argument(values, 0)
       let context = argument(values, 1)
       let mut key = argument(values, 2)
       if truthy(argument(values, 3)) {
         raise self.failure("to-be-closed variables are not supported")
       }
+      let results = self.take_values()
+      defer self.recycle_values(results)
       while true {
         self.set_line(line)
-        let results = self.invoke({
-          target: iterator,
-          arguments: [context, key],
-          name: Some("for iterator"),
-          is_method: false,
-          info: " (for iterator)",
-        })
+        let recycle_arguments = iterator is Function(Lua(_))
+        let args = if recycle_arguments { self.take_values() } else { [] }
+        args.push(context)
+        args.push(key)
+        ignore(
+          self.invoke(
+            {
+              target: iterator,
+              arguments: args,
+              site: IteratorCall,
+              recycle_arguments,
+            },
+            results~,
+          ),
+        )
         key = argument(results, 0)
         if key is Nil {
           break
@@ -297,6 +350,7 @@ fn State::execute_stmt(
         for at, (_, slot) in variables {
           frame.bind_slot(slot, argument(results, at))
         }
+        results.clear()
         match self.execute_block(frame, body) {
           Broken => break
           Continue => ()
@@ -306,6 +360,19 @@ fn State::execute_stmt(
       Continue
     }
   }
+}
+
+///|
+fn Frame::bind_local(
+  self : Frame,
+  state : State,
+  binding : @syntax.LocalInfo,
+  value : Value,
+) -> Unit raise LuaError {
+  if binding.attribute is @syntax.LocalAttribute::Close {
+    raise state.failure("to-be-closed variables are not supported")
+  }
+  self.bind_slot(binding.slot, value)
 }
 
 ///|
@@ -403,34 +470,48 @@ fn State::numeric_for(
 }
 
 ///|
-fn State::eval_list(
+fn State::eval_list_into(
   self : State,
   frame : Frame,
   expressions : Array[@syntax.Expr],
-) -> Array[Value] raise LuaError {
-  let values = []
+  values : Array[Value],
+) -> Unit raise LuaError {
   for at, expression in expressions {
     if at == expressions.length() - 1 {
-      values.append(self.eval_many(frame, expression))
+      self.eval_many_into(frame, expression, values)
     } else {
       values.push(self.eval_one(frame, expression))
     }
   }
-  values
 }
 
 ///|
-fn State::eval_many(
+fn State::eval_many_into(
   self : State,
   frame : Frame,
   expression : @syntax.Expr,
-) -> Array[Value] raise LuaError {
+  values : Array[Value],
+) -> Unit raise LuaError {
   match expression {
-    @syntax.Expr::Vararg(_) => frame.varargs
-    @syntax.Expr::Call(_, _, _) | @syntax.Expr::MethodCall(_, _, _, _) =>
-      self.invoke(self.prepare_call(frame, expression))
-    _ => [self.eval_one(frame, expression)]
+    @syntax.Expr::Vararg(_) =>
+      if frame.varargs is Some(varargs) {
+        values.append(varargs)
+      }
+    @syntax.Expr::Call(_, _, _, _) | @syntax.Expr::MethodCall(_, _, _, _, _) =>
+      ignore(self.invoke(self.prepare_call(frame, expression), results=values))
+    _ => values.push(self.eval_one(frame, expression))
   }
+}
+
+///|
+fn State::eval_call_discard(
+  self : State,
+  frame : Frame,
+  expression : @syntax.Expr,
+) -> Unit raise LuaError {
+  let values = self.take_values()
+  defer self.recycle_values(values)
+  ignore(self.invoke(self.prepare_call(frame, expression), results=values))
 }
 
 ///|
@@ -440,19 +521,18 @@ fn State::prepare_call(
   expression : @syntax.Expr,
 ) -> Invocation raise LuaError {
   match expression {
-    @syntax.Expr::Call(callee, expressions, line) => {
+    @syntax.Expr::Call(callee, expressions, line, name) => {
       let target = self.eval_one(frame, callee)
-      let arguments = self.eval_list(frame, expressions)
-      self.set_line(line)
-      {
+      self.prepare_arguments(
+        frame,
         target,
-        arguments,
-        name: frame.variable_name(callee).map(fn(item) { item.1 }),
-        is_method: false,
-        info: frame.variable_info(callee),
-      }
+        expressions,
+        line,
+        ExpressionCall(name),
+        None,
+      )
     }
-    @syntax.Expr::MethodCall(object, name, expressions, line) => {
+    @syntax.Expr::MethodCall(object, name, key, expressions, line) => {
       let receiver = self.eval_one(frame, object)
       self.set_line(line)
       let target = if receiver is String(_) && self.string_metatable is None {
@@ -460,65 +540,56 @@ fn State::prepare_call(
       } else {
         self.index_named(
           receiver,
-          Value::str(name),
-          frame.variable_info(object),
+          Value::bytes(key),
+          origin=frame.closure,
+          expression=object,
         )
       }
-      let arguments = [receiver, ..self.eval_list(frame, expressions)]
-      self.set_line(line)
-      {
+      self.prepare_arguments(
+        frame,
         target,
-        arguments,
-        name: Some(name),
-        is_method: true,
-        info: " (method '\{name}')",
-      }
+        expressions,
+        line,
+        MethodCall(name),
+        Some(receiver),
+      )
     }
     _ => raise self.failure("invalid call expression")
   }
 }
 
 ///|
-fn Frame::variable_name(
-  self : Frame,
-  expression : @syntax.Expr,
-) -> (String, String)? {
-  match expression {
-    @syntax.Expr::Var(@syntax.VariableRef::Local(slot), _) =>
-      Some(("local", self.closure.proto.locals[slot].name))
-    @syntax.Expr::Var(@syntax.VariableRef::Upvalue(slot), _) =>
-      Some(("upvalue", self.closure.proto.upvalues[slot].name))
-    @syntax.Expr::Var(@syntax.VariableRef::Global(name), _) =>
-      Some(("global", name))
-    @syntax.Expr::Index(object, key, _) => {
-      let is_environment = match object {
-        @syntax.Expr::Var(@syntax.VariableRef::Local(slot), _) =>
-          self.closure.proto.locals[slot].name == "_ENV"
-        @syntax.Expr::Var(@syntax.VariableRef::Upvalue(slot), _) =>
-          self.closure.proto.upvalues[slot].name == "_ENV"
-        _ => false
-      }
-      let kind = if is_environment { "global" } else { "field" }
-      let name = match key {
-        @syntax.Expr::Number(@syntax.Number::Int(index), _) if index >= 0L &&
-          index <= 255L => "integer index"
-        @syntax.Expr::String(bytes, _) => @utf8.decode_lossy(bytes)
-        _ => "?"
-      }
-      Some((kind, name))
-    }
-    @syntax.Expr::String(value, _) =>
-      Some(("constant", @utf8.decode_lossy(value)))
-    @syntax.Expr::Paren(expression, _) => self.variable_name(expression)
-    _ => None
+fn State::prepare_arguments(
+  self : State,
+  frame : Frame,
+  target : Value,
+  expressions : Array[@syntax.Expr],
+  line : Int32,
+  site : CallSite,
+  receiver : Value?,
+) -> Invocation raise LuaError {
+  let recycle_arguments = target is Function(Lua(_))
+  let arguments = if recycle_arguments { self.take_values() } else { [] }
+  errdefer (if recycle_arguments { self.recycle_values(arguments) })
+  if receiver is Some(value) {
+    arguments.push(value)
   }
+  self.eval_list_into(frame, expressions, arguments)
+  self.set_line(line)
+  { target, arguments, site, recycle_arguments, }
 }
 
 ///|
-fn Frame::variable_info(self : Frame, expression : @syntax.Expr) -> String {
-  match self.variable_name(expression) {
-    Some((kind, name)) => " (\{kind} '\{name}')"
-    None => ""
+fn variable_info(origin : LuaClosure?, expression : @syntax.Expr?) -> String {
+  match (origin, expression) {
+    (Some(closure), Some(expression)) =>
+      match
+        expression.variable_name(closure.proto.locals, closure.proto.upvalues) {
+        Some((kind, name)) => " (\{kind} '\{name}')"
+        None => ""
+      }
+    (Some(_), None) => " (upvalue '_ENV')"
+    _ => ""
   }
 }
 
@@ -538,16 +609,21 @@ fn State::eval_one(
       match variable {
         @syntax.VariableRef::Local(slot) => frame.read(slot)
         @syntax.VariableRef::Upvalue(slot) => frame.closure.upvalues[slot].value
-        @syntax.VariableRef::Global(name) => {
+        @syntax.VariableRef::Global(_, key) => {
           self.set_line(line)
           self.index_named(
             frame.closure.environment.value,
-            Value::str(name),
-            " (upvalue '_ENV')",
+            Value::bytes(key),
+            origin=frame.closure,
           )
         }
       }
-    @syntax.Expr::Vararg(_) => argument(frame.varargs, 0)
+    @syntax.Expr::Vararg(_) =>
+      if frame.varargs is Some(values) {
+        argument(values, 0)
+      } else {
+        Nil
+      }
     @syntax.Expr::Paren(inner, _) => self.eval_one(frame, inner)
     @syntax.Expr::Unary(op, inner, line) => {
       let value = self.eval_one(frame, inner)
@@ -555,22 +631,24 @@ fn State::eval_one(
       match op {
         @syntax.UnaryOp::Not => Boolean(!truthy(value))
         @syntax.UnaryOp::Length =>
-          self.len_named(value, frame.variable_info(inner))
+          self.len_named(value, origin=frame.closure, expression=inner)
         @syntax.UnaryOp::Negate =>
           self.arith_named(
             Negate,
             value,
             value,
-            frame.variable_info(inner),
-            frame.variable_info(inner),
+            origin=frame.closure,
+            left_expr=inner,
+            right_expr=inner,
           )
         @syntax.UnaryOp::BitNot =>
           self.arith_named(
             BitNot,
             value,
             value,
-            frame.variable_info(inner),
-            frame.variable_info(inner),
+            origin=frame.closure,
+            left_expr=inner,
+            right_expr=inner,
           )
       }
     }
@@ -590,8 +668,9 @@ fn State::eval_one(
           self.concat_named(
             lhs,
             rhs,
-            frame.variable_info(left),
-            frame.variable_info(right),
+            origin=frame.closure,
+            left_expr=left,
+            right_expr=right,
           )
         @syntax.BinaryOp::Equal => Boolean(self.equals(lhs, rhs))
         @syntax.BinaryOp::NotEqual => Boolean(!self.equals(lhs, rhs))
@@ -629,11 +708,15 @@ fn State::eval_one(
       let target = self.eval_one(frame, object)
       let index = self.eval_one(frame, key)
       self.set_line(line)
-      self.index_named(target, index, frame.variable_info(object))
+      self.index_named(target, index, origin=frame.closure, expression=object)
     }
     @syntax.Expr::Table(fields, _) => Table(self.construct_table(frame, fields))
-    @syntax.Expr::Call(_, _, _) | @syntax.Expr::MethodCall(_, _, _, _) =>
-      argument(self.invoke(self.prepare_call(frame, expression)), 0)
+    @syntax.Expr::Call(_, _, _, _) | @syntax.Expr::MethodCall(_, _, _, _, _) => {
+      let values = self.take_values()
+      defer self.recycle_values(values)
+      ignore(self.invoke(self.prepare_call(frame, expression), results=values))
+      argument(values, 0)
+    }
     @syntax.Expr::Function(proto, _) => frame.make_closure(proto)
   }
 }
@@ -648,23 +731,14 @@ fn State::eval_arithmetic(
   left : @syntax.Expr,
   right : @syntax.Expr,
 ) -> Value raise LuaError {
-  let bitwise = op is (BitAnd | BitOr | BitXor | ShiftLeft | ShiftRight)
-  let valid = if bitwise {
-    integer_value(lhs) is Some(_) && integer_value(rhs) is Some(_)
-  } else {
-    numeric_value(lhs) is Some(_) && numeric_value(rhs) is Some(_)
-  }
-  if valid {
-    self.arith(op, lhs, rhs)
-  } else {
-    self.arith_named(
-      op,
-      lhs,
-      rhs,
-      frame.variable_info(left),
-      frame.variable_info(right),
-    )
-  }
+  self.arith_named(
+    op,
+    lhs,
+    rhs,
+    origin=frame.closure,
+    left_expr=left,
+    right_expr=right,
+  )
 }
 
 ///|
@@ -686,12 +760,12 @@ fn State::construct_table(
     match field {
       @syntax.TableField::ArrayField(expression) =>
         if at == fields.length() - 1 {
-          pending.append(self.eval_many(frame, expression))
+          self.eval_many_into(frame, expression, pending)
         } else {
           pending.push(self.eval_one(frame, expression))
         }
-      @syntax.TableField::NamedField(name, expression) =>
-        table.set_str(name, self.eval_one(frame, expression))
+      @syntax.TableField::NamedField(_, key, expression) =>
+        table.set_bytes(key, self.eval_one(frame, expression))
       @syntax.TableField::KeyField(key, expression, line) => {
         let key = self.eval_one(frame, key)
         let value = self.eval_one(frame, expression)
