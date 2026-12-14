@@ -10,6 +10,18 @@ const INIT_OK_DO_NOT_START_ENGINE : UInt32 = 1U
 const INIT_FAILED : UInt32 = 4294967295U
 
 ///|
+struct RoutedObserver {
+  ready : (String) -> Unit
+  worker_reaped : (Int32, Int32) -> Unit
+}
+
+///|
+let routed_no_observer : RoutedObserver = {
+  ready: _ => (),
+  worker_reaped: (_, _) => (),
+}
+
+///|
 struct RoutedOptions {
   trial : Bool
   ip_address : String
@@ -20,6 +32,7 @@ struct RoutedOptions {
   max_body_size : UInt64
   base_path : String
   config : @osrm_api.EngineConfig
+  observer : RoutedObserver
 }
 
 ///|
@@ -78,7 +91,7 @@ fn routed_option_groups(
       @cli.ValueSpec::int().default_value(
         @cli.Int(@platform.hardware_concurrency().max(1U).to_int64()),
       ),
-      "Number of threads to use",
+      "Number of routing worker processes to use",
     )
     .add_option(
       "keepalive-timeout,k",
@@ -488,6 +501,7 @@ fn generate_server_program_options(
         max_body_size: body_size,
         base_path,
         config: engine_config,
+        observer: routed_no_observer,
       }),
     )
   }
@@ -514,7 +528,10 @@ fn log_error(message : String) -> Unit {
 }
 
 ///|
-async fn run_routed(args : Array[String]) -> Int32 {
+fn run_routed(
+  args : Array[String],
+  observer~ : RoutedObserver = routed_no_observer,
+) -> Int32 raise {
   @base.get_instance().unmute()
   let (init_result, options) = generate_server_program_options(args)
   if init_result == INIT_OK_DO_NOT_START_ENGINE {
@@ -523,7 +540,7 @@ async fn run_routed(args : Array[String]) -> Int32 {
   if init_result == INIT_FAILED {
     return 1
   }
-  let options = options.unwrap()
+  let options = { ..options.unwrap(), observer, }
   @base.get_instance().set_level_name(options.config.verbosity)
   if options.base_path != "" {
     options.config.storage_config = @osrm_api.StorageConfig::from_path(
@@ -552,7 +569,14 @@ async fn run_routed(args : Array[String]) -> Int32 {
   log_info("Keepalive timeout: \{options.keepalive_timeout}")
   log_info("Maximum header size: \{options.max_header_size}")
   log_info("Maximum request body size: \{options.max_body_size}")
-  @sys.with_termination_signals(wait => run_server(options, wait))
+  let workers = routing_worker_count(options)
+  if workers > 1 {
+    run_routed_workers(options, workers)
+  } else {
+    run_routed_io(() => {
+      @sys.with_termination_signals(wait => run_server(options, wait))
+    })
+  }
 }
 
 ///|
@@ -577,6 +601,9 @@ async fn start_server(
   options : RoutedOptions,
   service_handler : @server.ServiceHandler,
   wait : async () -> Int32,
+  on_listening~ : async (String) -> Bool = _ => true,
+  on_shutdown_timeout~ : () -> Unit = () => (),
+  child~ : Bool = false,
 ) -> Unit {
   let routing_server = @server.Server::create_server(
     options.ip_address,
@@ -594,10 +621,15 @@ async fn start_server(
   }
   @async.with_task_group(group => {
     let serving = group.spawn(() => routing_server.run())
-    log_info("running and waiting for requests")
-    @sys.flush_stdout()
-    if @sys.fs_getenv("SIGNAL_PARENT_WHEN_READY") is Some(_) {
-      @sys.notify_parent_ready()
+    let address = routing_server.local_address()
+    let ready = on_listening(address)
+    if ready && !child {
+      (options.observer.ready)(address)
+      log_info("running and waiting for requests")
+      @sys.flush_stdout()
+      if @sys.fs_getenv("SIGNAL_PARENT_WHEN_READY") is Some(_) {
+        @sys.notify_parent_ready()
+      }
     }
     let signal = wait()
     log_info("received signal \{signal}")
@@ -606,14 +638,18 @@ async fn start_server(
     log_info("stopping threads")
     if @async.with_timeout_opt(2000, () => serving.wait()) is None {
       log_warning("Didn't exit within 2 seconds. Hard abort!")
+      on_shutdown_timeout()
       @env.exit(1)
     }
   })
 }
 
 ///|
-async fn main {
-  let status = run_routed(@env.args()) catch {
+fn routed_exit_status(
+  args : Array[String],
+  observer~ : RoutedObserver = routed_no_observer,
+) -> Int32 {
+  run_routed(args, observer~) catch {
     @base.RuntimeError::RuntimeError(code, message) => {
       log_error(message)
       code.value()
@@ -631,6 +667,11 @@ async fn main {
       1
     }
   }
+}
+
+///|
+fn main {
+  let status = routed_exit_status(@env.args())
   if status != 0 {
     @env.exit(status)
   }
