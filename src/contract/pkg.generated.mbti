@@ -23,11 +23,11 @@ pub const RELAXED_NODE_LIMIT : Int32 = 6144
 
 pub const SIMULATION_SEARCH_SPACE_SIZE : Int32 = 1000
 
-pub fn contract_excludable_graph(ContractorGraph, Array[Array[Bool]]) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
+pub fn contract_excludable_graph(ContractorGraph, Array[Array[Bool]], workers? : Int32) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
 
-pub fn contract_full_graph(ContractorGraph) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
+pub fn contract_full_graph(ContractorGraph, workers? : Int32) -> (@ch_data.QueryGraph, Array[Array[Bool]]) raise @base.Exception
 
-pub fn contract_graph(ContractorGraph, node_is_uncontracted? : Array[Bool], node_is_contractible? : Array[Bool], core_factor? : Double, edge_list_compaction_threshold? : UInt64) -> Array[Bool] raise @base.Exception
+pub fn contract_graph(ContractorGraph, node_is_uncontracted? : Array[Bool], node_is_contractible? : Array[Bool], core_factor? : Double, edge_list_compaction_threshold? : UInt64, workers? : Int32) -> Array[Bool] raise @base.Exception
 
 pub fn search(@ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Bool], ContractorGraph, UInt32, Array[Bool], UInt32, Int32, @base.Alias[Int32, @base.EdgeWeightTag], UInt32) -> Unit
 

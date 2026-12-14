@@ -103,9 +103,15 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
     )
     (metric_name, node_filters)
   }
+  let requested = if config.requested_num_threads == 0U {
+    @sys.hardware_concurrency()
+  } else {
+    config.requested_num_threads
+  }
   let (graph, filters) = contract_excludable_graph(
     to_contractor_graph(node_count, edges[:]),
     node_filters,
+    workers=requested.min(2147483647U).reinterpret_as_int().max(1),
   )
   let contraction_seconds = @bench.monotonic_clock_end(contraction) /
     1_000_000.0

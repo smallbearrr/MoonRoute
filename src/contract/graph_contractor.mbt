@@ -30,6 +30,29 @@ priv struct ContractionStats {
 }
 
 ///|
+fn ContractionStats::new() -> ContractionStats {
+  {
+    edges_deleted_count: 0,
+    edges_added_count: 0,
+    original_edges_deleted_count: 0,
+    original_edges_added_count: 0,
+  }
+}
+
+///|
+fn make_contractor_heap() -> ContractorHeap {
+  let storage : @ds.LinearHashStorage[@base.NodeID, Int32] = @ds.LinearHashStorage::new(
+    HASH_MAP_CAPACITY,
+    -1,
+  )
+  @ds.QueryHeap::new_with_index_storage({
+    peek_index: node => storage.peek_index(node),
+    set: (node, index) => storage.set(node, index),
+    clear: () => storage.clear(),
+  })
+}
+
+///|
 fn get_neighbours(
   graph : ContractorGraph,
   node : @base.NodeID,
@@ -163,6 +186,18 @@ fn contract_node(
 }
 
 ///|
+fn simulate_priority(
+  graph : ContractorGraph,
+  node : @base.NodeID,
+  heap : ContractorHeap,
+  node_data : ContractorNodeData,
+) -> Float {
+  let stats = ContractionStats::new()
+  contract_node(graph, node, heap, node_data, true, [], stats)
+  evaluate_node_priority(stats, node_data.depths[node.reinterpret_as_int()])
+}
+
+///|
 fn post_process(
   graph : ContractorGraph,
   node : @base.NodeID,
@@ -205,24 +240,56 @@ fn is_node_independent(
 }
 
 ///|
-pub fn contract_graph(
+fn Contraction::collect_node_shortcuts(
+  self : Contraction,
+  node : @base.NodeID,
+  inserted : Array[ContractorEdge],
+) -> Unit {
+  contract_node(
+    self.graph,
+    node,
+    self.heap,
+    self.node_data,
+    false,
+    inserted,
+    ContractionStats::new(),
+  )
+}
+
+///|
+fn Contraction::collect_shortcuts(
+  self : Contraction,
+  nodes : ArrayView[@base.NodeID],
+  inserted : Array[ContractorEdge],
+) -> Unit {
+  for node in nodes {
+    self.collect_node_shortcuts(node, inserted)
+  }
+}
+
+///|
+priv struct Contraction {
+  graph : ContractorGraph
+  node_data : ContractorNodeData
+  remaining : Array[@base.NodeID]
+  heap : ContractorHeap
+  target_core : Int32
+  progress_log : @base.UnbufferedLog
+  progress : @base.Percent
+  mut contracted : UInt32
+  mut appended : UInt64
+  mut updated : UInt64
+  mut dropped : UInt64
+}
+
+///|
+fn Contraction::new(
   graph : ContractorGraph,
-  node_is_uncontracted~ : Array[Bool] = [],
-  node_is_contractible~ : Array[Bool] = [],
-  core_factor~ : Double = 1.0,
-  edge_list_compaction_threshold~ : UInt64 = DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
-) -> Array[Bool] raise @base.Exception {
+  is_core : Array[Bool],
+  is_contractible : Array[Bool],
+  core_factor : Double,
+) -> Contraction {
   let count = graph.get_number_of_nodes()
-  let is_core = if node_is_uncontracted.length() == 0 {
-    Array::make(count, true)
-  } else {
-    node_is_uncontracted.copy()
-  }
-  let is_contractible = if node_is_contractible.length() == 0 {
-    Array::make(count, true)
-  } else {
-    node_is_contractible
-  }
   let node_data = ContractorNodeData::{
     is_core,
     is_contractible,
@@ -230,35 +297,40 @@ pub fn contract_graph(
     depths: Array::make(count, 0),
   }
   let remaining : Array[@base.NodeID] = []
-  let storage : @ds.LinearHashStorage[@base.NodeID, Int32] = @ds.LinearHashStorage::new(
-    HASH_MAP_CAPACITY,
-    -1,
-  )
-  let heap : ContractorHeap = @ds.QueryHeap::new_with_index_storage({
-    peek_index: node => storage.peek_index(node),
-    set: (node, index) => storage.set(node, index),
-    clear: () => storage.clear(),
-  })
-  @base.Log::new(LogInfo).write("initializing node priorities...").flush()
-  let priority_timer = @bench.monotonic_clock_start()
   for node in 0..<count {
-    if node_data.is_core[node] && node_data.is_contractible[node] {
-      remaining.push(node.to_uint())
-      let stats = ContractionStats::{
-        edges_deleted_count: 0,
-        edges_added_count: 0,
-        original_edges_deleted_count: 0,
-        original_edges_added_count: 0,
-      }
-      contract_node(graph, node.to_uint(), heap, node_data, true, [], stats)
-      node_data.priorities[node] = evaluate_node_priority(stats, 0)
+    if is_core[node] && is_contractible[node] {
+      remaining.push(node.reinterpret_as_uint())
     } else {
       node_data.priorities[node] = 3.402823466e38F
     }
   }
-  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
   let target_core = ((1.0 - core_factor) * count.to_double()).to_int().max(0)
-  let planned = (remaining.length() - target_core).max(0)
+  let progress_log = @base.UnbufferedLog::new(LogInfo)
+  let progress = @base.Percent::new(
+    progress_log.log,
+    remaining.length().reinterpret_as_uint(),
+    is_terminal=@sys.stdout_isatty,
+  )
+  {
+    graph,
+    node_data,
+    remaining,
+    heap: make_contractor_heap(),
+    target_core,
+    progress_log,
+    progress,
+    contracted: 0U,
+    appended: 0UL,
+    updated: 0UL,
+    dropped: 0UL,
+  }
+}
+
+///|
+fn Contraction::report_plan(self : Contraction) -> Unit {
+  let count = self.graph.get_number_of_nodes()
+  let target_core = self.target_core
+  let planned = (self.remaining.length() - target_core).max(0)
   let contract_percent = Float::from_int(planned) / Float::from_int(count)
   let core_percent = Float::from_int(target_core) / Float::from_int(count)
   @base.Log::new(LogInfo)
@@ -271,138 +343,218 @@ pub fn contract_graph(
     "will leave \{target_core} core nodes (\{core_percent.to_double() * 100.0}%) nodes...",
   )
   .flush()
-  let progress_log = @base.UnbufferedLog::new(LogInfo)
-  let progress = @base.Percent::new(
-    progress_log.log,
-    remaining.length().reinterpret_as_uint(),
-    is_terminal=@sys.stdout_isatty,
-  )
-  let mut contracted = 0U
-  let mut appended = 0UL
-  let mut updated = 0UL
-  let mut dropped = 0UL
-  while remaining.length() > target_core {
-    let slots_before = graph.slot_count.to_uint64()
-    if slots_before >= edge_list_compaction_threshold {
-      let timer = @bench.monotonic_clock_start()
-      graph.compact()
-      let slots = graph.slot_count.to_uint64()
-      @base.Log::new(LogInfo)
-      .write(
-        "compacted edge list from \{slots_before} to \{slots} edges in \{(@bench.monotonic_clock_end(timer) / 1000.0)}ms",
+}
+
+///|
+fn Contraction::compact_if_needed(
+  self : Contraction,
+  edge_list_compaction_threshold : UInt64,
+) -> Unit raise @base.Exception {
+  let graph = self.graph
+  let slots_before = graph.slot_count.to_uint64()
+  if slots_before >= edge_list_compaction_threshold {
+    let timer = @bench.monotonic_clock_start()
+    graph.compact()
+    let slots = graph.slot_count.to_uint64()
+    @base.Log::new(LogInfo)
+    .write(
+      "compacted edge list from \{slots_before} to \{slots} edges in \{(@bench.monotonic_clock_end(timer) / 1000.0)}ms",
+    )
+    .flush()
+    if slots >= edge_list_compaction_threshold {
+      raise @base.exception(
+        "There are too many edges: \{slots} of them are live and cannot be compacted away, which leaves only \{EDGE_LIST_LIMIT - slots} of the \{EDGE_LIST_LIMIT} slots an edge index can address free. That is not enough headroom to keep contracting, so this graph has to be split into smaller parts",
       )
-      .flush()
-      if slots >= edge_list_compaction_threshold {
-        raise @base.exception(
-          "There are too many edges: \{slots} of them are live and cannot be compacted away, which leaves only \{EDGE_LIST_LIMIT - slots} of the \{EDGE_LIST_LIMIT} slots an edge index can address free. That is not enough headroom to keep contracting, so this graph has to be split into smaller parts",
-        )
-      }
     }
-    let independent : Array[@base.NodeID] = []
-    let inserted : Array[ContractorEdge] = []
-    for node in remaining {
-      if is_node_independent(graph, node, node_data.priorities) {
-        independent.push(node)
-        let stats = ContractionStats::{
-          edges_deleted_count: 0,
-          edges_added_count: 0,
-          original_edges_deleted_count: 0,
-          original_edges_added_count: 0,
-        }
-        contract_node(graph, node, heap, node_data, false, inserted, stats)
-      }
-    }
-    if independent.length() == 0 {
-      break
-    }
+  }
+}
+
+///|
+fn Contraction::apply_round(
+  self : Contraction,
+  independent : Array[@base.NodeID],
+  inserted : Array[ContractorEdge],
+) -> Unit raise @base.Exception {
+  let { graph, node_data, remaining, target_core, .. } = self
+  for node in independent {
+    node_data.is_core[node.to_int()] = false
+  }
+  remaining.retain(node => node_data.is_core[node.to_int()])
+  if remaining.length() > target_core {
     for node in independent {
-      node_data.is_core[node.to_int()] = false
+      post_process(graph, node, node_data)
     }
-    remaining.retain(node => node_data.is_core[node.to_int()])
-    if remaining.length() > target_core {
-      for node in independent {
-        post_process(graph, node, node_data)
+  }
+  inserted.sort_by((left, right) => {
+    if left.source != right.source {
+      left.source.compare(right.source)
+    } else {
+      left.target.compare(right.target)
+    }
+  })
+  for edge in inserted {
+    let slots = graph.slots
+    let forward = if edge.data.forward { FORWARD_FLAG } else { 0 }
+    let backward = if edge.data.backward { BACKWARD_FLAG } else { 0 }
+    let shortcut_flags = SHORTCUT_FLAG | forward | backward
+    let mut found = -1
+    for index in graph.begin_edges(edge.source)..<graph.end_edges(edge.source) {
+      if slots.targets[index] == edge.target &&
+        slots.flags[index] == shortcut_flags {
+        found = index
+        break
       }
     }
-    inserted.sort_by((left, right) => {
-      if left.source != right.source {
-        left.source.compare(right.source)
+    if found >= 0 {
+      if edge.data.weight.value() < slots.weights[found] {
+        slots.store_data(found, edge.data)
+        self.updated += 1
       } else {
-        left.target.compare(right.target)
+        self.dropped += 1
       }
-    })
-    for edge in inserted {
-      let slots = graph.slots
-      let forward = if edge.data.forward { FORWARD_FLAG } else { 0 }
-      let backward = if edge.data.backward { BACKWARD_FLAG } else { 0 }
-      let shortcut_flags = SHORTCUT_FLAG | forward | backward
-      let mut found = -1
-      for index in graph.begin_edges(edge.source)..<graph.end_edges(edge.source) {
-        if slots.targets[index] == edge.target &&
-          slots.flags[index] == shortcut_flags {
-          found = index
-          break
-        }
-      }
-      if found >= 0 {
-        if edge.data.weight.value() < slots.weights[found] {
-          slots.store_data(found, edge.data)
-          updated += 1
-        } else {
-          dropped += 1
-        }
-      } else {
-        graph.insert_edge(edge)
-        appended += 1
-      }
+    } else {
+      graph.insert_edge(edge)
+      self.appended += 1
     }
-    if remaining.length() > target_core {
-      for node in independent {
-        for neighbour in get_neighbours(graph, node) {
-          let index = neighbour.to_int()
-          if node_data.is_core[index] && node_data.is_contractible[index] {
-            let stats = ContractionStats::{
-              edges_deleted_count: 0,
-              edges_added_count: 0,
-              original_edges_deleted_count: 0,
-              original_edges_added_count: 0,
-            }
-            contract_node(graph, neighbour, heap, node_data, true, [], stats)
-            node_data.priorities[index] = evaluate_node_priority(
-              stats,
-              node_data.depths[index],
+  }
+  self.contracted += independent.length().reinterpret_as_uint()
+  self.progress.print_status(self.contracted)
+}
+
+///|
+fn Contraction::update_neighbours(
+  self : Contraction,
+  independent : Array[@base.NodeID],
+  workers : Int32,
+) -> Array[@base.NodeID] {
+  let neighbours = []
+  if self.remaining.length() > self.target_core {
+    let { graph, node_data, heap, .. } = self
+    for node in independent {
+      for neighbour in get_neighbours(graph, node) {
+        let index = neighbour.reinterpret_as_int()
+        if node_data.is_core[index] && node_data.is_contractible[index] {
+          if workers > 1 && self.remaining.length() >= MIN_PARALLEL_FILTER_NODES {
+            neighbours.push(neighbour)
+          } else {
+            node_data.priorities[index] = simulate_priority(
+              graph, neighbour, heap, node_data,
             )
           }
         }
       }
     }
-    contracted += independent.length().reinterpret_as_uint()
-    progress.print_status(contracted)
   }
-  progress_log.flush()
+  neighbours
+}
+
+///|
+fn Contraction::finish(self : Contraction, priority_time : Double) -> Unit {
+  self.progress_log.flush()
   let renumber_timer = @bench.monotonic_clock_start()
-  graph.compact()
+  self.graph.compact()
   let renumber_time = @bench.monotonic_clock_end(renumber_timer) / 1000.0
   @base.Log::new(LogInfo)
   .write("node priorities initialized in \{priority_time}ms")
   .flush()
   @base.Log::new(LogInfo)
   .write(
-    "edges appended: \{appended}, shortcut duplicates: \{updated} updated in place, \{dropped} dropped",
+    "edges appended: \{self.appended}, shortcut duplicates: \{self.updated} updated in place, \{self.dropped} dropped",
   )
   .flush()
   @base.Log::new(LogInfo)
   .write("graph renumbered in \{renumber_time}ms")
   .flush()
-  node_data.is_core
+}
+
+///|
+fn run_contractions(
+  contractions : Array[Contraction],
+  workers : Int32,
+  edge_list_compaction_threshold : UInt64,
+) -> Unit raise @base.Exception {
+  @base.Log::new(LogInfo).write("initializing node priorities...").flush()
+  let priority_timer = @bench.monotonic_clock_start()
+  update_priorities(
+    contractions.map(contraction => {
+      contraction,
+      nodes: contraction.remaining,
+    }),
+    workers,
+  )
+  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
+  let active = []
+  for contraction in contractions {
+    contraction.report_plan()
+    if contraction.remaining.length() > contraction.target_core {
+      active.push(contraction)
+    }
+  }
+  while !active.is_empty() {
+    for contraction in active {
+      contraction.compact_if_needed(edge_list_compaction_threshold)
+    }
+    let results = contract_rounds(active, workers)
+    let updates = []
+    let next = []
+    for index, contraction in active {
+      let (independent, inserted) = results[index]
+      if independent.is_empty() {
+        continue
+      }
+      contraction.apply_round(independent, inserted)
+      if contraction.remaining.length() > contraction.target_core {
+        let nodes = contraction.update_neighbours(independent, workers)
+        if !nodes.is_empty() {
+          updates.push({ contraction, nodes, })
+        }
+        next.push(contraction)
+      }
+    }
+    update_priorities(updates, workers)
+    active.clear()
+    active.append(next)
+  }
+  for contraction in contractions {
+    contraction.finish(priority_time)
+  }
+}
+
+///|
+/// A worker budget of one runs all contraction phases in the calling process.
+pub fn contract_graph(
+  graph : ContractorGraph,
+  node_is_uncontracted~ : Array[Bool] = [],
+  node_is_contractible~ : Array[Bool] = [],
+  core_factor~ : Double = 1.0,
+  edge_list_compaction_threshold~ : UInt64 = DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+  workers~ : Int32 = 1,
+) -> Array[Bool] raise @base.Exception {
+  let count = graph.get_number_of_nodes()
+  let is_core = if node_is_uncontracted.is_empty() {
+    Array::make(count, true)
+  } else {
+    node_is_uncontracted.copy()
+  }
+  let is_contractible = if node_is_contractible.is_empty() {
+    Array::make(count, true)
+  } else {
+    node_is_contractible
+  }
+  let contraction = Contraction::new(
+    graph, is_core, is_contractible, core_factor,
+  )
+  run_contractions([contraction], workers, edge_list_compaction_threshold)
+  contraction.node_data.is_core
 }
 
 ///|
 pub fn contract_full_graph(
   graph : ContractorGraph,
+  workers~ : Int32 = 1,
 ) -> GraphAndFilter raise @base.Exception {
   let owned = graph.filter(_ => true)
-  ignore(contract_graph(owned))
+  ignore(contract_graph(owned, workers~))
   let edges : Array[@ch_data.QueryEdge] = to_edges(owned)
   let filter = Array::make(edges.length(), true)
   (
@@ -415,10 +567,11 @@ pub fn contract_full_graph(
 pub fn contract_excludable_graph(
   graph : ContractorGraph,
   filters : Array[Array[Bool]],
+  workers~ : Int32 = 1,
 ) -> GraphAndFilter raise @base.Exception {
   let node_count = graph.get_number_of_nodes()
   if filters.length() == 1 && filters[0].all(value => value) {
-    return contract_full_graph(graph)
+    return contract_full_graph(graph, workers~)
   }
   let always_allowed = Array::make(node_count, true)
   for filter in filters {
@@ -431,6 +584,7 @@ pub fn contract_excludable_graph(
     shared,
     node_is_contractible=always_allowed,
     core_factor=(0.9F : Float).to_double(),
+    workers~,
   )
   let converted : Array[@ch_data.QueryEdge] = to_edges(shared)
   converted.retain(edge => {
@@ -445,20 +599,9 @@ pub fn contract_excludable_graph(
   let shared_core = shared.filter(node => {
     is_shared_core[node.reinterpret_as_int()]
   })
-  for filter in filters {
-    let filtered_core = shared_core.filter(node => {
-      filter[node.reinterpret_as_int()]
-    })
-    ignore(
-      contract_graph(
-        filtered_core,
-        node_is_uncontracted=is_shared_core,
-        node_is_contractible=is_shared_core,
-      ),
-    )
-    let edges : Array[@ch_data.QueryEdge] = to_edges(filtered_core)
-    container.merge(edges)
-  }
+  contract_filtered_cores(
+    shared_core, is_shared_core, filters, container, workers,
+  )
   (
     make_query_graph(node_count.reinterpret_as_uint(), container.edges),
     container.make_edge_filters(),
