@@ -6,6 +6,7 @@ import {
 }
 
 import {
+  "moonbitlang/core/bench",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",
@@ -36,6 +37,8 @@ options(
     "platform_info_portable.mbt": [ "not", "native" ],
     "hardware_concurrency_native.mbt": [ "native" ],
     "hardware_concurrency_portable.mbt": [ "not", "native" ],
+    "fork_join_native.mbt": [ "native" ],
+    "fork_join_portable.mbt": [ "not", "native" ],
     "routed_signals_native.mbt": [ "native" ],
     "routed_signals_native_wbtest.mbt": [ "native" ],
     "routed_signals_portable.mbt": [ "not", "native" ],
@@ -52,6 +55,7 @@ options(
     "vfs_portable.mbt": [ "not", "native" ],
     "portable_test.mbt": [ "not", "native" ],
     "hardware_concurrency_native_test.mbt": [ "native" ],
+    "fork_join_native_test.mbt": [ "native" ],
     "vfs_native_test.mbt": [ "native" ],
   },
   "native-stub": [
@@ -68,5 +72,6 @@ options(
     "sysv_shm_stub.c",
     "fsutil_stub.c",
     "file_lock_stub.c",
+    "fork_join_stub.c",
   ],
 )

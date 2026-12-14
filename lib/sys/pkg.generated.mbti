@@ -24,6 +24,8 @@ pub fn fileio_write(Int32, Bytes, Int64) -> Int64 raise
 
 pub fn flush_stdout() -> Unit
 
+pub fn fork_join(Int32, ForkJoinBuffer, workers? : Int32, (Int32, Int32, ForkJoinBuffer) -> Unit raise) -> Unit raise
+
 pub fn fs_absolute(String) -> String raise
 
 pub fn fs_getenv(String) -> String?
@@ -164,6 +166,20 @@ pub fn FileLock::lock(Self) -> Unit raise
 pub fn FileLock::open(String) -> Self raise
 pub fn FileLock::try_lock(Self) -> Bool raise
 pub fn FileLock::unlock(Self) -> Unit raise
+
+pub struct ForkJoinBuffer {
+  // private fields
+}
+pub fn ForkJoinBuffer::close(Self) -> Unit raise
+pub fn ForkJoinBuffer::get_bytes(Self, Int32, Int32, Int32) -> Bytes raise
+pub fn ForkJoinBuffer::get_double(Self, Int32, offset? : Int32) -> Double raise
+pub fn ForkJoinBuffer::get_int(Self, Int32, offset? : Int32) -> Int32 raise
+pub fn ForkJoinBuffer::get_int64(Self, Int32, offset? : Int32) -> Int64 raise
+pub fn ForkJoinBuffer::new(Int32, Int32) -> Self raise
+pub fn ForkJoinBuffer::set_bytes(Self, Int32, Int32, Bytes) -> Unit raise
+pub fn ForkJoinBuffer::set_double(Self, Int32, Double, offset? : Int32) -> Unit raise
+pub fn ForkJoinBuffer::set_int(Self, Int32, Int32, offset? : Int32) -> Unit raise
+pub fn ForkJoinBuffer::set_int64(Self, Int32, Int64, offset? : Int32) -> Unit raise
 
 pub(all) struct LocalTime {
   year : Int32
