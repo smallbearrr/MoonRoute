@@ -68,6 +68,12 @@ fn inflate_raw(
 priv struct Huffman {
   lengths : Array[Int32]
   codes : Array[Int32]
+  counts : Array[Int32]
+  first_codes : Array[Int32]
+  first_symbols : Array[Int32]
+  symbols : Array[Int32]
+  lookup_symbols : Array[Int32]
+  lookup_lengths : Array[Int32]
   max_length : Int32
 }
 
@@ -84,21 +90,66 @@ fn make_huffman(lengths : Array[Int32]) -> Huffman {
       }
     }
   }
-  let next_codes = Array::make(16, 0)
+  let first_codes = Array::make(16, 0)
+  let first_symbols = Array::make(16, 0)
   let mut code = 0
+  let mut symbol_offset = 0
   for bits in 1..<=15 {
     code = (code + counts[bits - 1]) << 1
-    next_codes[bits] = code
+    first_codes[bits] = code
+    first_symbols[bits] = symbol_offset
+    symbol_offset += counts[bits]
   }
+  let symbols = Array::make(symbol_offset, 0)
   let codes = Array::make(lengths.length(), 0)
+  let next_codes = first_codes.copy()
   for symbol in 0..<lengths.length() {
     let length = lengths[symbol]
     if length > 0 {
+      let offset = first_symbols[length] +
+        next_codes[length] -
+        first_codes[length]
+      symbols[offset] = symbol
       codes[symbol] = next_codes[length]
       next_codes[length] += 1
     }
   }
-  { lengths, codes, max_length, }
+  let lookup_symbols = Array::make(1 << 9, -1)
+  let lookup_lengths = Array::make(1 << 9, 0)
+  for length in 1..<=9 {
+    let first = first_codes[length]
+    let offset = first_symbols[length]
+    for rank in 0..<counts[length] {
+      let reversed = reverse_code(first + rank, length)
+      let symbol = symbols[offset + rank]
+      let mut index = reversed
+      while index < lookup_symbols.length() {
+        lookup_symbols[index] = symbol
+        lookup_lengths[index] = length
+        index += 1 << length
+      }
+    }
+  }
+  {
+    lengths,
+    codes,
+    counts,
+    first_codes,
+    first_symbols,
+    symbols,
+    lookup_symbols,
+    lookup_lengths,
+    max_length,
+  }
+}
+
+///|
+fn reverse_code(code : Int32, length : Int32) -> Int32 {
+  let mut reversed = 0
+  for bit in 0..<length {
+    reversed = (reversed << 1) | ((code >> bit) & 1)
+  }
+  reversed
 }
 
 ///|
@@ -107,13 +158,23 @@ fn decode_symbol(
   tree : Huffman,
   message : String,
 ) -> Int32 raise InflateError {
+  let available = reader.available_bits()
+  let peek_count = if available < 9 { available } else { 9 }
+  let peeked = reader.peek_bits(peek_count)
+  let index = peeked
+  let symbol = tree.lookup_symbols[index]
+  let lookup_length = tree.lookup_lengths[index]
+  if symbol >= 0 && lookup_length <= available {
+    reader.skip_bits(lookup_length)
+    return symbol
+  }
   let mut code = 0
   for length in 1..<=tree.max_length {
     code = (code << 1) | reader.read_bits(1)
-    for symbol in 0..<tree.lengths.length() {
-      if tree.lengths[symbol] == length && tree.codes[symbol] == code {
-        return symbol
-      }
+    let first = tree.first_codes[length]
+    let offset = code - first
+    if offset >= 0 && offset < tree.counts[length] {
+      return tree.symbols[tree.first_symbols[length] + offset]
     }
   }
   raise InflateError(message)
@@ -464,17 +525,64 @@ fn BitReader::read_bits(
   self : BitReader,
   count : Int32,
 ) -> Int32 raise InflateError {
-  if self.bit_position + count > self.data.length() * 8 {
+  if count > self.available_bits() {
     raise InflateError("unexpected end of input")
   }
   let mut value = 0
-  for bit in 0..<count {
-    let position = self.bit_position + bit
+  let mut remaining = count
+  let mut output_shift = 0
+  while remaining > 0 {
+    let position = self.bit_position + output_shift
+    let bit_offset = position % 8
+    let take = if remaining < 8 - bit_offset {
+      remaining
+    } else {
+      8 - bit_offset
+    }
+    let mask = (1 << take) - 1
     let byte = self.data[position / 8].to_int()
-    value = value | (((byte >> (position % 8)) & 1) << bit)
+    value = value | (((byte >> bit_offset) & mask) << output_shift)
+    output_shift += take
+    remaining -= take
   }
   self.bit_position += count
   value
+}
+
+///|
+fn BitReader::available_bits(self : BitReader) -> Int32 {
+  self.data.length() * 8 - self.bit_position
+}
+
+///|
+fn BitReader::peek_bits(self : BitReader, count : Int32) -> Int32 {
+  let mut value = 0
+  let mut remaining = if count < self.available_bits() {
+    count
+  } else {
+    self.available_bits()
+  }
+  let mut output_shift = 0
+  while remaining > 0 {
+    let position = self.bit_position + output_shift
+    let bit_offset = position % 8
+    let take = if remaining < 8 - bit_offset {
+      remaining
+    } else {
+      8 - bit_offset
+    }
+    let mask = (1 << take) - 1
+    let byte = self.data[position / 8].to_int()
+    value = value | (((byte >> bit_offset) & mask) << output_shift)
+    output_shift += take
+    remaining -= take
+  }
+  value
+}
+
+///|
+fn BitReader::skip_bits(self : BitReader, count : Int32) -> Unit {
+  self.bit_position += count
 }
 
 ///|
