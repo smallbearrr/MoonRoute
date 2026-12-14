@@ -68,15 +68,22 @@ fn BaseAPI::waypoint_name(
 }
 
 ///|
+fn BaseAPI::waypoint_segment_hint(
+  self : BaseAPI,
+) -> @engine_datafacade.SegmentHint {
+  // The default segment payload has the required size.
+  try! @engine_datafacade.SegmentHint::new(
+    data_checksum=self.facade.get_check_sum(),
+  )
+}
+
+///|
 fn BaseAPI::waypoint_hint(
   self : BaseAPI,
   candidate_count : Int32,
 ) -> @engine_datafacade.Hint {
   let segment_hints = Array::makei(candidate_count, _ => {
-    // The default segment payload has the required size.
-    try! @engine_datafacade.SegmentHint::new(
-      data_checksum=self.facade.get_check_sum(),
-    )
+    self.waypoint_segment_hint()
   })
   @engine_datafacade.Hint::new(segment_hints~)
 }
