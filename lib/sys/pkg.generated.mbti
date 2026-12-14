@@ -64,6 +64,8 @@ pub fn mem_alloc_zeroed(Int64) -> Int64 raise
 
 pub fn mem_free(Int64) -> Unit raise
 
+pub fn mimalloc_enable_large_os_pages() -> Unit
+
 pub fn mlockall_current_future() -> Unit raise
 
 pub fn mmap_file_readonly(String) -> (Int64, Int64) raise

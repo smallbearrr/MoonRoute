@@ -131,17 +131,17 @@ fn customize_filtered_metrics(
   workers : UInt32,
 ) -> Array[@mld_data.CellMetric] raise {
   let adapter : PartitionGraphAdapter = { graph, }
-  node_filters.map(filter => {
-    let metric = storage.make_metric()
-    customizer.customize_with_workers(
-      adapter,
-      storage,
-      filter[:],
-      metric,
-      workers,
-    )
-    metric
+  let filtered_metrics : Array[FilteredCellMetric] = node_filters.map(filter => {
+    allowed_nodes: filter[:],
+    metric: storage.make_metric(),
   })
+  customizer.customize_with_workers(
+    adapter,
+    storage,
+    filtered_metrics[:],
+    workers,
+  )
+  filtered_metrics.map(filtered => filtered.metric)
 }
 
 ///|

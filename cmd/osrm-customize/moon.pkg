@@ -6,6 +6,7 @@ import {
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/customize",
   "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/lib/sys",
 }
 
 pkgtype(kind: "executable")
