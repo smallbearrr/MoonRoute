@@ -52,6 +52,7 @@ pub fn LuaScriptingContext::process_way(Self, @osmium.Way, @profile_api.Extracti
 pub struct Sol2ScriptingEnvironment {
   // private fields
 }
+pub fn Sol2ScriptingEnvironment::block_profile(Self) -> @extractor_main.BlockProfile? raise
 pub fn Sol2ScriptingEnvironment::get_class_names(Self) -> Array[String] raise
 pub fn Sol2ScriptingEnvironment::get_excludable_classes(Self) -> Array[Array[String]] raise
 pub fn Sol2ScriptingEnvironment::get_name_suffix_list(Self) -> Array[String] raise

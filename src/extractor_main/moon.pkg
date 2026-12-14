@@ -1,10 +1,12 @@
 import {
+  "moonbitlang/core/buffer",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/area_core",
   "smallbearrr/moonroute/src/area_mesh",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/lib/osmium",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/ebg",
@@ -14,3 +16,7 @@ import {
   "smallbearrr/moonroute/src/restriction_graph",
   "moonbitlang/core/encoding/utf8",
 }
+
+options(
+  targets: { "parallel_profile_native_wbtest.mbt": [ "native" ] },
+)

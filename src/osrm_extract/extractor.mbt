@@ -28,11 +28,15 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
   let driving_side_mode = @extractor_main.parse_mode(config.driving_side_index).unwrap_or(
     @extractor_main.Off,
   )
-  let scripting_environment : &@profile_api.ScriptingEnvironment = @lua_runtime.Sol2ScriptingEnvironment::new(
+  let scripting_environment = @lua_runtime.Sol2ScriptingEnvironment::new(
     config.profile_path,
     config.location_dependent_data_paths,
     driving_side_mode~,
   )
   let extractor = @extractor_main.Extractor::new(config)
-  ignore(extractor.run(scripting_environment))
+  ignore(
+    extractor.run_with_block_profile(scripting_environment, () => {
+      scripting_environment.block_profile()
+    }),
+  )
 }

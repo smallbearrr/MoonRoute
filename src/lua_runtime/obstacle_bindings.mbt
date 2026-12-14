@@ -82,6 +82,7 @@ fn make_obstacle(
 fn bind_obstacles(
   state : @lua.State,
   node : @lua.UserType[@osmium.Node],
+  add : (@osm_ext.ObstacleMap, Int64, @osm_ext.Obstacle) -> Unit,
 ) -> @lua.UserType[@osm_ext.ObstacleMap] {
   let obstacle : @lua.UserType[@osm_ext.Obstacle] = @lua.UserType::new(
     state, "Obstacle",
@@ -111,10 +112,7 @@ fn bind_obstacles(
   )
   map.method("add", (x, args) => {
     let from = node.unwrap(args.value(1))
-    x.emplace_osm(
-      @base.to_alias(from.id.reinterpret_as_uint64()),
-      obstacle.unwrap(args.value(2)),
-    )
+    add(x, from.id, obstacle.unwrap(args.value(2)))
     []
   })
   let signatures = [

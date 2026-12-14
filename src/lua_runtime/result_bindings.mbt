@@ -195,7 +195,7 @@ fn bind_road_classification(
 fn bind_result_node(
   state : @lua.State,
   properties : @model.ProfileProperties,
-  obstacles : @osm_ext.ObstacleMap,
+  add_obstacle : (Int64, @osm_ext.Obstacle) -> Unit,
 ) -> @lua.UserType[@profile_api.ExtractionNode] {
   let node : @lua.UserType[@profile_api.ExtractionNode] = @lua.UserType::new(
     state, "ResultNode",
@@ -207,8 +207,8 @@ fn bind_result_node(
       _ => None
     }
     if (x.node, direction) is (Some(node), Some(direction)) {
-      obstacles.emplace_osm(
-        @base.to_alias(node.id.reinterpret_as_uint64()),
+      add_obstacle(
+        node.id,
         @osm_ext.Obstacle::new(
           @osm_ext.Type::TrafficSignals,
           direction~,
@@ -219,8 +219,8 @@ fn bind_result_node(
   })
   node.property_raw("barrier", _ => @lua.Value::nil(), (x, value) => {
     if x.node is Some(node) && value is Boolean(true) {
-      obstacles.emplace_osm(
-        @base.to_alias(node.id.reinterpret_as_uint64()),
+      add_obstacle(
+        node.id,
         @osm_ext.Obstacle::new(@osm_ext.Type::Barrier, direction=Both),
       )
     }

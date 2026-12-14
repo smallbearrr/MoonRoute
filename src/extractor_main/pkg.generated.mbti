@@ -10,6 +10,7 @@ import {
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/src/profile_api",
 }
 
@@ -19,6 +20,11 @@ pub fn parse_mode(String) -> Mode?
 // Errors
 
 // Types and methods
+pub struct BlockProfile {
+  // private fields
+}
+pub fn BlockProfile::new((@osmium.Buffer) -> (Array[@profile_api.ExtractionWay], Array[(Int64, @osm_ext.Obstacle)]) raise) -> Self
+
 pub(all) enum Classification {
   Yes
   No
@@ -45,6 +51,7 @@ pub struct Extractor {
 }
 pub fn Extractor::new(ExtractorConfig) -> Self
 pub fn Extractor::run(Self, &@profile_api.ScriptingEnvironment) -> Int32 raise
+pub fn Extractor::run_with_block_profile(Self, &@profile_api.ScriptingEnvironment, () -> BlockProfile? raise) -> Int32 raise
 
 pub struct ExtractorCallbacks {
   external_memory : @ebg.ExtractionContainers

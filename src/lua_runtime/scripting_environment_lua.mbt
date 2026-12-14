@@ -29,6 +29,8 @@ pub(all) struct LuaScriptingContext {
   mut last_location_indexes : Array[Int32]
   priv mut objects : LuaObjects?
   priv mut turn_binding : @lua.UserType[@profile_api.ExtractionTurn]?
+  priv mut block_obstacles : Array[(Int64, @osm_ext.Obstacle)]?
+  priv mut checked_block_profile : Bool
 }
 
 ///|
@@ -59,6 +61,8 @@ pub fn LuaScriptingContext::new(
     last_location_indexes: [],
     objects: None,
     turn_binding: None,
+    block_obstacles: None,
+    checked_block_profile: false,
   }
 }
 
@@ -191,7 +195,29 @@ fn LuaScriptingContext::init(
   shared : @profile_api.ScriptingEnvironmentState,
 ) -> Unit raise {
   let state = self.state
-  state.set_file_reader(read_lua_file)
+  let canonical_path = @sys.fs_realpath(file_name)
+  let script_dir = @path.Path(canonical_path).dirname().to_string()
+  let checked_modules : Map[String, Bool] = Map([])
+  let mut known_profile = true
+  let mut checked_entry = false
+  let mut loading_profile = true
+  state.set_file_reader(path => {
+    let source = read_lua_file(path)
+    if loading_profile && known_profile && source is Some(bytes) {
+      if path == file_name {
+        known_profile = matches_block_profile_entry(bytes)
+        checked_entry = known_profile
+      } else {
+        let name = path[:]
+          .strip_prefix(script_dir + "/")
+          .map(name => name.to_owned())
+          .unwrap_or("")
+        known_profile = matches_block_profile_module(name, bytes)
+        checked_modules[name] = true
+      }
+    }
+    source
+  })
   state.set_getenv(@sys.fs_getenv)
   state.set_stdout(bytes => {
     // Flush buffered log lines before writing Lua's bytes to the same stream.
@@ -202,12 +228,11 @@ fn LuaScriptingContext::init(
   bind_helpers(state)
   bind_enums(state)
   let objects = self.get_objects(obstacles=shared.obstacle_map)
-  bind_shared(state, shared, objects)
+  bind_shared(self, shared, objects)
   let props = bind_properties(state)
   let raster = bind_raster(state).wrap(self.raster_sources)
   state.set_global("properties", props.wrap(self.properties))
-  let canonical_path = @sys.fs_realpath(file_name)
-  state.add_script_dir(@path.Path(canonical_path).dirname().to_string()) catch {
+  state.add_script_dir(script_dir) catch {
     error => raise lua_error(error)
   }
   let returned = state.run_file(file_name).get(0).unwrap_or(Nil) catch {
@@ -274,6 +299,10 @@ fn LuaScriptingContext::init(
   self.has_way_function = is_lua_callable(state, self.way_function)
   self.has_segment_function = is_lua_callable(state, self.segment_function)
   self.has_relation_function = is_lua_callable(state, self.relation_function)
+  loading_profile = false
+  self.checked_block_profile = known_profile &&
+    checked_entry &&
+    checked_modules.length() == block_profile_modules.length()
 }
 
 ///|
@@ -302,7 +331,13 @@ fn LuaScriptingContext::call(
   args : Array[@lua.Value],
 ) -> Array[@lua.Value] raise @base.Exception {
   self.state.call(callback, args) catch {
-    error => raise lua_error(error)
+    error => {
+      if self.block_obstacles is Some(_) {
+        // The parent replays the affected batch and reports Lua diagnostics.
+        raise @base.exception(error.message())
+      }
+      raise lua_error(error)
+    }
   }
 }
 
@@ -576,21 +611,14 @@ pub fn Sol2ScriptingEnvironment::process_elements(
   for item in buffer.iter() {
     match item {
       Node(node) => {
-        if ctx.has_node_function &&
-          (node.tags.size() > 0 || ctx.properties.call_tagless_node_function) {
-          let result = @profile_api.ExtractionNode::{ node: Some(node), }
-          ctx.process_node(node, result, self.shared.relations_stash)
-        }
+        ctx.evaluate_node(node, self.shared.relations_stash)
         // The result carries the node only while writing obstacles in Lua.
         results.resulting_nodes.push((node, empty_node_result))
       }
-      Way(way) => {
-        let result = @profile_api.ExtractionWay::new()
-        if ctx.has_way_function {
-          ctx.process_way(way, result, self.shared.relations_stash)
-        }
-        results.resulting_ways.push((way, result))
-      }
+      Way(way) =>
+        results.resulting_ways.push(
+          (way, ctx.evaluate_way(way, self.shared.relations_stash)),
+        )
       Relation(relation) => {
         let restrictions = restriction_parser.try_parse(relation)
         if !restrictions.is_empty() {
