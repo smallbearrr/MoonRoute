@@ -8,6 +8,112 @@ async fn make_profile_test_dir(name : String) -> String {
 }
 
 ///|
+async test "node profile records obstacles while processing the node result" {
+  let dir = make_profile_test_dir("node-result-obstacles")
+  defer @fs.remove(dir, recursive=true)
+  let file = dir + "/profile.lua"
+  let script =
+    #|api_version = 4
+    #|return {
+    #|  setup = function() return {} end,
+    #|  process_node = function(_, _, result)
+    #|    result.barrier = true
+    #|    result.traffic_lights = true
+    #|  end,
+    #|}
+  @fs.write_text(file, script)
+  let environment = @lua_runtime.Sol2ScriptingEnvironment::new(file, [])
+  let buffer = @osmium.Buffer::new()
+  ignore(buffer.add_node(id=10L, tags=[("barrier", "bollard")]))
+  ignore(buffer.add_node(id=11L))
+  ignore(buffer.add_node(id=12L, tags=[("highway", "traffic_signals")]))
+  let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+  environment.process_elements(
+    results,
+    @profile_api.RestrictionParser::new(false, false, []),
+    @profile_api.ManeuverOverrideRelationParser::new(),
+  )
+  assert_eq(results.resulting_nodes.map(entry => entry.0.id), [10L, 11L, 12L])
+  assert_true(results.resulting_nodes.all(entry => entry.1.node is None))
+
+  let obstacles = environment.state().obstacle_map
+  obstacles.fixupNodes([
+    @base.to_alias(10UL),
+    @base.to_alias(11UL),
+    @base.to_alias(12UL),
+  ])
+  obstacles.sort()
+  assert_true(
+    obstacles.any_for(
+      @base.SPECIAL_NODEID,
+      0U,
+      type_filter=@osm_ext.Type::Barrier,
+    ),
+  )
+  assert_true(
+    obstacles.any_for(
+      @base.SPECIAL_NODEID,
+      2U,
+      type_filter=@osm_ext.Type::TrafficSignals,
+    ),
+  )
+  assert_true(
+    obstacles.any_for(
+      @base.SPECIAL_NODEID,
+      1U,
+      type_filter=@osm_ext.Type::Barrier,
+    ),
+  )
+}
+
+///|
+async test "node userdata saved by Lua keeps its original node" {
+  let dir = make_profile_test_dir("saved-node-userdata")
+  defer @fs.remove(dir, recursive=true)
+  let file = dir + "/profile.lua"
+  let script =
+    #|api_version = 4
+    #|return {
+    #|  setup = function() return {} end,
+    #|  process_node = function(_, node, result)
+    #|    if previous and previous:id() ~= node:id() then
+    #|      result.barrier = true
+    #|    end
+    #|    previous = node
+    #|  end,
+    #|}
+  @fs.write_text(file, script)
+  let environment = @lua_runtime.Sol2ScriptingEnvironment::new(file, [])
+  let buffer = @osmium.Buffer::new()
+  ignore(buffer.add_node(id=10L, tags=[("highway", "crossing")]))
+  ignore(buffer.add_node(id=12L, tags=[("highway", "crossing")]))
+  let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+  environment.process_elements(
+    results,
+    @profile_api.RestrictionParser::new(false, false, []),
+    @profile_api.ManeuverOverrideRelationParser::new(),
+  )
+
+  let obstacles = environment.state().obstacle_map
+  obstacles.fixupNodes([@base.to_alias(10UL), @base.to_alias(12UL)])
+  obstacles.sort()
+  assert_false(
+    obstacles.any_for(
+      @base.SPECIAL_NODEID,
+      0U,
+      type_filter=@osm_ext.Type::Barrier,
+    ),
+  )
+  assert_true(
+    obstacles.any_for(
+      @base.SPECIAL_NODEID,
+      1U,
+      type_filter=@osm_ext.Type::Barrier,
+    ),
+  )
+}
+
+///|
 async test "relation queries expose Lua containers to profile callbacks" {
   let dir = make_profile_test_dir("relation-queries")
   defer @fs.remove(dir, recursive=true)
