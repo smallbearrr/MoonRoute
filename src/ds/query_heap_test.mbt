@@ -18,6 +18,19 @@ test "heap node weight is writable by the caller" {
 }
 
 ///|
+test "equal weights retain insertion order" {
+  let heap : @ds.QueryHeap[Int32, Int32, Unit] = @ds.QueryHeap::new(4)
+  heap.insert(3, 1, ())
+  heap.insert(1, 1, ())
+  heap.insert(0, 1, ())
+  heap.insert(2, 1, ())
+  inspect(
+    [heap.delete_min(), heap.delete_min(), heap.delete_min(), heap.delete_min()],
+    content="[3, 1, 0, 2]",
+  )
+}
+
+///|
 test "two-level storage is selectable and clears only the sparse slots" {
   let storage : @ds.TwoLevelStorage[UInt32] = @ds.TwoLevelStorage::new(100, 10)
   let heap : @ds.QueryHeap[UInt32, Int32, Unit] = @ds.QueryHeap::new_with_index_storage(

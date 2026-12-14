@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/builtin",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/lib/geometry",
@@ -8,6 +9,10 @@ import {
   "moonbitlang/core/int",
   "moonbitlang/core/json",
 }
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
 
 options(
   targets: { "timezoner_native_test.mbt": [ "native" ] },

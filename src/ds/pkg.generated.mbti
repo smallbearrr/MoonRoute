@@ -372,9 +372,6 @@ pub fn FixedGroupBlock::read_refrenced_block(Self, BlockReference, UInt32, Array
 pub fn FixedGroupBlock::write_block_prefix(Self, ArrayView[UInt32], Int32, Int32) -> Array[Byte] raise @base.Exception
 pub fn FixedGroupBlock::write_block_reference(Self, UInt64) -> (BlockReference, UInt64) raise @base.Exception
 
-#derive(Compare, Eq)
-type HeapData[Weight]
-
 pub(all) struct HeapNode[NodeID, Weight, Data] {
   mut handle : Int32
   node : NodeID
@@ -435,14 +432,10 @@ pub fn[T] Iterator::set(Self[T], T) -> Unit
 pub fn[T] Iterator::value(Self[T]) -> T
 pub impl[T] Eq for Iterator[T]
 
-pub struct LinearHashCell[K, V] {
-  timestamp : UInt32
-  key : K
-  value : @ref.Ref[V]
-}
-
 pub struct LinearHashStorage[K, V] {
-  cells : FixedArray[LinearHashCell[K, V]?]
+  timestamps : FixedArray[UInt32]
+  keys : UninitializedArray[K]
+  values : UninitializedArray[V]
   mask : Int32
   missing : V
   mut timestamp : UInt32
@@ -451,7 +444,7 @@ pub struct LinearHashStorage[K, V] {
 pub fn[K : Eq + Hash, V] LinearHashStorage::at(Self[K, V], K) -> V
 pub fn[K, V] LinearHashStorage::clear(Self[K, V]) -> Unit
 pub fn[K : Eq + Hash, V] LinearHashStorage::contains(Self[K, V], K) -> Bool
-pub fn[K : Eq + Hash, V] LinearHashStorage::get_or_insert(Self[K, V], K) -> @ref.Ref[V]?
+pub fn[K : Eq + Hash, V] LinearHashStorage::get_or_insert(Self[K, V], K) -> Int32
 pub fn[K, V] LinearHashStorage::new(Int32, V) -> Self[K, V]
 pub fn[K : Eq + Hash, V] LinearHashStorage::peek_index(Self[K, V], K) -> V
 #alias("_[_]=_")
@@ -597,11 +590,14 @@ pub impl[T] Compare for PackedVectorReverseIterator[T]
 pub impl[T] Eq for PackedVectorReverseIterator[T]
 
 pub struct QueryHeap[NodeID, Weight, Data] {
-  nodes : Array[HeapNode[NodeID, Weight, Data]]
-  heap : DAryHeap[HeapData[Weight]]
+  nodes : Array[NodeID]
+  weights : Array[Weight]
+  data : Array[Data]
+  handles : Array[Int32]
+  heap : Array[Int32]
   indices : QueryHeapIndexStorage[NodeID]
 }
-pub fn[NodeID, Weight, Data] QueryHeap::check_invariants(Self[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::check_invariants(Self[NodeID, Weight, Data]) -> Unit
 pub fn[NodeID, Weight, Data] QueryHeap::clear(Self[NodeID, Weight, Data]) -> Unit
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key(Self[NodeID, Weight, Data], NodeID, Weight) -> Unit
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_heap_node(Self[NodeID, Weight, Data], HeapNode[NodeID, Weight, Data]) -> Unit
