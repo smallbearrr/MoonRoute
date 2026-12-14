@@ -19,13 +19,11 @@ pub fn isSubset(lhs : ClassData, rhs : ClassData) -> Bool {
 
 ///|
 pub fn getClassIndexes(data : ClassData) -> Array[Int32] {
-  let values = []
-  for index = 0; index < 8; index = index + 1 {
-    if (data & (1 << index).to_byte()) != 0 {
-      values.push(index)
-    }
+  let indexes = []
+  for bit = @base.make_bit_range(data).begin(); !bit.is_end(); bit = bit.next() {
+    indexes.push(bit.value())
   }
-  values
+  indexes
 }
 
 ///|
