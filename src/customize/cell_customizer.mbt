@@ -46,9 +46,38 @@ pub fn[Graph : CustomizerGraph] CellCustomizer::customize(
   level : @base.LevelID,
   id : @base.CellID,
 ) -> Unit {
+  self.customize_rows(graph, heap, cells, allowed_nodes, metric, level, id, (
+    cell,
+    source,
+    _,
+  ) => {
+    let weights = cell.get_out_weight(source)
+    let durations = cell.get_out_duration(source)
+    let distances = cell.get_out_distance(source)
+    for index, destination in cell.get_destination_nodes() {
+      let (weight, duration, distance) = cell_values(heap, destination)
+      weights[index] = weight
+      durations[index] = duration
+      distances[index] = distance
+    }
+  })
+}
+
+///|
+fn[Graph : CustomizerGraph] CellCustomizer::customize_rows(
+  self : CellCustomizer,
+  graph : Graph,
+  heap : Heap,
+  cells : @mld_data.CellStorage,
+  allowed_nodes : ArrayView[Bool],
+  metric : @mld_data.CellMetric,
+  level : @base.LevelID,
+  id : @base.CellID,
+  write_row : (@mld_data.Cell, @base.NodeID, Int32) -> Unit raise?,
+) -> Unit raise? {
   let cell = cells.get_cell(metric, level, id)
   let destinations = cell.get_destination_nodes()
-  for source in cell.get_source_nodes() {
+  for row, source in cell.get_source_nodes() {
     if !allowed_nodes[source.reinterpret_as_int()] {
       continue
     }
@@ -82,28 +111,22 @@ pub fn[Graph : CustomizerGraph] CellCustomizer::customize(
       )
       destinations_set.remove(node)
     }
-    let weights = cell.get_out_weight(source)
-    let durations = cell.get_out_duration(source)
-    let distances = cell.get_out_distance(source)
-    for index in 0..<destinations.length() {
-      let destination = destinations[index]
-      let inserted = heap.was_inserted(destination)
-      weights[index] = if inserted {
-        heap.get_key(destination)
-      } else {
-        @base.invalid_edge_weight
-      }
-      durations[index] = if inserted {
-        heap.get_data(destination).duration
-      } else {
-        @base.maximal_edge_duration
-      }
-      distances[index] = if inserted {
-        heap.get_data(destination).distance
-      } else {
-        @base.invalid_edge_distance
-      }
-    }
+    write_row(cell, source, row)
+  }
+}
+
+///|
+fn cell_values(
+  heap : Heap,
+  destination : @base.NodeID,
+) -> (@base.EdgeWeight, @base.EdgeDuration, @base.EdgeDistance) {
+  if heap.was_inserted(destination) {
+    let data = heap.get_data(destination)
+    (heap.get_key(destination), data.duration, data.distance)
+  } else {
+    (
+      @base.invalid_edge_weight, @base.maximal_edge_duration, @base.invalid_edge_distance,
+    )
   }
 }
 
@@ -121,17 +144,33 @@ pub fn[Graph : CustomizerGraph] CellCustomizer::customize_all(
     let number_of_cells = self.partition
       .get_number_of_cells(level_id)
       .reinterpret_as_int()
-    for id in 0..<number_of_cells {
-      self.customize(
-        graph,
-        heap,
-        cells,
-        allowed_nodes,
-        metric,
-        level_id,
-        id.reinterpret_as_uint(),
-      )
-    }
+    self.customize_level(
+      graph, heap, cells, allowed_nodes, metric, level_id, number_of_cells,
+    )
+  }
+}
+
+///|
+fn[Graph : CustomizerGraph] CellCustomizer::customize_level(
+  self : CellCustomizer,
+  graph : Graph,
+  heap : Heap,
+  cells : @mld_data.CellStorage,
+  allowed_nodes : ArrayView[Bool],
+  metric : @mld_data.CellMetric,
+  level : @base.LevelID,
+  number_of_cells : Int32,
+) -> Unit {
+  for id in 0..<number_of_cells {
+    self.customize(
+      graph,
+      heap,
+      cells,
+      allowed_nodes,
+      metric,
+      level,
+      id.reinterpret_as_uint(),
+    )
   }
 }
 

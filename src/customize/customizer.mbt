@@ -128,6 +128,7 @@ fn customize_filtered_metrics(
   storage : @mld_data.CellStorage,
   customizer : CellCustomizer,
   node_filters : Array[Array[Bool]],
+  workers : UInt32,
 ) -> Array[@mld_data.CellMetric] raise {
   let adapter : PartitionGraphAdapter = {
     graph,
@@ -138,9 +139,20 @@ fn customize_filtered_metrics(
   }
   node_filters.map(filter => {
     let metric = storage.make_metric()
-    customizer.customize_all(adapter, storage, filter[:], metric)
+    customizer.customize_with_workers(
+      adapter,
+      storage,
+      filter[:],
+      metric,
+      workers,
+    )
     metric
   })
+}
+
+///|
+fn elapsed_seconds(start : @bench.Timestamp) -> Double {
+  0.000001 * @bench.monotonic_clock_end(start).to_int64().to_double()
 }
 
 ///|
@@ -148,7 +160,7 @@ pub fn Customizer::run(
   _self : Customizer,
   config : CustomizationConfig,
 ) -> Int32 raise {
-  let loading_timer = @platform.Timer::start()
+  let loading_timer = @bench.monotonic_clock_start()
   let partition = @mld_data.MultiLevelPartitionImpl::new()
   @mld_data.read_partition(config.get_path(".osrm.partition"), partition)
 
@@ -168,7 +180,7 @@ pub fn Customizer::run(
 
   let storage = @mld_data.CellStorageImpl::new()
   @mld_data.read_cells(config.get_path(".osrm.cells"), storage)
-  let loading_time = loading_timer.stop().sec()
+  let loading_time = elapsed_seconds(loading_timer)
   let node_data = @model.read_node_data(config.get_path(".osrm.ebg_nodes"))
   let properties = @model.read_profile_properties_file(
     config.get_path(".osrm.properties"),
@@ -177,7 +189,7 @@ pub fn Customizer::run(
   .write("Loading partition data took \{loading_time} seconds")
   .flush()
 
-  let customize_timer = @platform.Timer::start()
+  let customize_timer = @bench.monotonic_clock_start()
   let filters = @model.exclude_flags_to_node_filter(
     node_count.reinterpret_as_uint(),
     node_data,
@@ -188,8 +200,9 @@ pub fn Customizer::run(
     storage,
     CellCustomizer::new(partition),
     filters,
+    config.requested_num_threads,
   )
-  let customize_time = customize_timer.stop().sec()
+  let customize_time = elapsed_seconds(customize_timer)
   @base.Log::new(@base.LogInfo)
   .write("Cells customization took \{customize_time} seconds")
   .flush()
@@ -199,18 +212,18 @@ pub fn Customizer::run(
     print_unreachable_statistics(partition, storage, metric)
   }
 
-  let metrics_write_timer = @platform.Timer::start()
+  let metrics_write_timer = @bench.monotonic_clock_start()
   let metric_exclude_classes = Map([(properties.get_weight_name(), metrics)])
   @mld_data.write_cell_metrics(
     config.get_output_path(".osrm.cell_metrics"),
     metric_exclude_classes,
   )
-  let metrics_write_time = metrics_write_timer.stop().sec()
+  let metrics_write_time = elapsed_seconds(metrics_write_timer)
   @base.Log::new(@base.LogInfo)
   .write("MLD customization writing took \{metrics_write_time} seconds")
   .flush()
 
-  let graph_write_timer = @platform.Timer::start()
+  let graph_write_timer = @bench.monotonic_clock_start()
   let shaved_graph = @mld_data.CustomizerMultiLevelGraph::from_partitioner_graph(
     graph,
     @base.VectorView::new(node_weights),
@@ -222,7 +235,7 @@ pub fn Customizer::run(
     shaved_graph,
     checksum,
   )
-  let graph_write_time = graph_write_timer.stop().sec()
+  let graph_write_time = elapsed_seconds(graph_write_timer)
   @base.Log::new(@base.LogInfo)
   .write("Graph writing took \{graph_write_time} seconds")
   .flush()

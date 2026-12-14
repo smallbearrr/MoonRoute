@@ -3,5 +3,5 @@ import {
 }
 
 import {
-  "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/lib/sys",
 } for "test"
