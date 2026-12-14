@@ -26,6 +26,8 @@ pub fn flush_stdout() -> Unit
 
 pub fn fork_join(Int32, ForkJoinBuffer, workers? : Int32, (Int32, Int32, ForkJoinBuffer) -> Unit raise) -> Unit raise
 
+pub fn fork_join_start(Int32, ForkJoinBuffer, workers? : Int32, clear? : Bool, (Int32, Int32, ForkJoinBuffer) -> Unit raise) -> ForkJoinHandle raise
+
 pub fn fork_routing_worker() -> Int32 raise
 
 pub fn fs_absolute(String) -> String raise
@@ -190,6 +192,11 @@ pub fn ForkJoinBuffer::set_bytes(Self, Int32, Int32, Bytes) -> Unit raise
 pub fn ForkJoinBuffer::set_double(Self, Int32, Double, offset? : Int32) -> Unit raise
 pub fn ForkJoinBuffer::set_int(Self, Int32, Int32, offset? : Int32) -> Unit raise
 pub fn ForkJoinBuffer::set_int64(Self, Int32, Int64, offset? : Int32) -> Unit raise
+
+pub struct ForkJoinHandle {
+  // private fields
+}
+pub fn ForkJoinHandle::wait(Self) -> Unit raise
 
 pub(all) struct LocalTime {
   year : Int32

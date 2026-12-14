@@ -53,6 +53,119 @@ test "native fork-join assigns each interval to its own child" {
 }
 
 ///|
+test "native fork-join starts 32 distinct workers and keeps nested work local" {
+  let result = @sys.ForkJoinBuffer::new(32, 4)
+  defer result.close()
+  let parent = @sys.shm_process_id()
+  @sys.fork_join(32, result, workers=32, (start, end, output) => {
+    guard end == start + 1 else { fail("expected one interval per worker") }
+    let worker = @sys.shm_process_id()
+    let nested = @sys.ForkJoinBuffer::new(2, 4)
+    defer nested.close()
+    @sys.fork_join(2, nested, workers=2, (first, last, nested_output) => {
+      guard first == 0 && last == 2 else { fail("expected one local range") }
+      nested_output.set_int(0, @sys.shm_process_id())
+    })
+    guard nested.get_int(0) == worker else { fail("expected local execution") }
+    output.set_int(start, worker)
+  })
+  let pids : Array[Int32] = []
+  for i in 0..<32 {
+    let pid = result.get_int(i)
+    assert_true(pid > 0 && pid != parent && !pids.contains(pid))
+    pids.push(pid)
+  }
+}
+
+///|
+test "native fork-join overlaps a pending batch with parent work" {
+  let shared = @sys.RoutingWorkerStartup::new()
+  defer shared.close()
+  let first = @sys.ForkJoinBuffer::new(4, 4)
+  defer first.close()
+  let second = @sys.ForkJoinBuffer::new(4, 4)
+  defer second.close()
+  let parent = @sys.shm_process_id()
+  let batch = @sys.fork_join_start(4, first, workers=4, (start, end, output) => {
+    guard @sys.shm_process_id() != parent else { fail("expected a worker") }
+    shared.publish(0)
+    // All workers must see work the parent does after receiving the handle.
+    for _ in 0..<2000 {
+      if shared.port() != 0 {
+        break
+      }
+      @sys.sleep_millis(1)
+    }
+    guard shared.port() == 42 else { fail("parent did not release workers") }
+    for i in start..<end {
+      output.set_int(i, shared.port() + i)
+    }
+  })
+  let second_batch = @sys.fork_join_start(4, second, workers=4, (
+    start,
+    end,
+    output,
+  ) => {
+    for i in start..<end {
+      output.set_int(i, i * i)
+    }
+  })
+  // Wait for the younger batch while the older batch is still running.
+  second_batch.wait()
+  let parent_result = second.get_int(3) + 33
+  shared.publish(parent_result)
+  batch.wait()
+  batch.wait()
+  assert_eq(shared.ready_count(), 4)
+  for i in 0..<4 {
+    assert_eq(first.get_int(i), 42 + i)
+  }
+}
+
+///|
+test "native fork-join drains descendants of a killed branch before retry" {
+  let shared = @sys.RoutingWorkerStartup::new()
+  defer shared.close()
+  let buffer = @sys.ForkJoinBuffer::new(8, 8)
+  defer buffer.close()
+  buffer.set_int(7, 99, offset=4)
+  let parent = @sys.shm_process_id()
+  let batch = @sys.fork_join_start(8, buffer, workers=8, clear=false, (
+    start,
+    end,
+    output,
+  ) => {
+    if @sys.shm_process_id() == parent {
+      guard shared.ready_count() == 1 else {
+        fail("retry started before the descendant completed")
+      }
+      for i in start..<end {
+        output.set_int(i, i + 1)
+      }
+    } else if start == 3 {
+      // This branch already forked the descendants for intervals 0 through 2.
+      shared.publish(1)
+      fork_join_test_signal()
+    } else if start == 0 {
+      for _ in 0..<1000 {
+        if shared.port() != 0 {
+          break
+        }
+        @sys.sleep_millis(1)
+      }
+      @sys.sleep_millis(25)
+      output.set_int(0, -1, offset=4)
+      shared.publish(0)
+    }
+  })
+  batch.wait()
+  for i in 0..<8 {
+    assert_eq(buffer.get_int(i), i + 1)
+    assert_eq(buffer.get_int(i, offset=4), 0)
+  }
+}
+
+///|
 fn fork_join_benchmark_work(
   start : Int32,
   end : Int32,
