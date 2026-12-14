@@ -16,11 +16,11 @@ English · [简体中文](README.zh-CN.md)
 
 ## Core features
 
-- **Map preprocessing** — reads OpenStreetMap PBF/XML, extracts the road network with Lua profiles (car, bicycle, foot) and builds Contraction Hierarchies (CH) or Multi-Level Dijkstra (MLD) routing data
-- **Routing queries** — route with turn-by-turn instructions, distance/duration table, nearest road, map matching, trip planning and vector tiles
-- **HTTP service** — `osrm-routed` serves the OSRM v5 HTTP API; data files are OSRM-compatible
-- **Runs in the browser** — the same code compiles to WebAssembly (wasm-gc), with a JavaScript SDK
-- **Pure MoonBit** — no C/C++ dependencies
+1. **Turns an OSM map into a routable network.** Reads OpenStreetMap PBF or XML, uses a Lua profile (car, bicycle, foot) to decide which ways are usable and how long each segment takes, then preprocesses the graph into CH or MLD format. CH answers queries faster; MLD recomputes faster when traffic changes.
+2. **Answers queries on that network.** Given a start and an end, it returns the route with turn-by-turn instructions. It also computes duration and distance tables between many points, finds the nearest road, matches GPS traces to roads, plans multi-stop trips and serves vector tiles.
+3. **Serves them over HTTP.** `osrm-routed` speaks the OSRM v5 HTTP API and uses the same data files as OSRM, so existing OSRM clients connect without changes.
+4. **Runs in the browser.** The same code compiles to WebAssembly (wasm-gc) and ships with a JavaScript SDK. Once the map data is loaded, every query runs locally with no server.
+5. **Pure MoonBit.** No C/C++ dependencies: OSM parsing, decompression, serialization and the Lua interpreter are all written in MoonBit.
 
 ## Quick start
 

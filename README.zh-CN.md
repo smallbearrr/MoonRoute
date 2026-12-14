@@ -16,11 +16,11 @@
 
 ## 核心功能
 
-- **地图预处理**：读取 OpenStreetMap PBF/XML，用 Lua 配置（汽车、自行车、步行）提取路网，生成 CH 或 MLD 路由数据
-- **路径查询**：路线（含逐路口导航指引）、距离/时间矩阵、最近道路、轨迹匹配、多点行程、矢量瓦片
-- **HTTP 服务**：`osrm-routed` 提供 OSRM v5 HTTP API，数据文件与 OSRM 兼容
-- **浏览器运行**：同一份代码可编译为 WebAssembly（wasm-gc），附带 JavaScript SDK
-- **纯 MoonBit**：不依赖任何 C/C++ 库
+1. **把 OSM 地图变成可查询的路网。** 读入 OpenStreetMap 的 PBF 或 XML 文件，按 Lua 配置（汽车、自行车、步行）挑出能走的路、算出每段路的通行时间，再预处理成 CH 或 MLD 格式。CH 查询更快；MLD 在路况变化后重算更快。
+2. **在路网上做查询。** 给起点和终点，返回路线和逐路口的导航指引。也能算多点之间的时间、距离矩阵，找最近的道路，把 GPS 轨迹匹配到道路上，规划多点行程，输出矢量瓦片。
+3. **以 HTTP 服务对外提供。** `osrm-routed` 用的是 OSRM v5 的 HTTP 接口，数据文件格式也和 OSRM 一样，现有的 OSRM 客户端不用改就能接上。
+4. **能在浏览器里跑。** 同一份代码编译成 WebAssembly（wasm-gc），配一个 JavaScript SDK。地图数据载入浏览器后，查询全在本地完成，不用连服务器。
+5. **只用 MoonBit。** 不依赖任何 C/C++ 库，OSM 解析、解压、序列化和 Lua 解释器都是 MoonBit 写的。
 
 ## 快速上手
 
