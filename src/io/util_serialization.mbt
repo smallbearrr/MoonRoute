@@ -13,8 +13,20 @@ fn make_archive_reader(reader : TarFileReader) -> @ds.ArchiveReader {
 fn make_archive_writer(writer : TarFileWriter) -> @ds.ArchiveWriter {
   {
     write_bytes: (name, bytes) => writer.write_bytes_entry(name, bytes),
-    write_words32: (name, values) => writer.write_from(name, values),
-    write_words64: (name, values) => writer.write_from(name, values),
+    write_words32: (name, values) => {
+      let mut index = 0
+      writer.write_streaming_encoded(name, values.length().to_uint64(), 4, encoded => {
+        encoded.write_uint_le(values[index])
+        index += 1
+      })
+    },
+    write_words64: (name, values) => {
+      let mut index = 0
+      writer.write_streaming_encoded(name, values.length().to_uint64(), 8, encoded => {
+        encoded.write_uint64_le(values[index])
+        index += 1
+      })
+    },
   }
 }
 

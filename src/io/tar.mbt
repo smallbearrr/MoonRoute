@@ -129,20 +129,11 @@ pub fn[T : Bytewise] TarFileReader::read_streaming(
     )
   }
   self.file.seek(entry.data_offset)
-  let count = entry.size / width.to_int64()
-  let mut index = 0L
-  while index < count {
-    let bytes = self.file.read_bytes(width) catch {
-      error =>
-        raise io_error(
-          @base.FileReadError,
-          self.file.path + " : " + name,
-          error,
-        )
-    }
-    out(T::from_bytes(bytes[:]))
-    index = index + 1L
-  }
+  self.file.read_values(
+    (entry.size / width.to_int64()).reinterpret_as_uint64(),
+    out,
+    entry=Some(name),
+  )
 }
 
 ///|
@@ -250,15 +241,52 @@ pub fn[T : Bytewise] TarFileWriter::write_streaming(
   count : UInt64,
   next : () -> T raise,
 ) -> Unit raise {
-  self.ensure_writable()
   let width = T::byte_width()
+  self.write_streaming_encoded(name, count, width, encoded => {
+    next().encode(encoded, Some(width))
+  })
+}
+
+///|
+fn TarFileWriter::write_streaming_encoded(
+  self : TarFileWriter,
+  name : String,
+  count : UInt64,
+  width : Int32,
+  encode : (@buffer.Buffer) -> Unit raise,
+) -> Unit raise {
+  self.ensure_writable()
   let size = checked_offset(0L, count, width)
   try {
     self.writer.begin_entry(name, size)
-    for index = 0UL; index < count; index = index + 1UL {
-      let bytes = next().to_bytes()
-      check_width(bytes[:], width)
-      self.writer.write(bytes[:])
+    let encoded = @buffer.Buffer(
+      capacity=size.min(FILE_WRITE_BUFFER_SIZE.to_int64()).to_int(),
+    )
+    self.file.drain_staged = Some(() => self.write_encoded_block(encoded))
+    defer {
+      self.file.drain_staged = None
+    }
+    let mut remaining = count
+    while remaining > 0UL {
+      // Fit complete elements in the file buffer so a failed flush retains
+      // every byte already produced for this block.
+      if FILE_WRITE_BUFFER_SIZE - self.file.buffered < width {
+        self.file.flush()
+      }
+      let available = FILE_WRITE_BUFFER_SIZE - self.file.buffered
+      let elements = remaining
+        .min((available / width).max(1).to_uint64())
+        .to_int()
+      {
+        errdefer (self.file.drain_staged_bytes() catch { _ => () })
+        for _ in 0..<elements {
+          encode(encoded)
+          // The generator sees the logical position after each accepted element.
+          self.file.position += width.to_int64()
+        }
+      }
+      self.file.drain_staged_bytes()
+      remaining -= elements.to_uint64()
     }
     self.writer.end_entry()
   } catch {
@@ -278,6 +306,20 @@ pub fn[T : Bytewise] TarFileWriter::write_streaming(
 }
 
 ///|
+fn TarFileWriter::write_encoded_block(
+  self : TarFileWriter,
+  encoded : @buffer.Buffer,
+) -> Unit raise {
+  if !encoded.is_empty() {
+    let bytes = encoded.to_bytes()
+    // The sink advances the position as it accepts the staged bytes.
+    self.file.position -= bytes.length().to_int64()
+    self.writer.write(bytes[:])
+    encoded.reset()
+  }
+}
+
+///|
 fn TarFileWriter::ensure_writable(self : TarFileWriter) -> Unit raise {
   if self.failed || self.finished {
     raise @base.RuntimeError::RuntimeError(
@@ -293,12 +335,13 @@ pub fn TarFileWriter::write_element_count64(
   name : String,
   count : UInt64,
 ) -> Unit raise {
-  self.write_from(name + ".meta", [count])
+  self.write_one(name + ".meta", count)
 }
 
 ///|
 pub fn TarFileWriter::finish(self : TarFileWriter) -> Unit raise {
   if self.finished {
+    self.file.close()
     return
   }
   try {
