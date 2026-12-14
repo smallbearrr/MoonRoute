@@ -1,0 +1,573 @@
+// MoonRoute infrastructure, no OSRM source.
+
+///|
+// Forking is expensive for the small rounds near the end of contraction.
+const MIN_PARALLEL_NODES : Int32 = 20_000
+
+///|
+// Small filter phases may share a fork with other filters as one range each.
+const MIN_PARALLEL_FILTER_NODES : Int32 = 2_048
+
+///|
+const NODES_PER_WORKER : Int32 = 1_024
+
+///|
+priv struct PriorityUpdate {
+  contraction : Contraction
+  nodes : Array[@base.NodeID]
+}
+
+///|
+// A batch holds read-only views of the graphs at the same phase. The caller
+// commits results only after all children finish.
+priv struct ContractionRange {
+  contraction_index : Int32
+  start : Int32
+  end : Int32
+}
+
+///|
+fn split_contraction_ranges(
+  counts : Array[Int32],
+  split_graph : (Int32) -> Bool,
+  workers : Int32,
+) -> (Array[ContractionRange], Int32, Int32) {
+  let mut total = 0L
+  for count in counts {
+    total += count.to_int64()
+  }
+  let worker_count = workers.min(
+    (total / NODES_PER_WORKER.to_int64())
+    .max(2L)
+    .min(@int.MAX_VALUE.to_int64())
+    .to_int(),
+  )
+  let splittable = Array::makei(counts.length(), index => {
+    counts[index] > 0 && split_graph(index)
+  })
+  let chunks_per_graph = Array::make(counts.length(), 0)
+  let mut range_count = 0
+  for index, count in counts {
+    if count == 0 {
+      continue
+    }
+    // Proportional shares keep ranges of comparable size across large graphs.
+    let chunks = if splittable[index] {
+      (count.to_int64() * worker_count.to_int64() / total)
+      .to_int()
+      .max(1)
+      .min(count)
+    } else {
+      1
+    }
+    chunks_per_graph[index] = chunks
+    range_count += chunks
+  }
+  // Spend the slots left by rounding down on the largest ranges. Compare
+  // average sizes exactly and use filter order to break ties.
+  while range_count < worker_count {
+    let mut best = -1
+    for index, count in counts {
+      let chunks = chunks_per_graph[index]
+      if splittable[index] &&
+        chunks < count &&
+        (
+          best < 0 ||
+          count.to_int64() * chunks_per_graph[best].to_int64() >
+          counts[best].to_int64() * chunks.to_int64()
+        ) {
+        best = index
+      }
+    }
+    if best < 0 {
+      break
+    }
+    chunks_per_graph[best] += 1
+    range_count += 1
+  }
+  let ranges = Array(capacity=range_count)
+  let mut largest = 0
+  for index, chunks in chunks_per_graph {
+    let count = counts[index]
+    for chunk in 0..<chunks {
+      let start = (count.to_int64() * chunk.to_int64() / chunks.to_int64()).to_int()
+      let end = (count.to_int64() * (chunk + 1).to_int64() / chunks.to_int64()).to_int()
+      ranges.push({ contraction_index: index, start, end, })
+      largest = largest.max(end - start)
+    }
+  }
+  (ranges, worker_count, largest)
+}
+
+///|
+fn update_priorities_serial(update : PriorityUpdate) -> Unit {
+  let { graph, heap, node_data, .. } = update.contraction
+  for node in update.nodes {
+    node_data.priorities[node.reinterpret_as_int()] = simulate_priority(
+      graph, node, heap, node_data,
+    )
+  }
+}
+
+///|
+fn update_priorities(
+  updates : Array[PriorityUpdate],
+  workers : Int32,
+) -> Unit raise @base.Exception {
+  if workers <= 1 {
+    for update in updates {
+      update_priorities_serial(update)
+    }
+    return
+  }
+  let counts = updates.map(update => {
+    if (
+        update.contraction.remaining.length() >= MIN_PARALLEL_NODES ||
+        (
+          updates.length() > 1 &&
+          update.contraction.remaining.length() >= MIN_PARALLEL_FILTER_NODES
+        )
+      ) &&
+      update.nodes.length() >= NODES_PER_WORKER {
+      update.nodes.length()
+    } else {
+      0
+    }
+  })
+  let (ranges, worker_count, largest) = split_contraction_ranges(
+    counts,
+    index => updates[index].contraction.remaining.length() >= MIN_PARALLEL_NODES,
+    workers,
+  )
+  if ranges.length() <= 1 ||
+    largest.to_int64() * ranges.length().to_int64() >
+    @int.MAX_VALUE.to_int64() / 4L {
+    for update in updates {
+      update_priorities_serial(update)
+    }
+    return
+  }
+  try {
+    let output = @sys.ForkJoinBuffer::new(ranges.length(), largest * 4)
+    defer (output.close() catch { _ => () })
+    @sys.fork_join(ranges.length(), output, workers=worker_count, (
+      start,
+      end,
+      output,
+    ) => {
+      for index in start..<end {
+        let range = ranges[index]
+        let { contraction, nodes, } = updates[range.contraction_index]
+        let { graph, heap, node_data, .. } = contraction
+        for i, node in nodes[range.start:range.end] {
+          let priority = simulate_priority(graph, node, heap, node_data)
+          output.set_int(
+            index,
+            priority.reinterpret_as_uint().reinterpret_as_int(),
+            offset=i * 4,
+          )
+        }
+      }
+    })
+    for index, range in ranges {
+      let { contraction, nodes, } = updates[range.contraction_index]
+      for i, node in nodes[range.start:range.end] {
+        contraction.node_data.priorities[node.reinterpret_as_int()] = Float::reinterpret_from_uint(
+          output.get_int(index, offset=i * 4).reinterpret_as_uint(),
+        )
+      }
+    }
+    for index, update in updates {
+      if counts[index] == 0 {
+        update_priorities_serial(update)
+      }
+    }
+  } catch {
+    @base.Exception(_) as err => raise err
+    err =>
+      raise @base.exception("could not update contraction priorities: \{err}")
+  }
+}
+
+///|
+// Bound shared shortcut storage per fork. A round can use several batches.
+const MAX_EDGE_RESULT_BYTES : Int32 = 256 * 1024 * 1024
+
+///|
+const EDGE_RESULT_WIDTH : Int32 = 28
+
+///|
+const EDGE_RESULT_HEADER : Int32 = 4
+
+///|
+fn bitmap_size(node_count : Int32) -> Int32 {
+  ((node_count.to_int64() + 7L) / 8L).to_int()
+}
+
+///|
+fn write_edge_result(
+  output : @sys.ForkJoinBuffer,
+  index : Int32,
+  capacity : Int64,
+  edges : Array[ContractorEdge],
+) -> Unit raise {
+  guard edges.length().to_int64() <= capacity else {
+    raise @base.exception("shortcut count exceeded its adjacency bound")
+  }
+  let bytes = FixedArray::make(edges.length() * EDGE_RESULT_WIDTH, b'\x00')
+  for i, edge in edges {
+    write_shortcut(bytes, i * EDGE_RESULT_WIDTH, edge)
+  }
+  output.set_bytes(index, EDGE_RESULT_HEADER, Bytes::from_array(bytes[:]))
+  output.set_int(index, edges.length())
+}
+
+///|
+fn read_edge_result(
+  output : @sys.ForkJoinBuffer,
+  index : Int32,
+  edges : Array[ContractorEdge],
+) -> Unit raise {
+  let count = output.get_int(index)
+  let bytes = output.get_bytes(
+    index,
+    EDGE_RESULT_HEADER,
+    count * EDGE_RESULT_WIDTH,
+  )
+  for i in 0..<count {
+    edges.push(read_shortcut(bytes, i * EDGE_RESULT_WIDTH))
+  }
+}
+
+///|
+fn write_shortcut(
+  bytes : FixedArray[Byte],
+  offset : Int32,
+  edge : ContractorEdge,
+) -> Unit {
+  let { source, target, data, } = edge
+  // All edges produced by contract_node are shortcuts, with one direction.
+  let original_edges_and_direction = data.original_edges |
+    (if data.forward { 0x80000000U } else { 0U })
+  bytes.unsafe_write_uint32_le(offset, source)
+  bytes.unsafe_write_uint32_le(offset + 4, target)
+  bytes.unsafe_write_uint32_le(
+    offset + 8,
+    data.weight.value().reinterpret_as_uint(),
+  )
+  bytes.unsafe_write_uint32_le(
+    offset + 12,
+    data.duration.value().reinterpret_as_uint(),
+  )
+  bytes.unsafe_write_uint32_le(
+    offset + 16,
+    data.distance.value().reinterpret_as_uint(),
+  )
+  bytes.unsafe_write_uint32_le(offset + 20, data.id)
+  bytes.unsafe_write_uint32_le(offset + 24, original_edges_and_direction)
+}
+
+///|
+fn read_shortcut(bytes : Bytes, offset : Int32) -> ContractorEdge {
+  let original_edges_and_direction = bytes.unsafe_read_uint32_le(offset + 24)
+  let forward = original_edges_and_direction >> 31 != 0U
+  {
+    source: bytes.unsafe_read_uint32_le(offset),
+    target: bytes.unsafe_read_uint32_le(offset + 4),
+    data: ContractorEdgeData::new(
+      @base.to_alias(
+        bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int(),
+      ),
+      @base.to_alias(
+        bytes.unsafe_read_uint32_le(offset + 12).reinterpret_as_int(),
+      ),
+      @base.to_alias(
+        Float::reinterpret_from_uint(bytes.unsafe_read_uint32_le(offset + 16)),
+      ),
+      original_edges_and_direction & 0x7fffffffU,
+      bytes.unsafe_read_uint32_le(offset + 20),
+      true,
+      forward,
+      !forward,
+    ),
+  }
+}
+
+///|
+fn contract_round_serial(
+  contraction : Contraction,
+) -> (Array[@base.NodeID], Array[ContractorEdge]) {
+  let { graph, remaining, node_data, .. } = contraction
+  let independent = []
+  let inserted = []
+  for node in remaining {
+    if is_node_independent(graph, node, node_data.priorities) {
+      independent.push(node)
+      contraction.collect_node_shortcuts(node, inserted)
+    }
+  }
+  (independent, inserted)
+}
+
+///|
+fn select_independent_ranges(
+  contractions : Array[Contraction],
+  ranges : Array[ContractionRange],
+  workers : Int32,
+  largest : Int32,
+) -> Array[Array[@base.NodeID]] raise {
+  let output = @sys.ForkJoinBuffer::new(ranges.length(), bitmap_size(largest))
+  defer (output.close() catch { _ => () })
+  @sys.fork_join(ranges.length(), output, workers~, (start, end, output) => {
+    for index in start..<end {
+      let range = ranges[index]
+      let { graph, remaining, node_data, .. } = contractions[range.contraction_index]
+      let nodes = remaining[range.start:range.end]
+      let bitmap = FixedArray::make(bitmap_size(nodes.length()), b'\x00')
+      for i, node in nodes {
+        if is_node_independent(graph, node, node_data.priorities) {
+          let byte = i / 8
+          let bit = 1 << (i % 8)
+          bitmap[byte] = (bitmap[byte].to_int() | bit).to_byte()
+        }
+      }
+      output.set_bytes(index, 0, Bytes::from_array(bitmap[:]))
+    }
+  })
+  let selected = Array(capacity=ranges.length())
+  for index, range in ranges {
+    let remaining = contractions[range.contraction_index].remaining
+    let nodes = remaining[range.start:range.end]
+    let bitmap = output.get_bytes(index, 0, bitmap_size(nodes.length()))
+    let independent = []
+    for i, node in nodes {
+      if (bitmap[i / 8].to_int() & (1 << (i % 8))) != 0 {
+        independent.push(node)
+      }
+    }
+    selected.push(independent)
+  }
+  selected
+}
+
+///|
+fn shortcut_count_bound(graph : ContractorGraph, node : @base.NodeID) -> Int64 {
+  let slots = graph.slots
+  let mut incoming = 0L
+  let mut outgoing = 0L
+  for index in graph.begin_edges(node)..<graph.end_edges(node) {
+    if slots.targets[index] == node {
+      continue
+    }
+    let flags = slots.flags[index]
+    if (flags & BACKWARD_FLAG) != 0 {
+      incoming += 1L
+    }
+    if (flags & FORWARD_FLAG) != 0 {
+      outgoing += 1L
+    }
+  }
+  // Every incoming/outgoing pair emits at most two directed records.
+  2L * incoming * outgoing
+}
+
+///|
+priv struct ShortcutRange {
+  contraction_index : Int32
+  nodes : ArrayView[@base.NodeID]
+  capacity : Int64
+}
+
+///|
+fn append_shortcut_ranges(
+  jobs : Array[ShortcutRange],
+  contraction_index : Int32,
+  nodes : ArrayView[@base.NodeID],
+  slot_capacity : Int64,
+  count_bound : (@base.NodeID) -> Int64,
+) -> Unit {
+  let mut start = 0
+  let mut capacity = 0L
+  for index, node in nodes {
+    let bound = count_bound(node)
+    if capacity > 0L && bound > slot_capacity - capacity {
+      jobs.push({ contraction_index, nodes: nodes[start:index], capacity, })
+      start = index
+      capacity = 0L
+    }
+    capacity += bound
+  }
+  if capacity > 0L {
+    jobs.push({ contraction_index, nodes: nodes[start:], capacity, })
+  }
+}
+
+///|
+fn collect_shortcut_batches(
+  contractions : Array[Contraction],
+  ranges : Array[ShortcutRange],
+  results : Array[(Array[@base.NodeID], Array[ContractorEdge])],
+  workers : Int32,
+  buffer_bytes : Int32,
+) -> Unit raise {
+  for start = 0; start < ranges.length(); {
+    let first = ranges[start]
+    let mut end = start + 1
+    let mut capacity = first.capacity
+    // Fit a batch of equally sized slots in the shared buffer. A node whose
+    // bound alone exceeds the buffer gets its own range.
+    while end < ranges.length() && end - start < workers {
+      let largest = capacity.max(ranges[end].capacity)
+      let slot_bytes = buffer_bytes / (end - start + 1)
+      if largest >
+        ((slot_bytes - EDGE_RESULT_HEADER) / EDGE_RESULT_WIDTH).to_int64() {
+        break
+      }
+      capacity = largest
+      end += 1
+    }
+    if end - start == 1 {
+      // One range needs no fork or copy, including bounds larger than the buffer.
+      let (_, edges) = results[first.contraction_index]
+      contractions[first.contraction_index].collect_shortcuts(
+        first.nodes,
+        edges,
+      )
+      continue end
+    }
+    let batch = ranges[start:end]
+    let stride = EDGE_RESULT_HEADER + capacity.to_int() * EDGE_RESULT_WIDTH
+    let output = @sys.ForkJoinBuffer::new(batch.length(), stride)
+    defer (output.close() catch { _ => () })
+    @sys.fork_join(batch.length(), output, workers~, (begin, end, output) => {
+      for index in begin..<end {
+        let range = batch[index]
+        let edges = []
+        contractions[range.contraction_index].collect_shortcuts(
+          range.nodes,
+          edges,
+        )
+        write_edge_result(output, index, range.capacity, edges)
+      }
+    })
+    // Equal endpoints keep the same order when the parent sorts the shortcuts.
+    for index, range in batch {
+      let (_, edges) = results[range.contraction_index]
+      read_edge_result(output, index, edges)
+    }
+    continue end
+  }
+}
+
+///|
+fn contract_rounds(
+  contractions : Array[Contraction],
+  workers : Int32,
+  shortcut_buffer_bytes~ : Int32 = MAX_EDGE_RESULT_BYTES,
+) -> Array[(Array[@base.NodeID], Array[ContractorEdge])] raise @base.Exception {
+  if workers <= 1 {
+    return contractions.map(contract_round_serial)
+  }
+  let counts = contractions.map(contraction => {
+    let count = contraction.remaining.length()
+    if count >= MIN_PARALLEL_NODES ||
+      (contractions.length() > 1 && count >= MIN_PARALLEL_FILTER_NODES) {
+      count
+    } else {
+      0
+    }
+  })
+  let (ranges, worker_count, largest) = split_contraction_ranges(
+    counts,
+    index => counts[index] >= MIN_PARALLEL_NODES,
+    workers,
+  )
+  if ranges.length() <= 1 ||
+    bitmap_size(largest).to_int64() * ranges.length().to_int64() >
+    @int.MAX_VALUE.to_int64() {
+    return contractions.map(contract_round_serial)
+  }
+  try {
+    let slot_capacity = ((
+        shortcut_buffer_bytes / worker_count - EDGE_RESULT_HEADER
+      ) /
+      EDGE_RESULT_WIDTH)
+      .to_int64()
+      .max(1L)
+    let selected = select_independent_ranges(
+      contractions, ranges, worker_count, largest,
+    )
+    let results = contractions.mapi((index, contraction) => {
+      if counts[index] == 0 {
+        contract_round_serial(contraction)
+      } else {
+        ([], [])
+      }
+    })
+    let jobs = []
+    for index, range in ranges {
+      let graph_index = range.contraction_index
+      let graph = contractions[graph_index].graph
+      let (independent, _) = results[graph_index]
+      let nodes = selected[index]
+      independent.append(nodes)
+      append_shortcut_ranges(jobs, graph_index, nodes[:], slot_capacity, node => {
+        shortcut_count_bound(graph, node)
+      })
+    }
+    collect_shortcut_batches(
+      contractions, jobs, results, worker_count, shortcut_buffer_bytes,
+    )
+    results
+  } catch {
+    @base.Exception(_) as err => raise err
+    err =>
+      raise @base.exception("could not collect contraction shortcuts: \{err}")
+  }
+}
+
+///|
+fn contract_filtered_cores(
+  shared_core : ContractorGraph,
+  is_shared_core : Array[Bool],
+  filters : Array[Array[Bool]],
+  container : ContractedEdgeContainer,
+  workers : Int32,
+) -> Unit raise @base.Exception {
+  if filters.is_empty() {
+    return
+  }
+  let new_contraction = (filter : Array[Bool]) => {
+    let graph = shared_core.filter(node => filter[node.reinterpret_as_int()])
+    Contraction::new(graph, is_shared_core.copy(), is_shared_core, 1.0)
+  }
+  if workers <= 1 ||
+    is_shared_core.fold(init=0, (count, is_core) => {
+      count + (if is_core { 1 } else { 0 })
+    }) <
+    MIN_PARALLEL_FILTER_NODES {
+    for filter in filters {
+      let contraction = new_contraction(filter)
+      run_contractions(
+        [contraction],
+        workers,
+        DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+      )
+      let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
+      container.merge(edges)
+    }
+    return
+  }
+  // Each phase can schedule ranges from every filter. The parent owns the
+  // mutable graphs and merges them in original filter order.
+  let contractions = filters.map(new_contraction)
+  run_contractions(
+    contractions,
+    workers,
+    DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+  )
+  for contraction in contractions {
+    let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
+    container.merge(edges)
+  }
+}
