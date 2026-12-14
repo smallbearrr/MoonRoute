@@ -14,11 +14,14 @@ import {
   "moonbitlang/core/env",
   "moonbitlang/core/path",
   "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/ebg",
+  "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/lib/sys",
 } for "test"
 
 options(
   targets: {
+    "driving_side_test.mbt": [ "native" ],
     "extract_native_test.mbt": [ "native" ],
     "extract_output_native_test.mbt": [ "native" ],
   },
