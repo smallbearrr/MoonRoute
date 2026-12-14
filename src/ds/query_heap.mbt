@@ -435,6 +435,65 @@ pub fn[NodeID, Weight, Data] QueryHeap::get_heap_node(
 }
 
 ///|
+/// Return the slot of an inserted node or `INVALID_HANDLE` if absent.
+/// Slots remain valid after settlement and expire when the heap is cleared.
+pub fn[NodeID : Eq, Weight, Data] QueryHeap::index_if_was_inserted(
+  self : QueryHeap[NodeID, Weight, Data],
+  node : NodeID,
+) -> Int32 {
+  let index = (self.indices.peek_index)(node)
+  if index >= 0 && index < self.nodes.length() && self.nodes[index] == node {
+    index
+  } else {
+    INVALID_HANDLE
+  }
+}
+
+///|
+pub fn[NodeID, Weight, Data] QueryHeap::node_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+) -> NodeID {
+  self.nodes[index]
+}
+
+///|
+pub fn[NodeID, Weight, Data] QueryHeap::weight_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+) -> Weight {
+  self.weights[index]
+}
+
+///|
+pub fn[NodeID, Weight, Data] QueryHeap::data_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+) -> Data {
+  self.data[index]
+}
+
+///|
+pub fn[NodeID, Weight, Data] QueryHeap::set_data_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+  data : Data,
+) -> Unit {
+  self.data[index] = data
+}
+
+///|
+/// Update a slot with an equal or smaller key. Settled slots stay settled.
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+  weight : Weight,
+) -> Unit {
+  self.weights[index] = weight
+  self.sift_up(self.handles[index])
+}
+
+///|
 pub fn[NodeID, Weight, Data] QueryHeap::get_key(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
@@ -447,7 +506,7 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_inserted(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> Bool {
-  self.get_heap_node_if_was_inserted(node) is Some(_)
+  self.index_if_was_inserted(node) != INVALID_HANDLE
 }
 
 ///|
@@ -466,16 +525,16 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::get_heap_node_if_was_inserted(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> HeapNode[NodeID, Weight, Data]? {
-  let index = (self.indices.peek_index)(node)
-  match self.nodes.get(index) {
-    Some(stored_node) if stored_node == node =>
-      Some({
-        handle: self.handles[index],
-        node: stored_node,
-        weight: self.weights[index],
-        data: self.data[index],
-      })
-    _ => None
+  let index = self.index_if_was_inserted(node)
+  if index == INVALID_HANDLE {
+    None
+  } else {
+    Some({
+      handle: self.handles[index],
+      node: self.nodes[index],
+      weight: self.weights[index],
+      data: self.data[index],
+    })
   }
 }
 
@@ -497,12 +556,13 @@ pub fn[NodeID, Weight, Data] QueryHeap::min_key(
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> NodeID {
-  let index = self.remove_min()
+  let index = self.delete_min_index()
   self.nodes[index]
 }
 
 ///|
-fn[NodeID, Weight : Compare, Data] QueryHeap::remove_min(
+/// Settle the minimum and return its slot for reading without a heap node object.
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_index(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Int32 {
   let index = self.heap[0]
@@ -522,7 +582,7 @@ fn[NodeID, Weight : Compare, Data] QueryHeap::remove_min(
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_get_heap_node(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> HeapNode[NodeID, Weight, Data] {
-  let index = self.remove_min()
+  let index = self.delete_min_index()
   {
     handle: INVALID_HANDLE,
     node: self.nodes[index],
@@ -548,8 +608,7 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key(
   weight : Weight,
 ) -> Unit {
   let index = (self.indices.peek_index)(node)
-  self.weights[index] = weight
-  self.sift_up(self.handles[index])
+  self.decrease_key_at(index, weight)
 }
 
 ///|

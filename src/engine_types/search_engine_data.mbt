@@ -91,6 +91,8 @@ pub fn MapMatchingMultiLayerDijkstraHeapData::new_with_default_distance(
 }
 
 ///|
+// Keep the heap payload inline while retaining its public metric types.
+#valtype
 pub(all) struct ManyToManyMultiLayerDijkstraHeapData {
   parent : @base.NodeID
   from_clique_arc : Bool
