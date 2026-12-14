@@ -22,8 +22,9 @@ async function readModule(source) {
 }
 
 function runtimeImports(module) {
-  const imports = {
-    _: Object.create(null),
+  const functions = {
+    __proto__: null,
+    console: { log: (...values) => globalThis.console.log(...values) },
     spectest: { print_char: () => {}, print_i32: () => {} },
     __moonbit_time_unstable: {
       instant_now: () => performance.now(),
@@ -31,10 +32,30 @@ function runtimeImports(module) {
       now: () => BigInt(Date.now()),
     },
   };
+  const imports = { __proto__: null, _: Object.create(null) };
+  const missing = [];
   // Engines that expose string constants as ordinary imports can receive the
   // same values explicitly. With compile options they are resolved internally.
   for (const { module: namespace, name, kind } of WebAssembly.Module.imports(module)) {
-    if (namespace === "_" && kind === "global") imports._[name] = name;
+    const namespaceFunctions = functions[namespace];
+    if (namespace === "_" && kind === "global") {
+      imports._[name] = name;
+    } else if (
+      kind === "function" &&
+      namespaceFunctions &&
+      Object.hasOwn(namespaceFunctions, name)
+    ) {
+      imports[namespace] ??= Object.create(null);
+      imports[namespace][name] = namespaceFunctions[name];
+    } else {
+      missing.push(`${namespace}.${name}`);
+    }
+  }
+  if (missing.length > 0) {
+    throw new MoonRouteError(
+      "WasmLoadError",
+      `Unsupported WebAssembly imports: ${missing.join(", ")}`,
+    );
   }
   return imports;
 }

@@ -44,6 +44,14 @@ jobs:
       - run: moon fmt --check
       - run: moon check --target wasm-gc
       - run: moon test --target wasm-gc
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node sdk/js/index.test.mjs
+      - name: Build the native preprocessing commands
+        run: nice -n 19 moon build --target native --release -j 1
+      - name: Instantiate the browser module and route through the SDK
+        run: bash scripts/ci-wasm-smoke.sh
       - name: Verify generated interfaces
         run: |
           moon info
