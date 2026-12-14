@@ -599,27 +599,34 @@ pub struct QueryHeap[NodeID, Weight, Data] {
 }
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::check_invariants(Self[NodeID, Weight, Data]) -> Unit
 pub fn[NodeID, Weight, Data] QueryHeap::clear(Self[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::data_at(Self[NodeID, Weight, Data], Int32) -> Data
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key(Self[NodeID, Weight, Data], NodeID, Weight) -> Unit
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_at(Self[NodeID, Weight, Data], Int32, Weight) -> Unit
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::decrease_key_heap_node(Self[NodeID, Weight, Data], HeapNode[NodeID, Weight, Data]) -> Unit
 pub fn[NodeID, Weight, Data] QueryHeap::delete_all(Self[NodeID, Weight, Data]) -> Unit
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min(Self[NodeID, Weight, Data]) -> NodeID
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_get_heap_node(Self[NodeID, Weight, Data]) -> HeapNode[NodeID, Weight, Data]
+pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_index(Self[NodeID, Weight, Data]) -> Int32
 pub fn[NodeID, Weight, Data] QueryHeap::empty(Self[NodeID, Weight, Data]) -> Bool
 pub fn[NodeID, Weight, Data] QueryHeap::get_data(Self[NodeID, Weight, Data], NodeID) -> Data
 pub fn[NodeID, Weight, Data] QueryHeap::get_heap_node(Self[NodeID, Weight, Data], NodeID) -> HeapNode[NodeID, Weight, Data]
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::get_heap_node_if_was_inserted(Self[NodeID, Weight, Data], NodeID) -> HeapNode[NodeID, Weight, Data]?
 pub fn[NodeID, Weight, Data] QueryHeap::get_key(Self[NodeID, Weight, Data], NodeID) -> Weight
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::increase_key(Self[NodeID, Weight, Data], HeapNode[NodeID, Weight, Data]) -> Unit
+pub fn[NodeID : Eq, Weight, Data] QueryHeap::index_if_was_inserted(Self[NodeID, Weight, Data], NodeID) -> Int32
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::insert(Self[NodeID, Weight, Data], NodeID, Weight, Data) -> Unit
 pub fn[NodeID, Weight, Data] QueryHeap::min(Self[NodeID, Weight, Data]) -> NodeID
 pub fn[NodeID, Weight, Data] QueryHeap::min_key(Self[NodeID, Weight, Data]) -> Weight
 pub fn[NodeID : QueryHeapNodeIndex, Weight, Data] QueryHeap::new(Int32) -> Self[NodeID, Weight, Data]
 pub fn[NodeID, Weight, Data] QueryHeap::new_with_index_storage(QueryHeapIndexStorage[NodeID]) -> Self[NodeID, Weight, Data]
+pub fn[NodeID, Weight, Data] QueryHeap::node_at(Self[NodeID, Weight, Data], Int32) -> NodeID
 pub fn[NodeID, Weight, Data] QueryHeap::occupancy(Self[NodeID, Weight, Data]) -> Int32
 pub fn[NodeID, Weight, Data] QueryHeap::set_data(Self[NodeID, Weight, Data], NodeID, Data) -> Unit
+pub fn[NodeID, Weight, Data] QueryHeap::set_data_at(Self[NodeID, Weight, Data], Int32, Data) -> Unit
 pub fn[NodeID, Weight, Data] QueryHeap::size(Self[NodeID, Weight, Data]) -> Int32
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_inserted(Self[NodeID, Weight, Data], NodeID) -> Bool
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_removed(Self[NodeID, Weight, Data], NodeID) -> Bool
+pub fn[NodeID, Weight, Data] QueryHeap::weight_at(Self[NodeID, Weight, Data], Int32) -> Weight
 
 pub(all) struct QueryHeapIndexStorage[NodeID] {
   peek_index : (NodeID) -> Int32
