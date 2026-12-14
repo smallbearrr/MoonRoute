@@ -21,17 +21,17 @@ fn relax_node(
   node_weight : @base.EdgeWeight,
   forbidden_node : @base.NodeID,
 ) -> Bool {
-  let edge_range = graph.get_adjacent_edge_range(node)
-  for edge in edge_range.first..<edge_range.last {
-    let edge_data = graph.get_edge_data(edge.to_uint())
-    if !edge_data.forward {
+  let slots = graph.slots
+  let weight = node_weight.value()
+  for edge in graph.begin_edges(node)..<graph.end_edges(node) {
+    if (slots.flags[edge] & FORWARD_FLAG) == 0 {
       continue
     }
-    let to = graph.get_target(edge.to_uint())
+    let to = slots.targets[edge]
     if forbidden_node == to {
       continue
     }
-    let to_weight = node_weight + edge_data.weight
+    let to_weight = weight + slots.weights[edge]
     match heap.get_heap_node_if_was_inserted(to) {
       None => {
         if !contractible[to.to_int()] {
@@ -40,11 +40,11 @@ fn relax_node(
         if heap.occupancy() >= RELAXED_NODE_LIMIT {
           return true
         }
-        heap.insert(to, to_weight, false)
+        heap.insert(to, @base.to_alias(to_weight), false)
       }
       Some(to_heap_node) =>
-        if to_weight < to_heap_node.weight {
-          to_heap_node.weight = to_weight
+        if to_weight < to_heap_node.weight.value() {
+          to_heap_node.weight = @base.to_alias(to_weight)
           heap.decrease_key_heap_node(to_heap_node)
         }
     }
@@ -76,8 +76,9 @@ pub fn search(
     return
   }
   while !heap.empty() {
-    let node = heap.delete_min()
-    let node_weight = heap.get_key(node)
+    let heap_node = heap.delete_min_get_heap_node()
+    let node = heap_node.node
+    let node_weight = heap_node.weight
     nodes += 1
     if nodes > node_limit {
       return
@@ -86,7 +87,7 @@ pub fn search(
       return
     }
 
-    if heap.get_data(node) {
+    if heap_node.data {
       number_of_targets_found += 1
       if number_of_targets_found >= number_of_targets {
         return

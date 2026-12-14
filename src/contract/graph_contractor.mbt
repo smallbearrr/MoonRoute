@@ -35,8 +35,7 @@ fn get_neighbours(
   node : @base.NodeID,
 ) -> Array[@base.NodeID] {
   let neighbours : Array[@base.NodeID] = []
-  let range = graph.get_adjacent_edge_range(node)
-  for edge in range.first..<range.last {
+  for edge in graph.begin_edges(node)..<graph.end_edges(node) {
     let neighbour = graph.get_target(edge.to_uint())
     if neighbour != node {
       neighbours.push(neighbour)
@@ -75,37 +74,35 @@ fn contract_node(
   inserted_edges : Array[ContractorEdge],
   stats : ContractionStats,
 ) -> Unit {
-  let adjacent = graph.get_adjacent_edge_range(node)
-  for in_index in adjacent.first..<adjacent.last {
-    let in_edge = in_index.to_uint()
-    let source = graph.get_target(in_edge)
+  let first = graph.begin_edges(node)
+  let end = graph.end_edges(node)
+  let slots = graph.slots
+  for in_index in first..<end {
+    let source = slots.targets[in_index]
     if source == node {
       continue
     }
-    let source_data = graph.get_edge_data(in_edge)
     if simulation {
       stats.edges_deleted_count += 1
-      stats.original_edges_deleted_count += source_data.original_edges.to_int()
+      stats.original_edges_deleted_count += slots.original_edges[in_index].reinterpret_as_int()
     }
-    if !source_data.backward {
+    if (slots.flags[in_index] & BACKWARD_FLAG) == 0 {
       continue
     }
 
+    let source_weight = slots.weights[in_index]
     heap.clear()
     let mut target_count = 0
-    let mut max_weight = @base.to_alias(0)
-    for out_index in adjacent.first..<adjacent.last {
-      let out_data = graph.get_edge_data(out_index.to_uint())
-      let target = graph.get_target(out_index.to_uint())
-      if !out_data.forward || target == node || heap.was_inserted(target) {
+    let mut max_weight = 0
+    for out_index in first..<end {
+      let target = slots.targets[out_index]
+      if (slots.flags[out_index] & FORWARD_FLAG) == 0 ||
+        target == node ||
+        heap.was_inserted(target) {
         continue
       }
       heap.insert(target, @base.invalid_edge_weight, true)
-      max_weight = @base.to_alias(
-        max_weight
-        .value()
-        .max(source_data.weight.value() + out_data.weight.value()),
-      )
+      max_weight = max_weight.max(source_weight + slots.weights[out_index])
       target_count += 1
     }
     search(
@@ -119,20 +116,18 @@ fn contract_node(
       } else {
         FULL_SEARCH_SPACE_SIZE
       },
-      max_weight,
+      @base.to_alias(max_weight),
       node,
     )
-    for out_index in adjacent.first..<adjacent.last {
-      let out_edge = out_index.to_uint()
-      let target = graph.get_target(out_edge)
-      let target_data = graph.get_edge_data(out_edge)
-      if !target_data.forward || target == node {
+    for out_index in first..<end {
+      let target = slots.targets[out_index]
+      if (slots.flags[out_index] & FORWARD_FLAG) == 0 || target == node {
         continue
       }
-      let through = source_data.weight + target_data.weight
-      if through < heap.get_key(target) {
-        let original_edges = source_data.original_edges +
-          target_data.original_edges
+      let through = source_weight + slots.weights[out_index]
+      if through < heap.get_key(target).value() {
+        let original_edges = slots.original_edges[in_index] +
+          slots.original_edges[out_index]
         if simulation {
           let multiplier = if target == source { 1 } else { 2 }
           stats.edges_added_count += multiplier
@@ -140,9 +135,13 @@ fn contract_node(
             original_edges.to_int()
         } else {
           let data = ContractorEdgeData::new(
-            through,
-            source_data.duration + target_data.duration,
-            source_data.distance + target_data.distance,
+            @base.to_alias(through),
+            @base.to_alias(
+              slots.durations[in_index] + slots.durations[out_index],
+            ),
+            @base.to_alias(
+              slots.distances[in_index] + slots.distances[out_index],
+            ),
             original_edges,
             node,
             true,
@@ -164,51 +163,6 @@ fn contract_node(
 }
 
 ///|
-fn delete_downward_edges(
-  graph : ContractorGraph,
-  source : @base.NodeID,
-  target : @base.NodeID,
-) -> Unit {
-  let slots = graph.edge_list
-  let mut index = graph.begin_edges(source)
-  while index < graph.end_edges(source) {
-    if graph.get_target(index.reinterpret_as_uint()) == target {
-      let last = graph.end_edges(source) - 1
-      // Preserve the edge moved into the gap before the last slot is cleared.
-      let moved = { ..slots[last], }
-      graph.delete_edge(source, index)
-      if index != last {
-        slots[index] = moved
-      }
-    } else {
-      index += 1
-    }
-  }
-}
-
-///|
-fn insert_shortcut(
-  graph : ContractorGraph,
-  edge : ContractorEdge,
-) -> Unit raise @base.Exception {
-  let slots = graph.edge_list
-  let first = graph.begin_edges(edge.source)
-  let end = graph.end_edges(edge.source)
-  // Relocation clears the old slots after moving their contents.
-  let relocated = if (end == slots.length() || !graph.is_dummy(end)) &&
-    (first == 0 || !graph.is_dummy(first - 1)) {
-    Array::makei(end - first, offset => { ..slots[first + offset], })
-  } else {
-    []
-  }
-  ignore(graph.insert_edge(edge.source, edge.target, edge.data))
-  let new_first = graph.begin_edges(edge.source)
-  for offset, slot in relocated {
-    slots[new_first + offset] = slot
-  }
-}
-
-///|
 fn post_process(
   graph : ContractorGraph,
   node : @base.NodeID,
@@ -219,7 +173,7 @@ fn post_process(
     node_data.depths[neighbour.to_int()] = node_data.depths[neighbour.to_int()].max(
       depth,
     )
-    delete_downward_edges(graph, neighbour, node)
+    graph.delete_edges_to(neighbour, node)
   }
 }
 
@@ -235,8 +189,7 @@ fn is_node_independent(
     if first_priority < priority || (first_priority == priority && hop1 < node) {
       return false
     }
-    let adjacent = graph.get_adjacent_edge_range(hop1)
-    for index in adjacent.first..<adjacent.last {
+    for index in graph.begin_edges(hop1)..<graph.end_edges(hop1) {
       let hop2 = graph.get_target(index.to_uint())
       if hop2 == node {
         continue
@@ -287,7 +240,7 @@ pub fn contract_graph(
     clear: () => storage.clear(),
   })
   @base.Log::new(LogInfo).write("initializing node priorities...").flush()
-  let priority_timer = @platform.Timer::start()
+  let priority_timer = @bench.monotonic_clock_start()
   for node in 0..<count {
     if node_data.is_core[node] && node_data.is_contractible[node] {
       remaining.push(node.to_uint())
@@ -303,7 +256,7 @@ pub fn contract_graph(
       node_data.priorities[node] = 3.402823466e38F
     }
   }
-  let priority_time = priority_timer.stop().msec()
+  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
   let target_core = ((1.0 - core_factor) * count.to_double()).to_int().max(0)
   let planned = (remaining.length() - target_core).max(0)
   let contract_percent = Float::from_int(planned) / Float::from_int(count)
@@ -322,21 +275,21 @@ pub fn contract_graph(
   let progress = @base.Percent::new(
     progress_log.log,
     remaining.length().reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   let mut contracted = 0U
   let mut appended = 0UL
   let mut updated = 0UL
   let mut dropped = 0UL
   while remaining.length() > target_core {
-    let slots_before = graph.get_edge_capacity().to_uint64()
+    let slots_before = graph.slot_count.to_uint64()
     if slots_before >= edge_list_compaction_threshold {
-      let timer = @platform.Timer::start()
-      graph.renumber([])
-      let slots = graph.get_edge_capacity().to_uint64()
+      let timer = @bench.monotonic_clock_start()
+      graph.compact()
+      let slots = graph.slot_count.to_uint64()
       @base.Log::new(LogInfo)
       .write(
-        "compacted edge list from \{slots_before} to \{slots} edges in \{timer.stop().msec()}ms",
+        "compacted edge list from \{slots_before} to \{slots} edges in \{(@bench.monotonic_clock_end(timer) / 1000.0)}ms",
       )
       .flush()
       if slots >= edge_list_compaction_threshold {
@@ -379,29 +332,27 @@ pub fn contract_graph(
       }
     })
     for edge in inserted {
-      let mut found = @base.SPECIAL_EDGEID
-      let range = graph.get_adjacent_edge_range(edge.source)
-      for index in range.first..<range.last {
-        let candidate = index.to_uint()
-        let data = graph.get_edge_data(candidate)
-        if graph.get_target(candidate) == edge.target &&
-          data.shortcut &&
-          data.forward == edge.data.forward &&
-          data.backward == edge.data.backward {
-          found = candidate
+      let slots = graph.slots
+      let forward = if edge.data.forward { FORWARD_FLAG } else { 0 }
+      let backward = if edge.data.backward { BACKWARD_FLAG } else { 0 }
+      let shortcut_flags = SHORTCUT_FLAG | forward | backward
+      let mut found = -1
+      for index in graph.begin_edges(edge.source)..<graph.end_edges(edge.source) {
+        if slots.targets[index] == edge.target &&
+          slots.flags[index] == shortcut_flags {
+          found = index
           break
         }
       }
-      if found != @base.SPECIAL_EDGEID {
-        let old_data = graph.get_edge_data(found)
-        if edge.data.weight < old_data.weight {
-          graph.edge_list[found.to_int()].data = Some(edge.data)
+      if found >= 0 {
+        if edge.data.weight.value() < slots.weights[found] {
+          slots.store_data(found, edge.data)
           updated += 1
         } else {
           dropped += 1
         }
       } else {
-        insert_shortcut(graph, edge)
+        graph.insert_edge(edge)
         appended += 1
       }
     }
@@ -429,9 +380,9 @@ pub fn contract_graph(
     progress.print_status(contracted)
   }
   progress_log.flush()
-  let renumber_timer = @platform.Timer::start()
-  graph.renumber([])
-  let renumber_time = renumber_timer.stop().msec()
+  let renumber_timer = @bench.monotonic_clock_start()
+  graph.compact()
+  let renumber_time = @bench.monotonic_clock_end(renumber_timer) / 1000.0
   @base.Log::new(LogInfo)
   .write("node priorities initialized in \{priority_time}ms")
   .flush()
@@ -450,7 +401,7 @@ pub fn contract_graph(
 pub fn contract_full_graph(
   graph : ContractorGraph,
 ) -> GraphAndFilter raise @base.Exception {
-  let owned = copy_filtered_graph(graph, _ => true)
+  let owned = graph.filter(_ => true)
   ignore(contract_graph(owned))
   let edges : Array[@ch_data.QueryEdge] = to_edges(owned)
   let filter = Array::make(edges.length(), true)
@@ -475,7 +426,7 @@ pub fn contract_excludable_graph(
       always_allowed[node] = always_allowed[node] && filter[node]
     }
   }
-  let shared = copy_filtered_graph(graph, _ => true)
+  let shared = graph.filter(_ => true)
   let is_shared_core = contract_graph(
     shared,
     node_is_contractible=always_allowed,
@@ -495,7 +446,7 @@ pub fn contract_excludable_graph(
     is_shared_core[node.reinterpret_as_int()]
   })
   for filter in filters {
-    let filtered_core = copy_filtered_graph(shared_core, node => {
+    let filtered_core = shared_core.filter(node => {
       filter[node.reinterpret_as_int()]
     })
     ignore(
@@ -512,19 +463,6 @@ pub fn contract_excludable_graph(
     make_query_graph(node_count.reinterpret_as_uint(), container.edges),
     container.make_edge_filters(),
   )
-}
-
-///|
-fn copy_filtered_graph(
-  graph : ContractorGraph,
-  keep_node : (@base.NodeID) -> Bool,
-) -> ContractorGraph {
-  let copy = graph.filter(keep_node)
-  // Filtering creates new adjacency ranges with shared edge slots.
-  for index, slot in copy.edge_list {
-    copy.edge_list[index] = { ..slot, }
-  }
-  copy
 }
 
 ///|

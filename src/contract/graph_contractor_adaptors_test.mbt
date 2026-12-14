@@ -86,12 +86,17 @@ impl @contract.ContractorGraphView for LoggedGraph with fn edge_count(self) {
 }
 
 ///|
-impl @contract.ContractorGraphView for LoggedGraph with fn adjacent_edges(
+impl @contract.ContractorGraphView for LoggedGraph with fn begin_edges(
   self,
   node,
 ) {
   @base.Log::new(LogInfo).write("Reading adjacency for node \{node}").flush()
-  self.graph.get_adjacent_edge_range(node)
+  self.graph.begin_edges(node)
+}
+
+///|
+impl @contract.ContractorGraphView for LoggedGraph with fn end_edges(self, node) {
+  self.graph.end_edges(node)
 }
 
 ///|
@@ -199,10 +204,14 @@ test "contractor conversion respects the caller's output edge type and order" {
     false,
     true,
   )
-  let graph : @contract.ContractorGraph = @ds.DynamicGraph::from_edges(2, [
+  let input_edges : Array[@ds.InputEdge[@contract.ContractorEdgeData]] = [
     { source: 0, target: 1, data, },
     { source: 1, target: 0, data, },
-  ])
+  ]
+  let graph : @contract.ContractorGraph = @contract.ContractorGraph::from_edges(
+    2,
+    input_edges[:],
+  )
   let edges : Array[TargetOrderedEdge] = @contract.to_edges(graph)
   let first : TargetOrderedEdge = {
     target: 0,

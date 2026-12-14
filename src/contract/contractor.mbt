@@ -75,7 +75,7 @@ impl ContractorInputEdge for @model.EdgeBasedEdge with fn as_contractor_edge(
 /// Contracts the edge-expanded graph and writes the configured hierarchy file.
 pub fn Contractor::run(self : Contractor) -> Int32 raise {
   let config = self.config
-  let preparing = @platform.Timer::start()
+  let preparing = @bench.monotonic_clock_start()
 
   contractor_log("Reading node weights.")
   let node_weights = @model.read_edge_based_node_weights(
@@ -91,7 +91,7 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
     edges, node_weights, connectivity_checksum,
   )
 
-  let contraction = @platform.Timer::start()
+  let contraction = @bench.monotonic_clock_start()
   let (metric_name, node_filters) = {
     let node_data = @model.read_node_data(config.get_path(".osrm.ebg_nodes"))
     let properties = @model.read_profile_properties_file(
@@ -107,9 +107,10 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
     to_contractor_graph(node_count, edges[:]),
     node_filters,
   )
-  let contraction = contraction.stop()
+  let contraction_seconds = @bench.monotonic_clock_end(contraction) /
+    1_000_000.0
   contractor_log("Contracted graph has \{graph.get_number_of_edges()} edges.")
-  contractor_log("Contraction took \{contraction.sec()} sec")
+  contractor_log("Contraction took \{contraction_seconds} sec")
 
   let edge_filter = @base.Vector::new(
     data=filters.map(filter => @base.Vector::new(data=filter)),
@@ -123,8 +124,8 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
     connectivity_checksum.val,
   )
 
-  let preparing = preparing.stop()
-  contractor_log("Preprocessing : \{preparing.sec()} seconds")
+  let preparing_seconds = @bench.monotonic_clock_end(preparing) / 1_000_000.0
+  contractor_log("Preprocessing : \{preparing_seconds} seconds")
   contractor_log("finished preprocessing")
   0
 }

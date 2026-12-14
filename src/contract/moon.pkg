@@ -4,8 +4,13 @@ import {
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
-  "smallbearrr/moonroute/src/platform",
   "smallbearrr/moonroute/src/updater",
   "smallbearrr/moonroute/lib/sys",
   "moonbitlang/core/ref",
+  "moonbitlang/core/bench",
+  "moonbitlang/core/int",
 }
+
+options(
+  targets: { "contractor_graph_hsgr_native_test.mbt": [ "native" ] },
+)
