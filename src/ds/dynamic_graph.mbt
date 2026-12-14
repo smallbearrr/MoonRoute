@@ -93,24 +93,48 @@ pub fn[EdgeData] DynamicGraph::from_edges(
   nodes : @base.NodeID,
   input_edges : ArrayView[InputEdge[EdgeData]],
 ) -> DynamicGraph[EdgeData] {
-  let graph = DynamicGraph::with_nodes(nodes)
-  graph.edge_list.clear()
-  let mut edge_index = 0
-  for node in 0..<graph.number_of_nodes {
-    graph.node_array[node].first_edge = edge_index
-    for input_edge in input_edges {
-      if input_edge.source.to_int() == node {
-        graph.edge_list.push({
-          target: input_edge.target,
-          data: Some(input_edge.data),
-        })
-        graph.node_array[node].edges += 1
-        edge_index += 1
-      }
+  let number_of_nodes = nodes.reinterpret_as_int()
+  let next_edge = FixedArray::make(number_of_nodes.max(0), 0)
+  let source_limit = next_edge.length().reinterpret_as_uint()
+  for input_edge in input_edges {
+    if input_edge.source < source_limit {
+      next_edge[input_edge.source.reinterpret_as_int()] += 1
     }
   }
-  graph.number_of_edges = edge_index
-  graph
+
+  let node_array : Array[DynamicNode] = Array(capacity=next_edge.length())
+  let mut number_of_edges = 0
+  for source in 0..<next_edge.length() {
+    let edges = next_edge[source]
+    node_array.push({ first_edge: number_of_edges, edges, })
+    // Reuse the count as the next write position for this source.
+    next_edge[source] = number_of_edges
+    number_of_edges += edges
+  }
+
+  // Every slot is replaced in input order within its source's range.
+  let edge_list : Array[DynamicEdge[EdgeData]] = Array::make(number_of_edges, {
+    target: @base.SPECIAL_NODEID,
+    data: None,
+  })
+  for input_edge in input_edges {
+    if input_edge.source < source_limit {
+      let source = input_edge.source.reinterpret_as_int()
+      let index = next_edge[source]
+      edge_list[index] = {
+        target: input_edge.target,
+        data: Some(input_edge.data),
+      }
+      next_edge[source] = index + 1
+    }
+  }
+  {
+    number_of_nodes,
+    number_of_edges,
+    edge_index_limit: @int.MAX_VALUE,
+    node_array,
+    edge_list,
+  }
 }
 
 ///|
