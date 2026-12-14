@@ -96,8 +96,14 @@ pub fn Sol2ScriptingEnvironment::new(
   let location_dependent_data = @profile_api.LocationDependentData::new(
     location_dependent_data_paths,
   )
+  let classifier : &@extractor_main.Index? = match driving_side_mode {
+    Off => None
+    Auto | Always =>
+      Some(DrivingSideClassifier::from_geojson(driving_side_geojson))
+  }
   let driving_side_index = @extractor_main.DrivingSideIndex::new(
     driving_side_mode,
+    classifier~,
   )
   @base.Log::new(@base.LogInfo).write("Using script \{file_name}").flush()
   {

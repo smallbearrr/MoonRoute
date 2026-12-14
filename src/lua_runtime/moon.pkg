@@ -3,6 +3,7 @@ supported_targets = "native"
 import {
   "moonbitlang/core/async/fs",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/json",
   "moonbitlang/core/path",
   "smallbearrr/moonroute/lib/lua",
   "smallbearrr/moonroute/lib/osmium",
