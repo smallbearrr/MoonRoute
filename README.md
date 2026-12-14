@@ -2,11 +2,11 @@
 
 # MoonRoute
 
-**A routing engine for OpenStreetMap, written in MoonBit — native and WebAssembly from one codebase.**
+**An OpenStreetMap routing engine written in MoonBit. One codebase runs natively and as WebAssembly.**
 
 [![CI](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml)
 [![License: BSD-2-Clause](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
-[![MoonBit](https://img.shields.io/badge/MoonBit-native%20%7C%20wasm--gc-2f7d6d.svg)](https://www.moonbitlang.com)
+[![mooncakes](https://img.shields.io/badge/mooncakes-smallbearrr%2Fmoonroute-2f7d6d.svg)](https://mooncakes.io/docs/smallbearrr/moonroute)
 
 English · [简体中文](README.zh-CN.md)
 
@@ -14,44 +14,182 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-## Core features
+## Goal
 
-1. **Turns an OSM map into a routable network.** Reads OpenStreetMap PBF or XML, uses a Lua profile (car, bicycle, foot) to decide which ways are usable and how long each segment takes, then preprocesses the graph into CH or MLD format. CH answers queries faster; MLD recomputes faster when traffic changes.
-2. **Answers queries on that network.** Given a start and an end, it returns the route with turn-by-turn instructions. It also computes duration and distance tables between many points, finds the nearest road, matches GPS traces to roads, plans multi-stop trips and serves vector tiles.
-3. **Serves them over HTTP.** `osrm-routed` speaks the OSRM v5 HTTP API and uses the same data files as OSRM, so existing OSRM clients connect without changes.
-4. **Runs in the browser.** The same code compiles to WebAssembly (wasm-gc) and ships with a JavaScript SDK. Once the map data is loaded, every query runs locally with no server.
-5. **Pure MoonBit.** No C/C++ dependencies: OSM parsing, decompression, serialization and the Lua interpreter are all written in MoonBit.
+MoonRoute is a complete road routing engine implemented in MoonBit. It starts from raw OpenStreetMap data, preprocesses it, and answers queries such as "how do I get from A to B". It is compatible with [OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0: the data files, HTTP API and vehicle profiles are the same, so existing OSRM clients work unchanged.
 
-## Quick start
+Core features:
 
-Install the MoonBit toolchain and build the command-line tools:
+1. **Turn OSM maps into a routable network.** Reads PBF or XML maps, uses a Lua profile (car, bicycle, foot) to select usable roads and compute travel times, then preprocesses the network for CH or MLD. CH answers queries faster; MLD re-weights faster after traffic changes.
+2. **Query the network.** Routes with turn-by-turn instructions, duration/distance matrices, nearest road, GPS trace matching, multi-stop trips, and vector tiles.
+3. **Serve it over HTTP.** `osrm-routed` provides the OSRM v5 HTTP API.
+4. **Run in the browser and Node.js.** The same code compiles to WebAssembly (wasm-gc) with a JavaScript SDK; queries run locally.
+5. **Pure MoonBit.** No C/C++ libraries: OSM parsing, decompression, serialization and the Lua interpreter are all written in MoonBit.
+
+## Installation
+
+Requirements: Linux or macOS; MoonBit toolchain `1.0.0-rc2+ca74ebe6d` (moonc v1.0.0-rc2); Node.js 24 or newer for the JavaScript SDK.
 
 ```bash
+# 1. Install the pinned MoonBit toolchain
 curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+export PATH="$HOME/.moon/bin:$PATH"
+moon version --all        # moonc v1.0.0-rc2+ca74ebe6d
+
+# 2. Get the source and build the command-line tools
+git clone https://github.com/smallbearrr/MoonRoute.git
+cd MoonRoute
 moon update
 moon build --target native --release
-B=_build/native/release/build/cmd
 ```
 
-Preprocess a map (Monaco from [Geofabrik](https://download.geofabrik.de/europe.html)) and start the server:
+Binaries are written to `_build/native/release/build/cmd/<tool>/<tool>.exe`:
+
+| Tool | Purpose |
+| --- | --- |
+| `osrm-extract` | Read an OSM map and build the road network with a profile |
+| `osrm-contract` | CH preprocessing |
+| `osrm-partition` / `osrm-customize` | MLD preprocessing: partitioning and weights |
+| `osrm-routed` | HTTP query server |
+| `osrm-datastore` | Load data into shared memory for several server processes |
+| `osrm-components` | Export the connected components of the network |
+
+To use MoonRoute as a MoonBit library, add it from [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute):
+
+```bash
+moon add smallbearrr/moonroute
+```
+
+## Usage
+
+### 1. Preprocess a map
+
+```bash
+B=_build/native/release/build/cmd
+# Extract; -p selects the profile: profiles/car.lua, bicycle.lua, foot.lua
+$B/osrm-extract/osrm-extract.exe -p profiles/car.lua map.osm.pbf     # writes map.osrm.*
+
+# Then either
+$B/osrm-contract/osrm-contract.exe map.osrm                           # CH
+$B/osrm-partition/osrm-partition.exe map.osrm && \
+$B/osrm-customize/osrm-customize.exe map.osrm                         # MLD
+```
+
+`osrm-contract` and `osrm-customize` accept `--segment-speed-file` and `--turn-penalty-file` to update travel times from live traffic.
+
+### 2. Start the server
+
+```bash
+$B/osrm-routed/osrm-routed.exe map.osrm                      # CH, listens on 0.0.0.0:5000
+$B/osrm-routed/osrm-routed.exe map.osrm --algorithm MLD -i 127.0.0.1 -p 5000
+```
+
+Common options: `-a/--algorithm CH|MLD`, `-i/--ip`, `-p/--port`, and request limits such as `--max-table-size` and `--max-matching-size`.
+
+### 3. HTTP API
+
+Requests take the form `/{service}/v1/{profile}/{lon,lat;lon,lat...}?options`, as in OSRM v5:
+
+| Service | Purpose | Example |
+| --- | --- | --- |
+| `route` | Route between two or more points | `/route/v1/driving/7.4197,43.7319;7.4280,43.7385?steps=true` |
+| `table` | Duration (distance) matrix | `/table/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270` |
+| `nearest` | Nearest roads to a point | `/nearest/v1/driving/7.4197,43.7319?number=2` |
+| `match` | Snap a GPS trace to roads | `/match/v1/driving/7.4197,43.7319;7.4210,43.7325;7.4225,43.7333` |
+| `trip` | Shortest trip through several points | `/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270` |
+| `tile` | Road network vector tiles (Mapbox Vector Tile, zoom ≥ 12) | `/tile/v1/driving/tile(68237,47795,17).mvt` |
+
+### 4. From JavaScript
+
+```bash
+bash scripts/build-wasm.sh          # writes demo/moonroute.wasm
+```
+
+```js
+import { readFile, readdir } from "node:fs/promises";
+import { MoonRoute } from "./sdk/js/index.js";
+
+const load = async (p) => { const b = await readFile(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+
+const engine = await MoonRoute.create(await load("demo/moonroute.wasm"));
+for (const name of await readdir("data"))           // preprocessed map.osrm.* files
+  if (name.startsWith("map.osrm")) await engine.loadFile(name, await load(`data/${name}`));
+engine.open({ algorithm: "ch", path: "map.osrm" });
+const r = engine.route({ coordinates: [[7.4197, 43.7319], [7.4280, 43.7385]], overview: false });
+console.log(r.code, r.routes[0].distance, r.routes[0].duration);
+```
+
+The browser works the same way, with files read through `<input type="file">`; see `demo/` for a runnable page.
+
+## Example: Monaco
+
+Every output below comes from an actual run; following the steps should reproduce it.
 
 ```bash
 curl -LO https://download.geofabrik.de/europe/monaco-latest.osm.pbf
-$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf
-$B/osrm-contract/osrm-contract.exe monaco-latest.osrm
-$B/osrm-routed/osrm-routed.exe monaco-latest.osrm
+$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf   # about 1 s
+$B/osrm-contract/osrm-contract.exe monaco-latest.osrm                         # about 0.2 s
+$B/osrm-routed/osrm-routed.exe monaco-latest.osrm &
 ```
 
-Query a route:
+**Route**
 
 ```bash
 curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overview=false"
 ```
 
-To use MLD instead of CH, replace the contract step with `osrm-partition` and `osrm-customize`, then start `osrm-routed` with `--algorithm MLD`.
+```json
+{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability", ...}],
+ "waypoints":[{"name":"Tunnel Serravalle", ...},{"name":"Place de l'Opéra", ...}]}
+```
+
+With `steps=true` you get turn-by-turn instructions:
+
+| Maneuver | Road |
+| --- | --- |
+| depart (right) | Tunnel Serravalle |
+| new name (straight) | Avenue du Port |
+| new name (straight) | Boulevard Albert 1er |
+| roundabout (slight right) | Avenue d'Ostende |
+| exit roundabout (slight right) | Avenue d'Ostende |
+| turn (right) | Avenue de Monte-Carlo |
+| turn (slight right) | Place de l'Opéra |
+| arrive | Place de l'Opéra |
+
+**Duration matrix** (seconds)
+
+```bash
+curl "http://localhost:5000/table/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270"
+# "durations":[[0,134.1,171.8],[241.2,0,324.7],[172.5,232.7,0]]
+```
+
+**Nearest road**
+
+```bash
+curl "http://localhost:5000/nearest/v1/driving/7.4197,43.7319?number=2"
+# Tunnel Serravalle, 5.67 m; Tunnel Serravalle, 13.21 m
+```
+
+**Trip**
+
+```bash
+curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270"
+# "code":"Ok", trips[0]: distance 5633, duration 631.3
+```
+
+With MLD (`osrm-partition` + `osrm-customize`, `osrm-routed --algorithm MLD`) every query above returns identical results. The JavaScript SDK returns `Ok 1321.3 134.1` on the same data.
+
+## Tests
+
+```bash
+moon test --target native      # 1340 tests
+moon test --target wasm-gc
+```
+
+On every commit, [CI](.github/workflows/ci.yml) runs on the pinned toolchain: format check, `moon check`, build and tests on both native and wasm-gc, a JavaScript SDK smoke test, and OSRM's Cucumber behaviour suites on both CH and MLD (`scripts/ci-cucumber.sh`).
 
 ## Acknowledgements and license
 
-MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and follows its data formats, HTTP API and routing profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org) implementation. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and keeps its data formats, HTTP API and vehicle profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
-Released under the [BSD 2-Clause License](LICENSE).
+Released under the [BSD 2-Clause License](LICENSE), the same license as OSRM.

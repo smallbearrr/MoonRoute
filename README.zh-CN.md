@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml)
 [![License: BSD-2-Clause](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
-[![MoonBit](https://img.shields.io/badge/MoonBit-native%20%7C%20wasm--gc-2f7d6d.svg)](https://www.moonbitlang.com)
+[![mooncakes](https://img.shields.io/badge/mooncakes-smallbearrr%2Fmoonroute-2f7d6d.svg)](https://mooncakes.io/docs/smallbearrr/moonroute)
 
 [English](README.md) · 简体中文
 
@@ -14,44 +14,182 @@
 
 </div>
 
-## 核心功能
+## 项目目标
 
-1. **把 OSM 地图变成可查询的路网。** 读入 OpenStreetMap 的 PBF 或 XML 文件，按 Lua 配置（汽车、自行车、步行）挑出能走的路、算出每段路的通行时间，再预处理成 CH 或 MLD 格式。CH 查询更快；MLD 在路况变化后重算更快。
-2. **在路网上做查询。** 给起点和终点，返回路线和逐路口的导航指引。也能算多点之间的时间、距离矩阵，找最近的道路，把 GPS 轨迹匹配到道路上，规划多点行程，输出矢量瓦片。
-3. **以 HTTP 服务对外提供。** `osrm-routed` 用的是 OSRM v5 的 HTTP 接口，数据文件格式也和 OSRM 一样，现有的 OSRM 客户端不用改就能接上。
-4. **能在浏览器里跑。** 同一份代码编译成 WebAssembly（wasm-gc），配一个 JavaScript SDK。地图数据载入浏览器后，查询全在本地完成，不用连服务器。
-5. **只用 MoonBit。** 不依赖任何 C/C++ 库，OSM 解析、解压、序列化和 Lua 解释器都是 MoonBit 写的。
+MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenStreetMap 原始地图出发，经过预处理，最后回答「从 A 到 B 怎么走」这类查询。它和 [OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0 保持兼容，数据文件、HTTP 接口和车辆配置都相同，现有的 OSRM 客户端可以直接接入。
 
-## 快速上手
+核心功能：
 
-安装 MoonBit 工具链并编译命令行工具：
+1. **把 OSM 地图变成可查询的路网。** 读入 PBF 或 XML 地图，按 Lua 配置（汽车、自行车、步行）挑出能走的路、算出每段路的通行时间，再预处理成 CH 或 MLD 格式。CH 查询更快；MLD 在路况变化后重算更快。
+2. **在路网上做查询。** 路线和逐路口导航、多点时间距离矩阵、最近道路、GPS 轨迹匹配、多点行程规划、矢量瓦片。
+3. **以 HTTP 服务对外提供。** `osrm-routed` 提供 OSRM v5 HTTP 接口。
+4. **能在浏览器和 Node.js 里跑。** 同一份代码编译成 WebAssembly（wasm-gc），配一个 JavaScript SDK，查询在本地完成。
+5. **只用 MoonBit。** 不依赖 C/C++ 库，OSM 解析、解压、序列化和 Lua 解释器都是 MoonBit 写的。
+
+## 安装
+
+环境：Linux 或 macOS；MoonBit 工具链 `1.0.0-rc2+ca74ebe6d`（其中 moonc 为 v1.0.0-rc2）；使用 JavaScript SDK 时需要 Node.js 24 或更新版本。
 
 ```bash
+# 1. 安装固定版本的 MoonBit 工具链
 curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+export PATH="$HOME/.moon/bin:$PATH"
+moon version --all        # moonc v1.0.0-rc2+ca74ebe6d
+
+# 2. 获取源码并编译命令行工具
+git clone https://github.com/smallbearrr/MoonRoute.git
+cd MoonRoute
 moon update
 moon build --target native --release
-B=_build/native/release/build/cmd
 ```
 
-预处理一张地图（摩纳哥，来自 [Geofabrik](https://download.geofabrik.de/europe.html)）并启动服务：
+编译产物在 `_build/native/release/build/cmd/<工具名>/<工具名>.exe`：
+
+| 工具 | 作用 |
+| --- | --- |
+| `osrm-extract` | 读 OSM 地图，按配置文件生成路网 |
+| `osrm-contract` | CH 预处理 |
+| `osrm-partition` / `osrm-customize` | MLD 预处理：分区、计算权重 |
+| `osrm-routed` | HTTP 查询服务 |
+| `osrm-datastore` | 把数据载入共享内存，供多个服务进程共用 |
+| `osrm-components` | 输出路网的连通分量 |
+
+作为 MoonBit 库使用时，可以从 [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute) 引入：
+
+```bash
+moon add smallbearrr/moonroute
+```
+
+## 使用方法
+
+### 1. 预处理地图
+
+```bash
+B=_build/native/release/build/cmd
+# 提取路网；-p 选择配置：profiles/car.lua、bicycle.lua、foot.lua
+$B/osrm-extract/osrm-extract.exe -p profiles/car.lua map.osm.pbf     # 生成 map.osrm.*
+
+# 二选一
+$B/osrm-contract/osrm-contract.exe map.osrm                           # CH
+$B/osrm-partition/osrm-partition.exe map.osrm && \
+$B/osrm-customize/osrm-customize.exe map.osrm                         # MLD
+```
+
+`osrm-contract` 和 `osrm-customize` 支持 `--segment-speed-file`、`--turn-penalty-file`，用来按实时路况更新通行时间。
+
+### 2. 启动服务
+
+```bash
+$B/osrm-routed/osrm-routed.exe map.osrm                      # CH，监听 0.0.0.0:5000
+$B/osrm-routed/osrm-routed.exe map.osrm --algorithm MLD -i 127.0.0.1 -p 5000
+```
+
+常用参数：`-a/--algorithm CH|MLD`，`-i/--ip`，`-p/--port`，`--max-table-size`、`--max-matching-size` 等请求上限。
+
+### 3. HTTP 接口
+
+请求格式为 `/{服务}/v1/{配置}/{经度,纬度;经度,纬度...}?参数`，与 OSRM v5 相同：
+
+| 服务 | 作用 | 示例 |
+| --- | --- | --- |
+| `route` | 两点或多点之间的路线 | `/route/v1/driving/7.4197,43.7319;7.4280,43.7385?steps=true` |
+| `table` | 多点之间的时间（距离）矩阵 | `/table/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270` |
+| `nearest` | 离一个点最近的道路 | `/nearest/v1/driving/7.4197,43.7319?number=2` |
+| `match` | 把 GPS 轨迹匹配到道路上 | `/match/v1/driving/7.4197,43.7319;7.4210,43.7325;7.4225,43.7333` |
+| `trip` | 经过多个点的最短行程 | `/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270` |
+| `tile` | 路网矢量瓦片（Mapbox Vector Tile，缩放级别 ≥ 12） | `/tile/v1/driving/tile(68237,47795,17).mvt` |
+
+### 4. 在 JavaScript 中使用
+
+```bash
+bash scripts/build-wasm.sh          # 生成 demo/moonroute.wasm
+```
+
+```js
+import { readFile, readdir } from "node:fs/promises";
+import { MoonRoute } from "./sdk/js/index.js";
+
+const load = async (p) => { const b = await readFile(p); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); };
+
+const engine = await MoonRoute.create(await load("demo/moonroute.wasm"));
+for (const name of await readdir("data"))           // 预处理好的 map.osrm.* 文件
+  if (name.startsWith("map.osrm")) await engine.loadFile(name, await load(`data/${name}`));
+engine.open({ algorithm: "ch", path: "map.osrm" });
+const r = engine.route({ coordinates: [[7.4197, 43.7319], [7.4280, 43.7385]], overview: false });
+console.log(r.code, r.routes[0].distance, r.routes[0].duration);
+```
+
+浏览器里用法相同，文件通过 `<input type="file">` 读入；可运行的页面见 `demo/`。
+
+## 示例：摩纳哥
+
+下面每一步的输出都来自实际运行，照做应得到相同结果。
 
 ```bash
 curl -LO https://download.geofabrik.de/europe/monaco-latest.osm.pbf
-$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf
-$B/osrm-contract/osrm-contract.exe monaco-latest.osrm
-$B/osrm-routed/osrm-routed.exe monaco-latest.osrm
+$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf   # 约 1 秒
+$B/osrm-contract/osrm-contract.exe monaco-latest.osrm                         # 约 0.2 秒
+$B/osrm-routed/osrm-routed.exe monaco-latest.osrm &
 ```
 
-查询一条路线：
+**路线**
 
 ```bash
 curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overview=false"
 ```
 
-改用 MLD 时，把 contract 一步换成 `osrm-partition` 和 `osrm-customize`，再用 `--algorithm MLD` 启动 `osrm-routed`。
+```json
+{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability", ...}],
+ "waypoints":[{"name":"Tunnel Serravalle", ...},{"name":"Place de l'Opéra", ...}]}
+```
+
+加上 `steps=true` 得到逐路口导航：
+
+| 动作 | 道路 |
+| --- | --- |
+| 出发（右） | Tunnel Serravalle |
+| 直行，路名变为 | Avenue du Port |
+| 直行，路名变为 | Boulevard Albert 1er |
+| 进入环岛 | Avenue d'Ostende |
+| 驶出环岛 | Avenue d'Ostende |
+| 右转 | Avenue de Monte-Carlo |
+| 稍向右转 | Place de l'Opéra |
+| 到达 | Place de l'Opéra |
+
+**时间矩阵**（秒）
+
+```bash
+curl "http://localhost:5000/table/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270"
+# "durations":[[0,134.1,171.8],[241.2,0,324.7],[172.5,232.7,0]]
+```
+
+**最近道路**
+
+```bash
+curl "http://localhost:5000/nearest/v1/driving/7.4197,43.7319?number=2"
+# Tunnel Serravalle，5.67 米；Tunnel Serravalle，13.21 米
+```
+
+**多点行程**
+
+```bash
+curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160,43.7270"
+# "code":"Ok"，trips[0]：distance 5633，duration 631.3
+```
+
+换成 MLD（`osrm-partition` + `osrm-customize`，`osrm-routed --algorithm MLD`）后，上面各查询结果完全相同。JavaScript SDK 在同一份数据上返回 `Ok 1321.3 134.1`。
+
+## 测试
+
+```bash
+moon test --target native      # 1340 个测试
+moon test --target wasm-gc
+```
+
+每次提交，[CI](.github/workflows/ci.yml) 都会在固定版本的工具链上做格式检查、`moon check`、native 与 wasm-gc 两个后端的构建和测试、JavaScript SDK 冒烟测试，并在 CH 和 MLD 上各跑一遍 OSRM 的 Cucumber 行为测试（`scripts/ci-cucumber.sh`）。
 
 ## 致谢与许可
 
 MoonRoute 是 [Project OSRM](https://github.com/Project-OSRM/osrm-backend)（v26.11.0）的 MoonBit 实现，沿用其数据格式、HTTP API 和车辆配置。Lua 解释器遵循官方 [Lua 5.4](https://www.lua.org) 的语义。地图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)。
 
-以 [BSD 2-Clause 许可证](LICENSE) 发布。
+以 [BSD 2-Clause 许可证](LICENSE) 发布，与 OSRM 相同。
