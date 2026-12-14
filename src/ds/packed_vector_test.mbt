@@ -90,3 +90,96 @@ test "packed vector fields that cross word and block boundaries" {
   assert_false(bits[0])
   assert_true(bits[1])
 }
+
+///|
+fn packed_test_value(index : Int32, width : Int32) -> UInt64 {
+  let mask = 0xffffffffffffffffUL >> (64 - width)
+  (index.to_uint64() * 0x9e3779b97f4a7c15UL) & mask
+}
+
+///|
+test "packed vector append grows capacity geometrically at every width" {
+  let size = 4097
+  for width in 1..<=64 {
+    let vector : @ds.PackedVector[UInt64] = @ds.PackedVector::new(width~)
+    let mut capacity = vector.capacity()
+    let mut growths = 0
+    for index in 0..<size {
+      vector.push_back(packed_test_value(index, width))
+      let next_capacity = vector.capacity()
+      if next_capacity > capacity {
+        growths += 1
+        capacity = next_capacity
+      }
+    }
+    assert_true(growths <= 16)
+    assert_eq(vector.size(), size)
+    for index in 0..<size {
+      let expected = packed_test_value(index, width)
+      assert_eq(vector[index], expected)
+      vector[index] = expected ^ 1UL
+    }
+    for index in 0..<size {
+      assert_eq(vector[index], packed_test_value(index, width) ^ 1UL)
+    }
+  }
+}
+
+///|
+test "packed vector append preserves archive bytes" {
+  let size = 257
+  // Word counts include the padding written when appending to an empty vector.
+  for
+    (width, word_count) in [
+      (1, 6),
+      (7, 35),
+      (8, 40),
+      (22, 110),
+      (32, 160),
+      (63, 315),
+      (64, 320),
+    ] {
+    let vector : @ds.PackedVector[UInt64] = @ds.PackedVector::new(width~)
+    for index in 0..<size {
+      vector.push_back(packed_test_value(index, width))
+    }
+    let entries : Map[String, Bytes] = Map([])
+    let writer : @ds.ArchiveWriter = {
+      write_bytes: (_, _) => fail("expected a 64-bit archive entry"),
+      write_words32: (_, _) => fail("expected a 64-bit archive entry"),
+      write_words64: (name, words) => {
+        let bytes = @buffer.Buffer()
+        for word in words {
+          bytes.write_uint64_le(word)
+        }
+        entries[name] = bytes.to_bytes()
+      },
+    }
+    vector.write(writer, "vector")
+    assert_eq(entries.length(), 3)
+    assert_eq(
+      entries["vector/number_of_elements.meta"],
+      b"\x01\x01\x00\x00\x00\x00\x00\x00",
+    )
+    assert_eq(
+      entries["vector/packed.meta"],
+      Bytes::makei(8, byte => (word_count.to_uint64() >> (byte * 8)).to_byte()),
+    )
+    let expected = Bytes::makei(word_count * 8, byte => {
+      let mut value = 0UL
+      for bit in 0..<8 {
+        let position = byte * 8 + bit
+        let index = position / width
+        if index < size {
+          let payload_bit = (
+              packed_test_value(index, width) >> (position % width)
+            ) &
+            1UL
+          value = value | (payload_bit << bit)
+        }
+      }
+      value.to_byte()
+    })
+    assert_eq(entries["vector/packed"], expected)
+  }
+}
