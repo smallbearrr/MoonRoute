@@ -39,8 +39,18 @@ pub fn Extractor::run(
   self : Extractor,
   scripting_environment : &@profile_api.ScriptingEnvironment,
 ) -> Int32 raise {
+  self.run_with_block_profile(scripting_environment, () => None)
+}
+
+///|
+/// Supply a fork-safe profile for PBF blocks, when the environment has one.
+pub fn Extractor::run_with_block_profile(
+  self : Extractor,
+  scripting_environment : &@profile_api.ScriptingEnvironment,
+  block_profile : () -> BlockProfile? raise,
+) -> Int32 raise {
   @base.get_instance().unmute()
-  let parsed = self.parse_osm_data(scripting_environment)
+  let parsed = self.parse_osm_data(scripting_environment, block_profile)
   if self.config.dump_nbg_graph {
     let writer = @io.TarFileWriter::new(
       self.config.get_path(".osrm.nbg"),
@@ -215,6 +225,15 @@ fn ExtractorInput::new(path : String) -> ExtractorInput raise {
 }
 
 ///|
+fn ExtractorInput::is_pbf(self : Self) -> Bool raise {
+  let head = self.reader.read_bytes(self.size.min(4L).to_int())
+  self.reader.seek(0L)
+  (@osmium.detect_format("", head[:]) is Pbf) catch {
+    _ => false
+  }
+}
+
+///|
 priv struct ParsedOSMData {
   turn_lane_map : @model.LaneDescriptionMap
   turn_restrictions : Array[@model.TurnRestriction]
@@ -231,6 +250,7 @@ priv struct ParsedOSMData {
 fn Extractor::parse_osm_data(
   self : Extractor,
   scripting_environment : &@profile_api.ScriptingEnvironment,
+  block_profile : () -> BlockProfile? raise,
 ) -> ParsedOSMData raise {
   let profile_properties = @profile_api.ScriptingEnvironment::get_profile_properties(
     scripting_environment,
@@ -304,6 +324,25 @@ fn Extractor::parse_osm_data(
 
   let data_input = ExtractorInput::new(self.config.input_path)
   defer (data_input.reader.close() catch { _ => () })
+  let workers = if self.config.requested_num_threads == 0U {
+    @sys.hardware_concurrency()
+  } else {
+    self.config.requested_num_threads
+  }
+  let parallel_profile = if workers > 1U &&
+    @sys.shm_process_id() > 0 &&
+    !area_manager.is_enabled() &&
+    !@profile_api.ScriptingEnvironment::has_location_dependent_data(
+      scripting_environment,
+    ) &&
+    !@profile_api.ScriptingEnvironment::observes_nodes_for_driving_side(
+      scripting_environment,
+    ) &&
+    data_input.is_pbf() {
+    block_profile()
+  } else {
+    None
+  }
   let reader = @osmium.Reader::new(
     data_input,
     read_meta=self.config.use_metadata,
@@ -318,17 +357,20 @@ fn Extractor::parse_osm_data(
   let mut node_count = 0
   let mut way_count = 0
   let mut restriction_count = 0
-  while reader.read() is Some(buffer) {
+  fn prepare_block(buffer : @osmium.Buffer) -> Unit raise {
     @profile_api.ScriptingEnvironment::observe_nodes_for_driving_side(
       scripting_environment, buffer,
     )
     if cache_locations {
       @osmium.apply(buffer, location_handler)
     }
-    let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+  }
+  fn process_block(results : @profile_api.ScriptingResults) -> Unit raise {
     @profile_api.ScriptingEnvironment::process_elements(
       scripting_environment, results, restriction_parser, maneuver_override_parser,
     )
+  }
+  fn consume_block(results : @profile_api.ScriptingResults) -> Unit raise {
     for (input_node, output_node) in results.resulting_nodes {
       callbacks.process_node(input_node, output_node)
       node_count += 1
@@ -343,6 +385,18 @@ fn Extractor::parse_osm_data(
     }
     for maneuver_override in results.resulting_maneuver_overrides {
       callbacks.process_maneuver_override(maneuver_override)
+    }
+  }
+  if parallel_profile is Some(profile) {
+    process_pbf_blocks(
+      reader, workers, profile, state, prepare_block, process_block, consume_block,
+    )
+  } else {
+    while reader.read() is Some(buffer) {
+      prepare_block(buffer)
+      let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+      process_block(results)
+      consume_block(results)
     }
   }
 

@@ -1,9 +1,6 @@
-supported_targets = "native"
-
 import {
   "smallbearrr/moonroute/src/extractor_main",
   "smallbearrr/moonroute/src/lua_runtime",
-  "smallbearrr/moonroute/src/profile_api",
 }
 
 import {
@@ -24,5 +21,6 @@ options(
     "driving_side_test.mbt": [ "native" ],
     "extract_native_test.mbt": [ "native" ],
     "extract_output_native_test.mbt": [ "native" ],
+    "parallel_extract_native_test.mbt": [ "native" ],
   },
 )

@@ -245,7 +245,9 @@ fn LuaScriptingContext::bind_objects(
   })
 
   let road = bind_road_classification(state)
-  let result_node = bind_result_node(state, self.properties, obstacles)
+  let result_node = bind_result_node(state, self.properties, (id, obstacle) => {
+    self.add_obstacle(obstacles, id, obstacle)
+  })
   let result_way = bind_result_way(state, road)
   let coordinate = bind_coordinate(state)
   let segment = bind_segment(state, coordinate, road)
@@ -280,10 +282,11 @@ fn bind_string_vector(state : @lua.State) -> @lua.UserType[Array[String]] {
 
 ///|
 fn bind_shared(
-  state : @lua.State,
+  context : LuaScriptingContext,
   shared : @profile_api.ScriptingEnvironmentState,
   objects : LuaObjects,
 ) -> Unit {
+  let state = context.state
   let area : @lua.UserType[@area_core.AreaManager] = @lua.UserType::new(
     state, "AreaManager",
   )
@@ -310,6 +313,8 @@ fn bind_shared(
     }),
   ])
   state.set_global("area_manager", area.wrap(shared.area_manager))
-  let obstacles = bind_obstacles(state, objects.node)
+  let obstacles = bind_obstacles(state, objects.node, (map, id, obstacle) => {
+    context.add_obstacle(map, id, obstacle)
+  })
   state.set_global("obstacle_map", obstacles.wrap(shared.obstacle_map))
 }

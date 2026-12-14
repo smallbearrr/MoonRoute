@@ -8,6 +8,38 @@ async fn make_profile_test_dir(name : String) -> String {
 }
 
 ///|
+async test "an edited profile with the car filename keeps sequential Lua state" {
+  let dir = make_profile_test_dir("stateful-profile")
+  defer @fs.remove(dir, recursive=true)
+  let file = dir + "/car.lua"
+  @fs.write_text(
+    file,
+    (
+      #|api_version = 4
+      #|local count = 0
+      #|return {
+      #|  setup = function() return {} end,
+      #|  process_way = function(_, _, result)
+      #|    count = count + 1
+      #|    result.forward_speed = count
+      #|  end,
+      #|}
+    ),
+  )
+  let environment = @lua_runtime.Sol2ScriptingEnvironment::new(file, [])
+  assert_true(environment.block_profile() is None)
+  let restriction_parser = @profile_api.RestrictionParser::new(false, false, [])
+  let maneuver_parser = @profile_api.ManeuverOverrideRelationParser::new()
+  for id in 1L..<=2L {
+    let buffer = @osmium.Buffer::new()
+    ignore(buffer.add_way(id~, nodes=[]))
+    let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+    environment.process_elements(results, restriction_parser, maneuver_parser)
+    assert_eq(results.resulting_ways[0].1.forward_speed, id.to_double())
+  }
+}
+
+///|
 async test "node profile records obstacles while processing the node result" {
   let dir = make_profile_test_dir("node-result-obstacles")
   defer @fs.remove(dir, recursive=true)
