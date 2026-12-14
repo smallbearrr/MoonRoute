@@ -12,7 +12,7 @@ fn expression_sexp(expression : @syntax.Expr) -> String {
     @syntax.Expr::Var(@syntax.VariableRef::Local(slot), _) => "(local \{slot})"
     @syntax.Expr::Var(@syntax.VariableRef::Upvalue(slot), _) =>
       "(upvalue \{slot})"
-    @syntax.Expr::Var(@syntax.VariableRef::Global(name), _) =>
+    @syntax.Expr::Var(@syntax.VariableRef::Global(name, _), _) =>
       "(global \"\{name}\")"
     @syntax.Expr::Vararg(_) => "..."
     @syntax.Expr::Paren(value, _) => "(paren \{expression_sexp(value)})"
@@ -22,9 +22,9 @@ fn expression_sexp(expression : @syntax.Expr) -> String {
       "(\{binary_name(op)} \{expression_sexp(left)} \{expression_sexp(right)})"
     @syntax.Expr::Index(base, key, _) =>
       "(index \{expression_sexp(base)} \{expression_sexp(key)})"
-    @syntax.Expr::Call(base, arguments, _) =>
+    @syntax.Expr::Call(base, arguments, _, _) =>
       "(call \{expression_sexp(base)}\{expression_list_sexp(arguments)})"
-    @syntax.Expr::MethodCall(base, name, arguments, _) =>
+    @syntax.Expr::MethodCall(base, name, _, arguments, _) =>
       "(method \{expression_sexp(base)} \"\{name}\"\{expression_list_sexp(arguments)})"
     @syntax.Expr::Function(_, _) => "(function)"
     @syntax.Expr::Table(fields, _) => {
@@ -32,7 +32,7 @@ fn expression_sexp(expression : @syntax.Expr) -> String {
       for field in fields {
         let item = match field {
           @syntax.TableField::ArrayField(value) => expression_sexp(value)
-          @syntax.TableField::NamedField(name, value) =>
+          @syntax.TableField::NamedField(name, _, value) =>
             "(field \"\{name}\" \{expression_sexp(value)})"
           @syntax.TableField::KeyField(key, value, _) =>
             "(key \{expression_sexp(key)} \{expression_sexp(value)})"
@@ -162,7 +162,7 @@ test "AST keeps parentheses and multi-target assignment shape" {
   let call_chunk = @syntax.parse_text("return (f())", "=case")
   match call_chunk.main.body[0] {
     @syntax.Stmt::Return(
-      [@syntax.Expr::Paren(@syntax.Expr::Call(_, _, _), _)],
+      [@syntax.Expr::Paren(@syntax.Expr::Call(_, _, _, _), _)],
       _,
     ) => ()
     _ => panic()
@@ -189,7 +189,7 @@ test "AST keeps parentheses and multi-target assignment shape" {
         _ => panic()
       }
       match values[0] {
-        @syntax.Expr::Call(_, _, _) => ()
+        @syntax.Expr::Call(_, _, _, _) => ()
         _ => panic()
       }
     }
@@ -475,15 +475,15 @@ test "suffix call forms and method calls" {
   match chunk.main.body[0] {
     @syntax.Stmt::Return(values, _) => {
       match values[0] {
-        @syntax.Expr::Call(_, _, _) => ()
+        @syntax.Expr::Call(_, _, _, _) => ()
         _ => panic()
       }
       match values[1] {
-        @syntax.Expr::Call(_, _, _) => ()
+        @syntax.Expr::Call(_, _, _, _) => ()
         _ => panic()
       }
       match values[2] {
-        @syntax.Expr::MethodCall(_, "run", _, _) => ()
+        @syntax.Expr::MethodCall(_, "run", _, _, _) => ()
         _ => panic()
       }
     }
@@ -575,7 +575,7 @@ test "table fields retain their source form" {
             _ => panic()
           }
           match fields[1] {
-            @syntax.TableField::NamedField("name", _) => ()
+            @syntax.TableField::NamedField("name", _, _) => ()
             _ => panic()
           }
           match fields[2] {
@@ -1070,7 +1070,7 @@ test "multiline call nodes keep primary expression line" {
   match chunk.main.body[1] {
     @syntax.Stmt::Return(values, _) =>
       match values[0] {
-        @syntax.Expr::Call(_, _, 2) => ()
+        @syntax.Expr::Call(_, _, 2, _) => ()
         _ => panic()
       }
     _ => panic()
@@ -1091,8 +1091,11 @@ test "multiline binary and table nodes retain their source lines" {
       match values[1] {
         @syntax.Expr::Table(fields, 2) =>
           match fields[0] {
-            @syntax.TableField::NamedField("name", @syntax.Expr::Call(_, _, 3)) =>
-              ()
+            @syntax.TableField::NamedField(
+              "name",
+              _,
+              @syntax.Expr::Call(_, _, 3, _),
+            ) => ()
             _ => panic()
           }
         _ => panic()

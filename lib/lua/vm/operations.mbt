@@ -29,9 +29,9 @@ pub fn State::get_metatable(self : State, value : Value) -> Table? {
 }
 
 ///|
-fn State::metafield(self : State, value : Value, name : String) -> Value {
+fn State::metafield(self : State, value : Value, name : Bytes) -> Value {
   match self.get_metatable(value) {
-    Some(table) => table.get_str(name)
+    Some(table) => table.get_bytes(name)
     None => Nil
   }
 }
@@ -42,7 +42,7 @@ pub fn State::index(
   object : Value,
   key : Value,
 ) -> Value raise LuaError {
-  self.index_named(object, key, "")
+  self.index_named(object, key)
 }
 
 ///|
@@ -50,7 +50,8 @@ fn State::index_named(
   self : State,
   object : Value,
   key : Value,
-  info : String,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
 ) -> Value raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
@@ -60,11 +61,12 @@ fn State::index_named(
         return value
       }
     }
-    match self.metafield(target, "__index") {
+    match self.metafield(target, b"__index") {
       Nil => {
         if target is Table(_) {
           return Nil
         }
+        let info = variable_info(origin, expression)
         raise self.failure(
           "attempt to index a \{target.type_name()} value\{info}",
         )
@@ -84,7 +86,7 @@ pub fn State::set_index(
   key : Value,
   value : Value,
 ) -> Unit raise LuaError {
-  self.set_index_named(object, key, value, "")
+  self.set_index_named(object, key, value)
 }
 
 ///|
@@ -93,11 +95,12 @@ fn State::set_index_named(
   object : Value,
   key : Value,
   value : Value,
-  info : String,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
 ) -> Unit raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
-    let setter = self.metafield(target, "__newindex")
+    let setter = self.metafield(target, b"__newindex")
     if target is Table(table) && (setter is Nil || !(table.get(key) is Nil)) {
       table.set(key, value) catch {
         err => raise self.failure(err.message())
@@ -105,10 +108,12 @@ fn State::set_index_named(
       return
     }
     match setter {
-      Nil =>
+      Nil => {
+        let info = variable_info(origin, expression)
         raise self.failure(
           "attempt to index a \{target.type_name()} value\{info}",
         )
+      }
       Function(_) => {
         ignore(self.call(setter, [target, key, value]))
         return
@@ -122,7 +127,7 @@ fn State::set_index_named(
 ///|
 fn State::binary_meta(
   self : State,
-  name : String,
+  name : Bytes,
   left : Value,
   right : Value,
 ) -> Value {
@@ -145,25 +150,27 @@ fn State::meta_result(
 
 ///|
 pub fn State::len(self : State, value : Value) -> Value raise LuaError {
-  self.len_named(value, "")
+  self.len_named(value)
 }
 
 ///|
 fn State::len_named(
   self : State,
   value : Value,
-  info : String,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
 ) -> Value raise LuaError {
   if value is String(bytes) {
     return Integer(bytes.length().to_int64())
   }
-  let callable = self.metafield(value, "__len")
+  let callable = self.metafield(value, b"__len")
   if !(callable is Nil) {
     return self.meta_result(callable, [value, value])
   }
   if value is Table(table) {
     return Integer(table.len())
   }
+  let info = variable_info(origin, expression)
   raise self.failure(
     "attempt to get length of a \{value.type_name()} value\{info}",
   )
@@ -180,7 +187,7 @@ pub fn State::equals(
   }
   match (left, right) {
     (Table(_), Table(_)) | (Userdata(_), Userdata(_)) => {
-      let callable = self.binary_meta("__eq", left, right)
+      let callable = self.binary_meta(b"__eq", left, right)
       !(callable is Nil) && truthy(self.meta_result(callable, [left, right]))
     }
     _ => false
@@ -243,9 +250,9 @@ fn State::order(
     _ => {
       let callable = self.binary_meta(
         if inclusive {
-          "__le"
+          b"__le"
         } else {
-          "__lt"
+          b"__lt"
         },
         left,
         right,
@@ -273,7 +280,7 @@ pub fn State::concat(
   left : Value,
   right : Value,
 ) -> Value raise LuaError {
-  self.concat_named(left, right, "", "")
+  self.concat_named(left, right)
 }
 
 ///|
@@ -281,21 +288,23 @@ fn State::concat_named(
   self : State,
   left : Value,
   right : Value,
-  left_info : String,
-  right_info : String,
+  origin? : LuaClosure,
+  left_expr? : @syntax.Expr,
+  right_expr? : @syntax.Expr,
 ) -> Value raise LuaError {
   match (string_or_number(left), string_or_number(right)) {
     (Some(a), Some(b)) => String(a + b)
     (a, _) => {
-      let callable = self.binary_meta("__concat", left, right)
+      let callable = self.binary_meta(b"__concat", left, right)
       if !(callable is Nil) {
         return self.meta_result(callable, [left, right])
       }
-      let (value, info) = if a is None {
-        (left, left_info)
+      let (value, expression) = if a is None {
+        (left, left_expr)
       } else {
-        (right, right_info)
+        (right, right_expr)
       }
+      let info = variable_info(origin, expression)
       raise self.failure(
         "attempt to concatenate a \{value.type_name()} value\{info}",
       )
@@ -304,22 +313,22 @@ fn State::concat_named(
 }
 
 ///|
-fn ArithOp::metaname(self : ArithOp) -> String {
+fn ArithOp::metaname(self : ArithOp) -> Bytes {
   match self {
-    Add => "__add"
-    Subtract => "__sub"
-    Multiply => "__mul"
-    Divide => "__div"
-    FloorDivide => "__idiv"
-    Modulo => "__mod"
-    Power => "__pow"
-    BitAnd => "__band"
-    BitOr => "__bor"
-    BitXor => "__bxor"
-    ShiftLeft => "__shl"
-    ShiftRight => "__shr"
-    Negate => "__unm"
-    BitNot => "__bnot"
+    Add => b"__add"
+    Subtract => b"__sub"
+    Multiply => b"__mul"
+    Divide => b"__div"
+    FloorDivide => b"__idiv"
+    Modulo => b"__mod"
+    Power => b"__pow"
+    BitAnd => b"__band"
+    BitOr => b"__bor"
+    BitXor => b"__bxor"
+    ShiftLeft => b"__shl"
+    ShiftRight => b"__shr"
+    Negate => b"__unm"
+    BitNot => b"__bnot"
   }
 }
 
@@ -369,7 +378,7 @@ pub fn State::arith(
   left : Value,
   right : Value,
 ) -> Value raise LuaError {
-  self.arith_named(op, left, right, "", "")
+  self.arith_named(op, left, right)
 }
 
 ///|
@@ -378,8 +387,9 @@ fn State::arith_named(
   op : ArithOp,
   left : Value,
   right : Value,
-  left_info : String,
-  right_info : String,
+  origin? : LuaClosure,
+  left_expr? : @syntax.Expr,
+  right_expr? : @syntax.Expr,
 ) -> Value raise LuaError {
   let bitwise = op
     is (BitAnd | BitOr | BitXor | ShiftLeft | ShiftRight | BitNot)
@@ -457,20 +467,24 @@ fn State::arith_named(
   if !(callable is Nil) {
     return self.meta_result(callable, [left, right])
   }
-  let (value, info) = if numeric_value(left) is None {
-    (left, left_info)
+  let (value, expression) = if numeric_value(left) is None {
+    (left, left_expr)
   } else {
-    (right, right_info)
+    (right, right_expr)
   }
   if bitwise && numeric_value(value) is Some(_) {
-    let detail = if integer_value(left) is None {
-      left_info
-    } else {
-      right_info
-    }
+    let detail = variable_info(
+      origin,
+      if integer_value(left) is None {
+        left_expr
+      } else {
+        right_expr
+      },
+    )
     raise self.failure("number\{detail} has no integer representation")
   }
   let action = if bitwise { "bitwise operation" } else { "arithmetic" }
+  let info = variable_info(origin, expression)
   raise self.failure(
     "attempt to perform \{action} on a \{value.type_name()} value\{info}",
   )
@@ -488,7 +502,7 @@ fn string_or_number(value : Value) -> Bytes? {
 
 ///|
 pub fn State::tostring(self : State, value : Value) -> Bytes raise LuaError {
-  let callable = self.metafield(value, "__tostring")
+  let callable = self.metafield(value, b"__tostring")
   if !(callable is Nil) {
     let rendered = self.meta_result(callable, [value])
     if string_or_number(rendered) is Some(bytes) {
@@ -505,7 +519,7 @@ pub fn State::tostring(self : State, value : Value) -> Bytes raise LuaError {
     Boolean(false) => b"false"
     _ => {
       let name = self
-        .metafield(value, "__name")
+        .metafield(value, b"__name")
         .as_string()
         .unwrap_or(
           match value {

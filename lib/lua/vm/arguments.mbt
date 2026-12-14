@@ -44,7 +44,7 @@ fn State::type_error(
 ) -> LuaError {
   let actual = match self.arg(index) {
     Some(value) =>
-      self.metafield(value, "__name").as_string().unwrap_or(value.type_name())
+      self.metafield(value, b"__name").as_string().unwrap_or(value.type_name())
     None => "no value"
   }
   self.argument_error(index, "\{expected} expected, got \{actual}")

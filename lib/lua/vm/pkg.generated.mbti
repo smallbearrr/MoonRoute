@@ -95,6 +95,7 @@ pub struct State {
   calls : Array[CallFrame]
   next_iterator : Value
   ipairs_iterator : Value
+  // private fields
 }
 pub fn State::arith(Self, ArithOp, Value, Value) -> Value raise LuaError
 pub fn State::call(Self, Value, Array[Value]) -> Array[Value] raise LuaError

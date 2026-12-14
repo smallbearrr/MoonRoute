@@ -76,7 +76,7 @@ pub(all) enum BinaryOp {
 pub(all) enum VariableRef {
   Local(Int32)
   Upvalue(Int32)
-  Global(String)
+  Global(String, Bytes)
 }
 
 ///|
@@ -91,16 +91,47 @@ pub(all) enum Expr {
   Unary(UnaryOp, Expr, Int32)
   Binary(BinaryOp, Expr, Expr, Int32)
   Index(Expr, Expr, Int32)
-  Call(Expr, Array[Expr], Int32)
-  MethodCall(Expr, String, Array[Expr], Int32)
+  Call(Expr, Array[Expr], Int32, (String, String)?)
+  MethodCall(Expr, String, Bytes, Array[Expr], Int32)
   Function(FuncProto, Int32)
   Table(Array[TableField], Int32)
 }
 
 ///|
+/// Resolve the source kind and name used by call frames and error messages.
+pub fn Expr::variable_name(
+  self : Expr,
+  locals : Array[LocalInfo],
+  upvalues : Array[UpvalueInfo],
+) -> (String, String)? {
+  match self {
+    Var(Local(slot), _) => Some(("local", locals[slot].name))
+    Var(Upvalue(slot), _) => Some(("upvalue", upvalues[slot].name))
+    Var(Global(name, _), _) => Some(("global", name))
+    Index(object, key, _) => {
+      let is_environment = match object {
+        Var(Local(slot), _) => locals[slot].name == "_ENV"
+        Var(Upvalue(slot), _) => upvalues[slot].name == "_ENV"
+        _ => false
+      }
+      let kind = if is_environment { "global" } else { "field" }
+      let name = match key {
+        Number(Int(index), _) if index >= 0L && index <= 255L => "integer index"
+        String(bytes, _) => @utf8.decode_lossy(bytes)
+        _ => "?"
+      }
+      Some((kind, name))
+    }
+    String(bytes, _) => Some(("constant", @utf8.decode_lossy(bytes)))
+    Paren(expression, _) => expression.variable_name(locals, upvalues)
+    _ => None
+  }
+}
+
+///|
 pub(all) enum TableField {
   ArrayField(Expr)
-  NamedField(String, Expr)
+  NamedField(String, Bytes, Expr)
   KeyField(Expr, Expr, Int32)
 }
 

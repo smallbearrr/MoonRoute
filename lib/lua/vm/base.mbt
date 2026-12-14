@@ -221,7 +221,7 @@ fn base_pairs(
   _args : Array[Value],
 ) -> Array[Value] raise LuaError {
   let value = check_any(state, 1)
-  let handler = state.metafield(value, "__pairs")
+  let handler = state.metafield(value, b"__pairs")
   if handler is Nil {
     return [state.next_iterator, value, Nil]
   }
