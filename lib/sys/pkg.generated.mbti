@@ -26,6 +26,8 @@ pub fn flush_stdout() -> Unit
 
 pub fn fork_join(Int32, ForkJoinBuffer, workers? : Int32, (Int32, Int32, ForkJoinBuffer) -> Unit raise) -> Unit raise
 
+pub fn fork_routing_worker() -> Int32 raise
+
 pub fn fs_absolute(String) -> String raise
 
 pub fn fs_getenv(String) -> String?
@@ -74,6 +76,8 @@ pub fn peak_resident_memory_bytes() -> UInt64?
 
 pub fn pointer_bytes() -> Int32
 
+pub fn prepare_routing_worker_async() -> Unit
+
 pub fn shm_cond_broadcast(Int64) -> Unit raise
 
 pub fn shm_cond_init(Int64) -> Unit raise
@@ -110,6 +114,8 @@ pub fn shm_unmap(Int64, Int64) -> Unit raise
 
 pub fn shm_write(Int64, Int32, Bytes, Int32) -> Unit raise
 
+pub fn signal_routing_worker(Int32, signal? : Int32, force? : Bool) -> Bool
+
 pub fn sleep_millis(Int32) -> Unit
 
 pub fn stat_path(String) -> (Int64, Bool) raise
@@ -143,6 +149,10 @@ pub fn vfs_list() -> Array[String]
 pub fn vfs_put(String, Bytes) -> Unit
 
 pub fn vfs_remove(String) -> Bool
+
+pub fn wait_routing_worker(Int32, block? : Bool) -> Int32? raise
+
+pub fn[T] with_routing_worker_signals((() -> Int32) -> T raise?) -> T raise
 
 pub async fn[T] with_termination_signals(async (async () -> Int32) -> T) -> T
 
@@ -190,6 +200,15 @@ pub(all) struct LocalTime {
   second : Int32
   utc_offset_seconds : Int32
 }
+
+pub struct RoutingWorkerStartup {
+  // private fields
+}
+pub fn RoutingWorkerStartup::close(Self) -> Unit
+pub fn RoutingWorkerStartup::new() -> Self raise
+pub fn RoutingWorkerStartup::port(Self) -> Int32
+pub fn RoutingWorkerStartup::publish(Self, Int32) -> Unit
+pub fn RoutingWorkerStartup::ready_count(Self) -> Int32
 
 // Type aliases
 

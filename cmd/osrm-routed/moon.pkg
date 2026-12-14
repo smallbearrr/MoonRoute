@@ -20,7 +20,7 @@ pkgtype(kind: "executable")
 
 import {
   "moonbitlang/core/async/fs",
-  "moonbitlang/core/async/process",
+  "moonbitlang/async/socket",
   "smallbearrr/moonroute/src/contract",
   "smallbearrr/moonroute/src/engine_api",
   "smallbearrr/moonroute/src/extractor_main",

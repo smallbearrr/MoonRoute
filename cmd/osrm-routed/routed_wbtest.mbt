@@ -55,7 +55,7 @@ test "radius conversion follows decimal and hexadecimal prefixes" {
 }
 
 ///|
-async test "routed handles early exits and returns the algorithm error code" {
+test "routed handles early exits and returns the algorithm error code" {
   assert_eq(run_routed(["osrm-routed", "-h"]), 0)
   assert_eq(run_routed(["osrm-routed", "--list-inputs"]), 0)
   assert_eq(run_routed(["osrm-routed", "--bogus"]), 1)
@@ -70,21 +70,15 @@ async test "routed handles early exits and returns the algorithm error code" {
 }
 
 ///|
-async test "routed initializes a trial and shuts down after a termination event" {
+test "routed initializes a trial and shuts down after a termination event" {
   let directory = "cmd/osrm-routed/.test-lifecycle-\{@sys.shm_process_id()}"
-  @fs.mkdir(directory)
-  defer @fs.remove(directory, recursive=true)
-  let extraction = @extractor_main.ExtractorConfig::new()
-  extraction.input_path = "src/osrm_extract/testdata/monaco.osm.pbf"
-  extraction.profile_path = "profiles/car.lua"
-  let input = directory + "/map.osm.pbf"
-  extraction.use_default_output_names(input)
-  @osrm_extract.extract(extraction)
-  let contraction = @contract.ContractorConfig::new()
-  contraction.use_default_output_names(input)
-  contraction.requested_num_threads = 1U
-  @osrm_contract.contract(contraction)
+  assert_eq(@sys.fs_mkdir(directory), 0)
   let base = directory + "/map.osrm"
+  defer {
+    remove_snapping_test_files(base)
+    ignore(@sys.fs_rmdir(directory))
+  }
+  prepare_routing_test_dataset(directory)
   assert_eq(
     run_routed([
       "osrm-routed", base, "--trial", "--ip", "127.0.0.1", "--port", "0",
@@ -97,5 +91,5 @@ async test "routed initializes a trial and shuts down after a termination event"
   assert_eq(status, INIT_OK_START_ENGINE)
   guard options is Some(options) else { fail("expected routing options") }
   options.config.storage_config = @osrm_api.StorageConfig::from_path(base)
-  assert_eq(run_server(options, async fn() { 15 }), 0)
+  assert_eq(run_routed_io(() => run_server(options, () => 15)), 0)
 }
