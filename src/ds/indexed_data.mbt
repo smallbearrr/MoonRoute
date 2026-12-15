@@ -27,6 +27,13 @@ pub struct VariableGroupBlock {
 }
 
 ///|
+#valtype
+pub(all) struct VariableGroupAdvance {
+  data_offset : Int32
+  length_offset : Int32
+}
+
+///|
 pub fn VariableGroupBlock::new(block_size~ : Int32 = 16) -> VariableGroupBlock {
   { block_size, }
 }
@@ -70,14 +77,14 @@ pub fn VariableGroupBlock::var_advance(
   lengths : ArrayView[Byte],
   length_offset : Int32,
   byte_length : UInt32,
-) -> (Int32, Int32) {
+) -> VariableGroupAdvance {
   let mut data = data_offset
   let mut length = length_offset
   for shift in 0..<byte_length.to_int() {
     data += (lengths[length].to_int() & 0xff) << (shift * 8)
     length += 1
   }
-  (data, length)
+  { data_offset: data, length_offset: length, }
 }
 
 ///|
@@ -142,18 +149,14 @@ pub fn VariableGroupBlock::read_refrenced_block(
   let mut prefix_offset = reference.offset.to_int()
   for index in 0..<local_index.to_int() {
     let bytes = (reference.descriptor >> (index * 2)) & 0x3U
-    let (next_data, next_prefix) = self.var_advance(
-      data_offset, values, prefix_offset, bytes,
-    )
-    data_offset = next_data
-    prefix_offset = next_prefix
+    let advanced = self.var_advance(data_offset, values, prefix_offset, bytes)
+    data_offset = advanced.data_offset
+    prefix_offset = advanced.length_offset
   }
   if local_index < self.block_size.to_uint() {
     let bytes = (reference.descriptor >> (local_index.to_int() * 2)) & 0x3U
-    let (end_offset, _) = self.var_advance(
-      data_offset, values, prefix_offset, bytes,
-    )
-    (data_offset, end_offset)
+    let advanced = self.var_advance(data_offset, values, prefix_offset, bytes)
+    (data_offset, advanced.data_offset)
   } else {
     (data_offset, block_end)
   }
