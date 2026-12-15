@@ -132,7 +132,7 @@ fn ExtractionContainers::prepare_nodes(self : ExtractionContainers) -> Unit {
   extraction_stage("Sorting used nodes        ... ", () => ids.sort())
   extraction_stage("Erasing duplicate nodes   ... ", () => ids.dedup())
   extraction_stage("Sorting all nodes         ... ", () => {
-    nodes.sort_by_key(node => node.node_id)
+    sort_by_packed_key(nodes, (node, _) => node.node_id.value())
   })
   extraction_stage("Building node id map      ... ", () => {
     let original_count = ids.length()
@@ -198,20 +198,36 @@ fn ExtractionContainers::prepare_edges(
 ) -> Unit raise {
   let edges = self.all_edges_list
   extraction_stage("Sorting edges by start    ... ", () => {
-    edges.sort_by_key(edge => edge.result.osm_source_id)
+    sort_by_packed_key(edges, (edge, _) => edge.result.osm_source_id.value())
   })
   extraction_stage("Setting start coords      ... ", () => {
     self.set_source_coordinates()
   })
   extraction_stage("Sorting edges by target   ... ", () => {
-    edges.sort_by_key(edge => edge.result.osm_target_id)
+    sort_by_packed_key(edges, (edge, _) => edge.result.osm_target_id.value())
   })
   extraction_stage("Computing edge weights    ... ", () => {
     self.compute_edge_weights(scripting_environment)
   })
   extraction_stage("Sorting edges by renumbered start ... ", () => {
-    edges.sort_by((left, right) => {
-      self.compare_extracted_edges(left.result, right.result)
+    let name_ranks = self.edge_name_ranks()
+    sort_by_packed_key(edges, (edge, index) => {
+      let result = edge.result
+      let target = if result.source == @base.SPECIAL_NODEID {
+        0U
+      } else {
+        result.target
+      }
+      let name_rank = if result.source == @base.SPECIAL_NODEID ||
+        result.target == @base.SPECIAL_NODEID {
+        0
+      } else {
+        let annotation_index = result.annotation_data.reinterpret_as_int()
+        let annotation = self.all_edges_annotation_data_list[annotation_index]
+        let name_index = annotation.string_view_id.reinterpret_as_int()
+        name_ranks[name_index]
+      }
+      (result.source, target, name_rank, index)
     })
   })
   self.select_directional_edges()
@@ -381,9 +397,53 @@ fn ExtractionContainers::compare_extracted_edges(
   if by_target != 0 || lhs.target == @base.SPECIAL_NODEID {
     return by_target
   }
-  let annotations = self.all_edges_annotation_data_list
-  let left_name = annotations[lhs.annotation_data.reinterpret_as_int()].string_view_id
-  let right_name = annotations[rhs.annotation_data.reinterpret_as_int()].string_view_id
+  let left_annotation = self.all_edges_annotation_data_list[lhs.annotation_data.reinterpret_as_int()]
+  let right_annotation = self.all_edges_annotation_data_list[rhs.annotation_data.reinterpret_as_int()]
+  let left_name = left_annotation.string_view_id
+  let right_name = right_annotation.string_view_id
+  self.compare_edge_names(left_name, right_name)
+}
+
+///|
+fn ExtractionContainers::edge_name_ranks(
+  self : ExtractionContainers,
+) -> Array[Int32] {
+  let name_count = self.name_offsets.length() - 1
+  let name_ids : Array[Int32] = []
+  for name_id in 0..<name_count {
+    name_ids.push(name_id)
+  }
+  name_ids.sort_by((left, right) => {
+    self.compare_edge_names(
+      left.reinterpret_as_uint(),
+      right.reinterpret_as_uint(),
+    )
+  })
+  let ranks : Array[Int32] = []
+  for _ in 0..<name_count {
+    ranks.push(0)
+  }
+  let mut rank = 0
+  for index, name_id in name_ids {
+    if index > 0 &&
+      self.compare_edge_names(
+        name_ids[index - 1].reinterpret_as_uint(),
+        name_id.reinterpret_as_uint(),
+      ) !=
+      0 {
+      rank += 1
+    }
+    ranks[name_id] = rank
+  }
+  ranks
+}
+
+///|
+fn ExtractionContainers::compare_edge_names(
+  self : ExtractionContainers,
+  left_name : UInt32,
+  right_name : UInt32,
+) -> Int32 {
   if left_name == right_name {
     return 0
   }
@@ -409,6 +469,25 @@ fn ExtractionContainers::compare_extracted_edges(
     }
   }
   left_len.compare(right_len)
+}
+
+///|
+fn[T, Key : Compare] sort_by_packed_key(
+  values : Array[T],
+  key : (T, Int32) -> Key,
+) -> Unit {
+  let packed : Array[(Key, Int32)] = []
+  for index, value in values {
+    packed.push((key(value, index), index))
+  }
+  packed.sort()
+  let sorted : Array[T] = []
+  for (_, index) in packed {
+    sorted.push(values[index])
+  }
+  for index, value in sorted {
+    values[index] = value
+  }
 }
 
 ///|
