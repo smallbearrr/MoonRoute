@@ -40,6 +40,8 @@ options(
     "hardware_concurrency_portable.mbt": [ "not", "native" ],
     "fork_join_native.mbt": [ "native" ],
     "fork_join_portable.mbt": [ "not", "native" ],
+    "spmd_native.mbt": [ "native" ],
+    "spmd_portable.mbt": [ "not", "native" ],
     "mimalloc_native.mbt": [ "native" ],
     "mimalloc_portable.mbt": [ "not", "native" ],
     "routed_signals_native.mbt": [ "native" ],
@@ -61,6 +63,7 @@ options(
     "portable_test.mbt": [ "not", "native" ],
     "hardware_concurrency_native_test.mbt": [ "native" ],
     "fork_join_native_test.mbt": [ "native" ],
+    "spmd_native_test.mbt": [ "native" ],
     "vfs_native_test.mbt": [ "native" ],
   },
   "native-stub": [
@@ -79,6 +82,7 @@ options(
     "fsutil_stub.c",
     "file_lock_stub.c",
     "fork_join_stub.c",
+    "spmd_stub.c",
     "mimalloc_stub.c",
   ],
 )

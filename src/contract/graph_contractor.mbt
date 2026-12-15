@@ -272,6 +272,7 @@ priv struct Contraction {
   graph : ContractorGraph
   node_data : ContractorNodeData
   remaining : Array[@base.NodeID]
+  graph_index : Int32
   heap : ContractorHeap
   target_core : Int32
   progress_log : @base.UnbufferedLog
@@ -288,6 +289,7 @@ fn Contraction::new(
   is_core : Array[Bool],
   is_contractible : Array[Bool],
   core_factor : Double,
+  graph_index~ : Int32 = 0,
 ) -> Contraction {
   let count = graph.get_number_of_nodes()
   let node_data = ContractorNodeData::{
@@ -315,6 +317,7 @@ fn Contraction::new(
     graph,
     node_data,
     remaining,
+    graph_index,
     heap: make_contractor_heap(),
     target_core,
     progress_log,
@@ -369,11 +372,14 @@ fn Contraction::compact_if_needed(
   }
 }
 
+// Each graph copy applies the collected shortcuts in the same order.
+
 ///|
 fn Contraction::apply_round(
   self : Contraction,
   independent : Array[@base.NodeID],
   inserted : Array[ContractorEdge],
+  report_progress~ : Bool = true,
 ) -> Unit raise @base.Exception {
   let { graph, node_data, remaining, target_core, .. } = self
   for node in independent {
@@ -418,7 +424,9 @@ fn Contraction::apply_round(
     }
   }
   self.contracted += independent.length().reinterpret_as_uint()
-  self.progress.print_status(self.contracted)
+  if report_progress {
+    self.progress.print_status(self.contracted)
+  }
 }
 
 ///|
@@ -426,6 +434,7 @@ fn Contraction::update_neighbours(
   self : Contraction,
   independent : Array[@base.NodeID],
   workers : Int32,
+  collect_only~ : Bool = false,
 ) -> Array[@base.NodeID] {
   let neighbours = []
   if self.remaining.length() > self.target_core {
@@ -434,7 +443,11 @@ fn Contraction::update_neighbours(
       for neighbour in get_neighbours(graph, node) {
         let index = neighbour.reinterpret_as_int()
         if node_data.is_core[index] && node_data.is_contractible[index] {
-          if workers > 1 && self.remaining.length() >= MIN_PARALLEL_FILTER_NODES {
+          if collect_only ||
+            (
+              workers > 1 &&
+              self.remaining.length() >= MIN_PARALLEL_FILTER_NODES
+            ) {
             neighbours.push(neighbour)
           } else {
             node_data.priorities[index] = simulate_priority(
@@ -469,6 +482,73 @@ fn Contraction::finish(self : Contraction, priority_time : Double) -> Unit {
 
 ///|
 fn run_contractions(
+  contractions : Array[Contraction],
+  workers : Int32,
+  edge_list_compaction_threshold : UInt64,
+  after_replay~ : (Int32) -> Unit = _ => (),
+  on_worker_failure~ : () -> Unit = () => (),
+) -> Unit raise @base.Exception {
+  if workers <= 1 {
+    return run_contractions_sequential(
+      contractions, workers, edge_list_compaction_threshold,
+    )
+  }
+  let count = contractions.fold(init=0, (largest, contraction) => {
+    largest.max(contraction.remaining.length())
+  })
+  let process_count = @sys.spmd_worker_count(workers.min(count))
+  if process_count > 1 {
+    let capacity = (SPMD_HEADER_BYTES.to_int64() + count.to_int64() * 8L).max(
+      SPMD_SHARED_BYTES.to_int64(),
+    )
+    if capacity <= @int.MAX_VALUE.to_int64() {
+      let shared = Some(@sys.ForkJoinBuffer::new(1, capacity.to_int())) catch {
+        _ => None
+      }
+      if shared is Some(shared) {
+        defer (shared.close() catch { _ => () })
+        let mut ran = false
+        let succeeded = @sys.spmd_run(process_count, (worker, barrier) => {
+          let context = SpmdContractionContext::{
+            barrier,
+            shared,
+            capacity: capacity.to_int(),
+            workers: process_count,
+            contractions,
+            failed: false,
+          }
+          if worker == 0 {
+            ran = true
+            run_contractions_inner(
+              contractions,
+              process_count,
+              edge_list_compaction_threshold,
+              Some(context),
+            )
+            if !context.failed {
+              ignore(spmd_stop(context))
+            }
+          } else {
+            spmd_contraction_worker_loop(worker, context, after_replay)
+          }
+        }) catch {
+          @base.Exception(_) as error => raise error
+          error => raise @base.exception("SPMD contraction failed: \{error}")
+        }
+        if !succeeded {
+          on_worker_failure()
+        }
+        if ran {
+          return
+        }
+      }
+    }
+  }
+  run_contractions_sequential(contractions, 1, edge_list_compaction_threshold)
+}
+
+///|
+fn run_contractions_sequential(
   contractions : Array[Contraction],
   workers : Int32,
   edge_list_compaction_threshold : UInt64,
@@ -512,6 +592,73 @@ fn run_contractions(
       }
     }
     update_priorities(updates, workers)
+    active.clear()
+    active.append(next)
+  }
+  for contraction in contractions {
+    contraction.finish(priority_time)
+  }
+}
+
+///|
+fn run_contractions_inner(
+  contractions : Array[Contraction],
+  workers : Int32,
+  edge_list_compaction_threshold : UInt64,
+  spmd_context : SpmdContractionContext?,
+) -> Unit raise @base.Exception {
+  @base.Log::new(LogInfo).write("initializing node priorities...").flush()
+  let priority_timer = @bench.monotonic_clock_start()
+  for contraction in contractions {
+    update_round_priorities(
+      { contraction, nodes: contraction.remaining, },
+      spmd_context,
+    )
+  }
+  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
+  let active = []
+  for contraction in contractions {
+    contraction.report_plan()
+    if contraction.remaining.length() > contraction.target_core {
+      active.push(contraction)
+    }
+  }
+  while !active.is_empty() {
+    let next = []
+    for contraction in active {
+      let compacted = contraction.graph.slot_count.to_uint64() >=
+        edge_list_compaction_threshold
+      contraction.compact_if_needed(edge_list_compaction_threshold)
+      if spmd_context is Some(context) && !context.failed && compacted {
+        context.failed = !spmd_publish_compact(context, contraction.graph_index)
+      }
+      let (independent, inserted) = match spmd_context {
+        Some(context) if !context.failed =>
+          spmd_collect_round(context, contraction)
+        _ => contract_round_serial(contraction)
+      }
+      if independent.is_empty() {
+        continue
+      }
+      if spmd_context is Some(context) && !context.failed {
+        spmd_apply_round(context, contraction, independent, inserted)
+      } else {
+        contraction.apply_round(independent, inserted)
+      }
+      if contraction.remaining.length() > contraction.target_core {
+        let use_workers = match spmd_context {
+          Some(context) => !context.failed
+          None => false
+        }
+        let nodes = contraction.update_neighbours(
+          independent,
+          workers,
+          collect_only=use_workers,
+        )
+        update_round_priorities({ contraction, nodes, }, spmd_context)
+        next.push(contraction)
+      }
+    }
     active.clear()
     active.append(next)
   }

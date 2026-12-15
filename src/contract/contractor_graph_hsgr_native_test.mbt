@@ -61,21 +61,28 @@ test "fixed seed contraction writes the expected hierarchy bytes" {
   }
   policy.unmute()
   policy.set_level(LogInfo)
-  let graph = fixed_seed_contract_graph()
-  let (query_graph, filters) = @contract.contract_full_graph(graph)
-  let edge_filter : @base.Vector[@base.Vector[Bool]] = @base.Vector::new()
-  for filter in filters {
-    edge_filter.push(@base.Vector::new(data=filter))
-  }
-  let metrics : Map[String, @ch_data.ContractedMetric] = Map([
-    ("duration", { graph: query_graph, edge_filter, }),
-  ])
-  let path = "contractor_graph_fixed_seed.osrm.hsgr"
-  defer (@sys.fileio_remove(path) catch { _ => () })
-  @ch_data.write_graph(path, metrics, 0x5eed1234U)
-  let actual = read_hsgr_bytes(path)
   let expected = read_hsgr_bytes(
     "src/contract/testdata/medium-random.osrm.hsgr",
   )
-  assert_eq(actual.to_array(), expected.to_array())
+  let path = "contractor_graph_fixed_seed.osrm.hsgr"
+  defer (@sys.fileio_remove(path) catch { _ => () })
+  for workers in [1, 2, 8] {
+    let graph = fixed_seed_contract_graph()
+    let (query_graph, filters) = @contract.contract_full_graph(graph, workers~)
+    let edge_filter : @base.Vector[@base.Vector[Bool]] = @base.Vector::new()
+    for filter in filters {
+      edge_filter.push(@base.Vector::new(data=filter))
+    }
+    let metrics : Map[String, @ch_data.ContractedMetric] = Map([
+      ("duration", { graph: query_graph, edge_filter, }),
+    ])
+    @ch_data.write_graph(path, metrics, 0x5eed1234U)
+    let actual = read_hsgr_bytes(path)
+    assert_eq(actual.to_array(), expected.to_array())
+    let mut fingerprint = 14695981039346656037UL
+    for byte in actual {
+      fingerprint = (fingerprint ^ byte.to_uint64()) * 1099511628211UL
+    }
+    assert_eq(fingerprint, 14366104054858244019UL)
+  }
 }
