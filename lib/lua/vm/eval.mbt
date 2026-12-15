@@ -209,7 +209,6 @@ fn State::execute(
   } else {
     None
   }
-  defer (if converted_varargs is Some(values) { self.recycle_values(values) })
   let varargs = if proto.is_vararg && runtime_args is Some(values) {
     values[proto.parameter_count.min(values.length()):]
   } else if converted_varargs is Some(values) {
@@ -220,7 +219,6 @@ fn State::execute(
   let depth = self.calls.length() - 1
   let count = proto.locals.length()
   let slots = self.take_slots(depth, count)
-  defer self.recycle_slots(depth, slots, count)
   let frame : Frame = {
     closure,
     slots,
@@ -253,7 +251,20 @@ fn State::execute(
       frame.bind_slot(at, RuntimeValue::from_value(argument(args, at)))
     }
   }
-  self.execute_block(frame, proto.body)
+  let flow = self.execute_block(frame, proto.body) catch {
+    error => {
+      self.recycle_slots(depth, slots, count)
+      if converted_varargs is Some(values) {
+        self.recycle_values(values)
+      }
+      raise error
+    }
+  }
+  self.recycle_slots(depth, slots, count)
+  if converted_varargs is Some(values) {
+    self.recycle_values(values)
+  }
+  flow
 }
 
 ///|
@@ -270,12 +281,15 @@ fn State::execute_block(
       Continue => position += 1
       Jump(target) => {
         let mut resolved = false
-        for at, candidate in body {
+        let mut at = 0
+        while at < body.length() {
+          let candidate = body[at]
           if candidate is @syntax.Stmt::Label(_, _, _, _, _, id) && id == target {
             position = at + 1
             resolved = true
             break
           }
+          at += 1
         }
         if !resolved {
           return Jump(target)
@@ -355,12 +369,22 @@ fn State::execute_stmt(
         return Continue
       }
       let values = self.take_values()
-      defer self.recycle_values(values)
-      self.eval_runtime_list(frame, expressions, values)
-      self.set_line(line)
-      for at, binding in locals {
-        frame.bind_local(self, binding, runtime_argument(values, at))
+      try {
+        self.eval_runtime_list(frame, expressions, values)
+        self.set_line(line)
+        let mut at = 0
+        while at < locals.length() {
+          let binding = locals[at]
+          frame.bind_local(self, binding, runtime_argument(values, at))
+          at += 1
+        }
+      } catch {
+        error => {
+          self.recycle_values(values)
+          raise error
+        }
       }
+      self.recycle_values(values)
       Continue
     }
     @syntax.Stmt::LocalFunction(slot, _, proto, _) => {
@@ -377,16 +401,26 @@ fn State::execute_stmt(
         return Continue
       }
       let targets = []
-      for expression in variables {
+      let mut at = 0
+      while at < variables.length() {
+        let expression = variables[at]
         targets.push(self.destination(frame, expression))
+        at += 1
       }
       let values = self.take_values()
-      defer self.recycle_values(values)
-      self.eval_runtime_list(frame, expressions, values)
-      self.set_line(line)
-      for at = targets.length() - 1; at >= 0; at = at - 1 {
-        self.assign(frame, targets[at], runtime_argument(values, at))
+      try {
+        self.eval_runtime_list(frame, expressions, values)
+        self.set_line(line)
+        for at = targets.length() - 1; at >= 0; at = at - 1 {
+          self.assign(frame, targets[at], runtime_argument(values, at))
+        }
+      } catch {
+        error => {
+          self.recycle_values(values)
+          raise error
+        }
       }
+      self.recycle_values(values)
       Continue
     }
     @syntax.Stmt::FunctionStmt(expression, proto, line) => {
@@ -420,10 +454,13 @@ fn State::execute_stmt(
         Returned
       }
     @syntax.Stmt::If(branches, otherwise, _) => {
-      for (condition, block) in branches {
+      let mut at = 0
+      while at < branches.length() {
+        let (condition, block) = branches[at]
         if truthy(self.eval_one(frame, condition)) {
           return self.execute_block(frame, block)
         }
+        at += 1
       }
       self.execute_block(frame, otherwise)
     }
@@ -465,53 +502,70 @@ fn State::execute_stmt(
     }
     @syntax.Stmt::GenericFor(variables, expressions, body, line, _) => {
       let values = self.take_values()
-      defer self.recycle_values(values)
-      self.eval_runtime_list(frame, expressions, values)
-      let iterator = runtime_argument(values, 0).to_value()
-      let context = runtime_argument(values, 1)
-      let mut key = runtime_argument(values, 2)
-      if truthy(runtime_argument(values, 3).to_value()) {
-        raise self.failure("to-be-closed variables are not supported")
-      }
       let results = self.take_values()
-      defer self.recycle_values(results)
-      while true {
-        self.set_line(line)
-        let (args, runtime_arguments) = if iterator is Function(Native(_)) {
-          ([context.to_value(), key.to_value()], None)
-        } else {
-          let args = self.take_values()
-          args.push(context)
-          args.push(key)
-          (empty_call_values, Some(args))
+      let mut exit_flow = Continue
+      try {
+        self.eval_runtime_list(frame, expressions, values)
+        let iterator = runtime_argument(values, 0).to_value()
+        let context = runtime_argument(values, 1)
+        let mut key = runtime_argument(values, 2)
+        if truthy(runtime_argument(values, 3).to_value()) {
+          raise self.failure("to-be-closed variables are not supported")
         }
-        ignore(
-          self.invoke(
-            {
-              target: iterator,
-              arguments: args,
-              runtime_arguments,
-              inline_arguments: None,
-              site: IteratorCall,
-            },
-            runtime_results=results,
-          ),
-        )
-        key = runtime_argument(results, 0)
-        if key.is_nil() {
-          break
+        while true {
+          self.set_line(line)
+          let mut args = empty_call_values
+          let mut runtime_arguments = None
+          if iterator is Function(Native(_)) {
+            args = [context.to_value(), key.to_value()]
+          } else {
+            let args = self.take_values()
+            args.push(context)
+            args.push(key)
+            runtime_arguments = Some(args)
+          }
+          ignore(
+            self.invoke(
+              {
+                target: iterator,
+                arguments: args,
+                runtime_arguments,
+                inline_arguments: None,
+                site: IteratorCall,
+              },
+              runtime_results=results,
+            ),
+          )
+          key = runtime_argument(results, 0)
+          if key.is_nil() {
+            break
+          }
+          let mut at = 0
+          while at < variables.length() {
+            let (_, slot) = variables[at]
+            frame.bind_slot(slot, runtime_argument(results, at))
+            at += 1
+          }
+          results.clear()
+          match self.execute_block(frame, body) {
+            Broken => break
+            Continue => ()
+            flow => {
+              exit_flow = flow
+              break
+            }
+          }
         }
-        for at, (_, slot) in variables {
-          frame.bind_slot(slot, runtime_argument(results, at))
-        }
-        results.clear()
-        match self.execute_block(frame, body) {
-          Broken => break
-          Continue => ()
-          flow => return flow
+      } catch {
+        error => {
+          self.recycle_values(values)
+          self.recycle_values(results)
+          raise error
         }
       }
-      Continue
+      self.recycle_values(values)
+      self.recycle_values(results)
+      exit_flow
     }
   }
 }
@@ -555,7 +609,30 @@ fn State::numeric_for(
   step : Value,
   body : Array[@syntax.Stmt],
 ) -> Flow raise LuaError {
-  defer (if frame.numeric_slot == slot { frame.numeric_slot = -1 })
+  let flow = self.numeric_for_body(frame, slot, initial, limit, step, body) catch {
+    error => {
+      if frame.numeric_slot == slot {
+        frame.numeric_slot = -1
+      }
+      raise error
+    }
+  }
+  if frame.numeric_slot == slot {
+    frame.numeric_slot = -1
+  }
+  flow
+}
+
+///|
+fn State::numeric_for_body(
+  self : State,
+  frame : Frame,
+  slot : Int32,
+  initial : Value,
+  limit : Value,
+  step : Value,
+  body : Array[@syntax.Stmt],
+) -> Flow raise LuaError {
   if (initial, step) is (Integer(start), Integer(delta)) {
     if delta == 0L {
       raise self.failure("'for' step is zero")
@@ -631,12 +708,15 @@ fn State::eval_list_into(
   expressions : Array[@syntax.Expr],
   values : Array[Value],
 ) -> Unit raise LuaError {
-  for at, expression in expressions {
+  let mut at = 0
+  while at < expressions.length() {
+    let expression = expressions[at]
     if at == expressions.length() - 1 {
       self.eval_many_into(frame, expression, values)
     } else {
       values.push(self.eval_one(frame, expression))
     }
+    at += 1
   }
 }
 
@@ -648,10 +728,13 @@ fn State::eval_many_into(
   values : Array[Value],
 ) -> Unit raise LuaError {
   match expression {
-    @syntax.Expr::Vararg(_) =>
-      for value in frame.varargs {
-        values.push(value.to_value())
+    @syntax.Expr::Vararg(_) => {
+      let mut at = 0
+      while at < frame.varargs.length() {
+        values.push(frame.varargs[at].to_value())
+        at += 1
       }
+    }
     @syntax.Expr::Call(_, _, _, _) | @syntax.Expr::MethodCall(_, _, _, _, _) =>
       ignore(self.invoke(self.prepare_call(frame, expression), results=values))
     _ => values.push(self.eval_one(frame, expression))
@@ -665,12 +748,15 @@ fn State::eval_runtime_list(
   expressions : Array[@syntax.Expr],
   values : Array[RuntimeValue],
 ) -> Unit raise LuaError {
-  for at, expression in expressions {
+  let mut at = 0
+  while at < expressions.length() {
+    let expression = expressions[at]
     if at == expressions.length() - 1 {
       self.eval_runtime_many(frame, expression, values)
     } else {
       values.push(self.eval_operand(frame, expression))
     }
+    at += 1
   }
 }
 
@@ -682,10 +768,13 @@ fn State::eval_runtime_many(
   values : Array[RuntimeValue],
 ) -> Unit raise LuaError {
   match expression {
-    @syntax.Expr::Vararg(_) =>
-      for value in frame.varargs {
-        values.push(value)
+    @syntax.Expr::Vararg(_) => {
+      let mut at = 0
+      while at < frame.varargs.length() {
+        values.push(frame.varargs[at])
+        at += 1
       }
+    }
     @syntax.Expr::Call(_, _, _, _) | @syntax.Expr::MethodCall(_, _, _, _, _) =>
       ignore(
         self.invoke(
@@ -712,7 +801,9 @@ fn State::eval_return_effects(
   frame : Frame,
   expressions : Array[@syntax.Expr],
 ) -> Unit raise LuaError {
-  for at, expression in expressions {
+  let mut at = 0
+  while at < expressions.length() {
+    let expression = expressions[at]
     if at == 0 && frame.first_result is Some(result) {
       result.val = self.eval_operand(frame, expression)
     } else {
@@ -723,6 +814,7 @@ fn State::eval_return_effects(
         _ => ignore(self.eval_operand(frame, expression))
       }
     }
+    at += 1
   }
 }
 
@@ -733,17 +825,29 @@ fn State::eval_call_operand(
   expression : @syntax.Expr,
 ) -> RuntimeValue raise LuaError {
   let request = self.prepare_call(frame, expression)
+  self.invoke_first(request)
+}
+
+///|
+fn State::invoke_first(
+  self : State,
+  request : Invocation,
+) -> RuntimeValue raise LuaError {
   let depth = self.calls.length()
   let results = self.scratch.first_results
   while results.length() <= depth {
     results.push({ val: nil_operand, })
   }
   let first = results[depth]
-  defer {
-    first.val = nil_operand
+  ignore(self.invoke(request, first_result=first)) catch {
+    error => {
+      first.val = nil_operand
+      raise error
+    }
   }
-  ignore(self.invoke(request, first_result=first))
-  first.val
+  let value = first.val
+  first.val = nil_operand
+  value
 }
 
 ///|
@@ -842,11 +946,15 @@ fn State::prepare_arguments(
     }
   } else {
     let arguments = self.take_values()
-    errdefer self.recycle_values(arguments)
     if receiver is Some(value) {
       arguments.push(RuntimeValue::from_value(value))
     }
-    self.eval_runtime_list(frame, expressions, arguments)
+    self.eval_runtime_list(frame, expressions, arguments) catch {
+      error => {
+        self.recycle_values(arguments)
+        raise error
+      }
+    }
     self.set_line(line)
     {
       target,
@@ -1104,41 +1212,58 @@ fn State::construct_table(
   fields : Array[@syntax.TableField],
 ) -> Table raise LuaError {
   let mut array_size = 0
-  for field in fields {
+  let mut at = 0
+  while at < fields.length() {
+    let field = fields[at]
     if field is @syntax.TableField::ArrayField(_) {
       array_size += 1
     }
+    at += 1
   }
   let table = Table::with_capacity(array_size, fields.length() - array_size)
   let pending = if array_size > 0 { Some(self.take_values()) } else { None }
-  defer (if pending is Some(values) { self.recycle_values(values) })
   let mut index = 1L
-  for at, field in fields {
-    match field {
-      @syntax.TableField::ArrayField(expression) => {
-        let values = pending.unwrap()
-        if at == fields.length() - 1 {
-          self.eval_runtime_many(frame, expression, values)
-        } else {
-          values.push(self.eval_operand(frame, expression))
+  try {
+    at = 0
+    while at < fields.length() {
+      let field = fields[at]
+      match field {
+        @syntax.TableField::ArrayField(expression) => {
+          let values = pending.unwrap()
+          if at == fields.length() - 1 {
+            self.eval_runtime_many(frame, expression, values)
+          } else {
+            values.push(self.eval_operand(frame, expression))
+          }
+        }
+        @syntax.TableField::NamedField(_, key, expression) =>
+          table.set_bytes(key, self.eval_operand(frame, expression))
+        @syntax.TableField::KeyField(key, expression, line) => {
+          let key = self.eval_one(frame, key)
+          let value = self.eval_operand(frame, expression)
+          self.set_line(line)
+          table.set_operand(key, value) catch {
+            err => raise self.failure(err.message())
+          }
         }
       }
-      @syntax.TableField::NamedField(_, key, expression) =>
-        table.set_bytes(key, self.eval_operand(frame, expression))
-      @syntax.TableField::KeyField(key, expression, line) => {
-        let key = self.eval_one(frame, key)
-        let value = self.eval_operand(frame, expression)
-        self.set_line(line)
-        table.set_operand(key, value) catch {
-          err => raise self.failure(err.message())
-        }
+      if pending is Some(values) &&
+        (values.length() >= 50 || at == fields.length() - 1) {
+        index = flush_array_fields(table, values, index)
+        values.clear()
       }
+      at += 1
     }
-    if pending is Some(values) &&
-      (values.length() >= 50 || at == fields.length() - 1) {
-      index = flush_array_fields(table, values, index)
-      values.clear()
+  } catch {
+    error => {
+      if pending is Some(values) {
+        self.recycle_values(values)
+      }
+      raise error
     }
+  }
+  if pending is Some(values) {
+    self.recycle_values(values)
   }
   table
 }
@@ -1150,9 +1275,11 @@ fn flush_array_fields(
   start : Int64,
 ) -> Int64 raise LuaError {
   let mut index = start
-  for value in values {
-    table.set_operand(Integer(index), value)
+  let mut at = 0
+  while at < values.length() {
+    table.set_operand(Integer(index), values[at])
     index += 1L
+    at += 1
   }
   index
 }

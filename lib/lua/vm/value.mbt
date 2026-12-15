@@ -116,7 +116,16 @@ pub fn Value::bytes(value : Bytes) -> Value {
 
 ///|
 pub fn Value::native(name : String, f : NativeFunction) -> Value {
-  Function(Native({ id: new_identity(), name, f, }))
+  Function(
+    Native({ id: new_identity(), name, f, preserves_call_frames: true, }),
+  )
+}
+
+///|
+pub fn Value::native_reusable(name : String, f : NativeFunction) -> Value {
+  Function(
+    Native({ id: new_identity(), name, f, preserves_call_frames: false, }),
+  )
 }
 
 ///|
@@ -124,6 +133,7 @@ pub struct NativeFunctionRecord {
   id : UInt64
   name : String
   f : NativeFunction
+  priv preserves_call_frames : Bool
 }
 
 ///|

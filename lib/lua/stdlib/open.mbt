@@ -24,35 +24,83 @@
 ///|
 pub fn open_string(state : @vm.State) -> Unit {
   let library = @vm.Table::new()
-  library.set_str("len", @vm.Value::native("string.len", string_len))
-  library.set_str("sub", @vm.Value::native("string.sub", string_sub))
-  library.set_str("upper", @vm.Value::native("string.upper", string_upper))
-  library.set_str("lower", @vm.Value::native("string.lower", string_lower))
+  library.set_str("len", @vm.Value::native_reusable("string.len", string_len))
+  library.set_str("sub", @vm.Value::native_reusable("string.sub", string_sub))
+  library.set_str(
+    "upper",
+    @vm.Value::native_reusable("string.upper", string_upper),
+  )
+  library.set_str(
+    "lower",
+    @vm.Value::native_reusable("string.lower", string_lower),
+  )
   library.set_str(
     "reverse",
-    @vm.Value::native("string.reverse", string_reverse),
+    @vm.Value::native_reusable("string.reverse", string_reverse),
   )
-  library.set_str("rep", @vm.Value::native("string.rep", string_rep))
-  library.set_str("byte", @vm.Value::native("string.byte", string_byte))
-  library.set_str("char", @vm.Value::native("string.char", string_char))
-  library.set_str("format", @vm.Value::native("string.format", string_format))
-  library.set_str("find", @vm.Value::native("string.find", string_find))
-  library.set_str("match", @vm.Value::native("string.match", string_match))
-  library.set_str("gmatch", @vm.Value::native("string.gmatch", string_gmatch))
-  library.set_str("gsub", @vm.Value::native("string.gsub", string_gsub))
+  library.set_str("rep", @vm.Value::native_reusable("string.rep", string_rep))
+  library.set_str(
+    "byte",
+    @vm.Value::native_reusable("string.byte", string_byte),
+  )
+  library.set_str(
+    "char",
+    @vm.Value::native_reusable("string.char", string_char),
+  )
+  library.set_str(
+    "format",
+    @vm.Value::native_reusable("string.format", string_format),
+  )
+  library.set_str(
+    "find",
+    @vm.Value::native_reusable("string.find", string_find),
+  )
+  library.set_str(
+    "match",
+    @vm.Value::native_reusable("string.match", string_match),
+  )
+  library.set_str(
+    "gmatch",
+    @vm.Value::native_reusable("string.gmatch", string_gmatch),
+  )
+  library.set_str(
+    "gsub",
+    @vm.Value::native_reusable("string.gsub", string_gsub),
+  )
   let metatable = @vm.Table::new()
   metatable.set_str("__index", @vm.Value::Table(library))
-  metatable.set_str("__add", @vm.Value::native("string add", string_arith_add))
-  metatable.set_str("__sub", @vm.Value::native("string sub", string_arith_sub))
-  metatable.set_str("__mul", @vm.Value::native("string mul", string_arith_mul))
-  metatable.set_str("__div", @vm.Value::native("string div", string_arith_div))
+  metatable.set_str(
+    "__add",
+    @vm.Value::native_reusable("string add", string_arith_add),
+  )
+  metatable.set_str(
+    "__sub",
+    @vm.Value::native_reusable("string sub", string_arith_sub),
+  )
+  metatable.set_str(
+    "__mul",
+    @vm.Value::native_reusable("string mul", string_arith_mul),
+  )
+  metatable.set_str(
+    "__div",
+    @vm.Value::native_reusable("string div", string_arith_div),
+  )
   metatable.set_str(
     "__idiv",
-    @vm.Value::native("string idiv", string_arith_idiv),
+    @vm.Value::native_reusable("string idiv", string_arith_idiv),
   )
-  metatable.set_str("__mod", @vm.Value::native("string mod", string_arith_mod))
-  metatable.set_str("__pow", @vm.Value::native("string pow", string_arith_pow))
-  metatable.set_str("__unm", @vm.Value::native("string unm", string_arith_unm))
+  metatable.set_str(
+    "__mod",
+    @vm.Value::native_reusable("string mod", string_arith_mod),
+  )
+  metatable.set_str(
+    "__pow",
+    @vm.Value::native_reusable("string pow", string_arith_pow),
+  )
+  metatable.set_str(
+    "__unm",
+    @vm.Value::native_reusable("string unm", string_arith_unm),
+  )
   state.set_string_metatable(Some(metatable))
   register_library(state, "string", library)
 }
@@ -60,41 +108,53 @@ pub fn open_string(state : @vm.State) -> Unit {
 ///|
 pub fn open_table(state : @vm.State) -> Unit {
   let library = @vm.Table::new()
-  library.set_str("insert", @vm.Value::native("table.insert", table_insert))
-  library.set_str("remove", @vm.Value::native("table.remove", table_remove))
-  library.set_str("concat", @vm.Value::native("table.concat", table_concat))
-  library.set_str("unpack", @vm.Value::native("table.unpack", table_unpack))
-  library.set_str("pack", @vm.Value::native("table.pack", table_pack))
-  library.set_str("move", @vm.Value::native("table.move", table_move))
-  library.set_str("sort", @vm.Value::native("table.sort", table_sort))
+  library.set_str(
+    "insert",
+    @vm.Value::native_reusable("table.insert", table_insert),
+  )
+  library.set_str(
+    "remove",
+    @vm.Value::native_reusable("table.remove", table_remove),
+  )
+  library.set_str(
+    "concat",
+    @vm.Value::native_reusable("table.concat", table_concat),
+  )
+  library.set_str(
+    "unpack",
+    @vm.Value::native_reusable("table.unpack", table_unpack),
+  )
+  library.set_str("pack", @vm.Value::native_reusable("table.pack", table_pack))
+  library.set_str("move", @vm.Value::native_reusable("table.move", table_move))
+  library.set_str("sort", @vm.Value::native_reusable("table.sort", table_sort))
   register_library(state, "table", library)
 }
 
 ///|
 pub fn open_math(state : @vm.State) -> Unit {
   let library = @vm.Table::new()
-  library.set_str("abs", @vm.Value::native("math.abs", math_abs))
-  library.set_str("ceil", @vm.Value::native("math.ceil", math_ceil))
-  library.set_str("floor", @vm.Value::native("math.floor", math_floor))
-  library.set_str("exp", @vm.Value::native("math.exp", math_exp))
-  library.set_str("log", @vm.Value::native("math.log", math_log))
-  library.set_str("sqrt", @vm.Value::native("math.sqrt", math_sqrt))
-  library.set_str("sin", @vm.Value::native("math.sin", math_sin))
-  library.set_str("cos", @vm.Value::native("math.cos", math_cos))
-  library.set_str("tan", @vm.Value::native("math.tan", math_tan))
-  library.set_str("asin", @vm.Value::native("math.asin", math_asin))
-  library.set_str("acos", @vm.Value::native("math.acos", math_acos))
-  library.set_str("atan", @vm.Value::native("math.atan", math_atan))
-  library.set_str("fmod", @vm.Value::native("math.fmod", math_fmod))
-  library.set_str("modf", @vm.Value::native("math.modf", math_modf))
+  library.set_str("abs", @vm.Value::native_reusable("math.abs", math_abs))
+  library.set_str("ceil", @vm.Value::native_reusable("math.ceil", math_ceil))
+  library.set_str("floor", @vm.Value::native_reusable("math.floor", math_floor))
+  library.set_str("exp", @vm.Value::native_reusable("math.exp", math_exp))
+  library.set_str("log", @vm.Value::native_reusable("math.log", math_log))
+  library.set_str("sqrt", @vm.Value::native_reusable("math.sqrt", math_sqrt))
+  library.set_str("sin", @vm.Value::native_reusable("math.sin", math_sin))
+  library.set_str("cos", @vm.Value::native_reusable("math.cos", math_cos))
+  library.set_str("tan", @vm.Value::native_reusable("math.tan", math_tan))
+  library.set_str("asin", @vm.Value::native_reusable("math.asin", math_asin))
+  library.set_str("acos", @vm.Value::native_reusable("math.acos", math_acos))
+  library.set_str("atan", @vm.Value::native_reusable("math.atan", math_atan))
+  library.set_str("fmod", @vm.Value::native_reusable("math.fmod", math_fmod))
+  library.set_str("modf", @vm.Value::native_reusable("math.modf", math_modf))
   library.set_str(
     "tointeger",
-    @vm.Value::native("math.tointeger", math_tointeger),
+    @vm.Value::native_reusable("math.tointeger", math_tointeger),
   )
-  library.set_str("type", @vm.Value::native("math.type", math_type))
-  library.set_str("ult", @vm.Value::native("math.ult", math_ult))
-  library.set_str("min", @vm.Value::native("math.min", math_min))
-  library.set_str("max", @vm.Value::native("math.max", math_max))
+  library.set_str("type", @vm.Value::native_reusable("math.type", math_type))
+  library.set_str("ult", @vm.Value::native_reusable("math.ult", math_ult))
+  library.set_str("min", @vm.Value::native_reusable("math.min", math_min))
+  library.set_str("max", @vm.Value::native_reusable("math.max", math_max))
   library.set_str("pi", @vm.Value::float(3.141592653589793))
   library.set_str("huge", @vm.Value::float(1.0 / 0.0))
   library.set_str("maxinteger", @vm.Value::int(9223372036854775807L))
