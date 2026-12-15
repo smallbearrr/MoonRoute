@@ -35,8 +35,8 @@ fn insert_tile_segment(
 }
 
 ///|
-fn record_tile_geometry(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] record_tile_geometry(
+  facade : Facade,
   geometries : Map[@base.NodeID, @base.GeometryID],
   edge : RTreeLeaf,
   segment : @base.SegmentID,
@@ -54,8 +54,8 @@ fn record_tile_geometry(
 }
 
 ///|
-fn generate_turns(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] generate_turns(
+  facade : Facade,
   edges : ArrayView[RTreeLeaf],
   sorted_edge_indexes : ArrayView[Int32],
   find_turn : (@base.NodeID, @base.NodeID) -> @base.EdgeID?,

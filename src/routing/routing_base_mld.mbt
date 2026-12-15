@@ -489,6 +489,33 @@ fn[Data : MLDHeapData] write_mld_arc(
 
 ///|
 /// Settles one node and returns the updated meeting node and upper bound.
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Data : MLDHeapData,
+] routing_step_mld_value(
+  facade : Facade,
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  opposite_heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  middle : @base.NodeID,
+  upper_bound : @base.EdgeWeight,
+  force_step_nodes : ArrayView[@base.NodeID],
+  query : MLDQuery,
+  direction~ : Bool,
+) -> SearchStepResult {
+  let meeting : SearchMeeting = { node: middle, weight: upper_bound.value(), }
+  routing_step_mld_into(
+    facade,
+    heap,
+    opposite_heap,
+    meeting,
+    force_step_nodes,
+    query,
+    direction~,
+  )
+  { node: meeting.node, weight: @base.to_alias(meeting.weight), }
+}
+
+///|
 pub fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
   Data : MLDHeapData,
@@ -502,17 +529,17 @@ pub fn[
   query : MLDQuery,
   direction~ : Bool,
 ) -> (@base.NodeID, @base.EdgeWeight) {
-  let meeting : SearchMeeting = { node: middle, weight: upper_bound.value(), }
-  routing_step_mld_into(
+  let result = routing_step_mld_value(
     facade,
     heap,
     opposite_heap,
-    meeting,
+    middle,
+    upper_bound,
     force_step_nodes,
     query,
     direction~,
   )
-  (meeting.node, @base.to_alias(meeting.weight))
+  (result.node, result.weight)
 }
 
 ///|

@@ -556,9 +556,9 @@ fn encode_tile_internal_nodes(
 }
 
 ///|
-pub fn TilePlugin::handle_request(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TilePlugin::handle_request(
   _self : TilePlugin,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   parameters : @engine_api.TileParameters,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> @base.Status raise {

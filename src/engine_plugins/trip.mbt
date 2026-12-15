@@ -15,8 +15,8 @@ pub fn TripPlugin::new(
 }
 
 ///|
-fn compute_trip_route(
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+fn[Algorithms : @routing.RoutingAlgorithmsInterface] compute_trip_route(
+  algorithms : Algorithms,
   waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   trip : ArrayView[@base.NodeID],
   roundtrip : Bool,
@@ -86,9 +86,9 @@ fn constrain_trip_table(
 const DP_MAX_FEASIBLE : Int32 = 15
 
 ///|
-pub fn TripPlugin::handle_request(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TripPlugin::handle_request(
   self : TripPlugin,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   parameters : @engine_api.TripParameters,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> @base.Status raise {

@@ -186,8 +186,8 @@ fn reconstruct_sub_matching(
 }
 
 ///|
-fn map_matching_impl(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] map_matching_impl(
+  facade : Facade,
   candidates_list : CandidateLists,
   trace_coordinates : ArrayView[@geo.Coordinate],
   trace_timestamps : ArrayView[UInt32],

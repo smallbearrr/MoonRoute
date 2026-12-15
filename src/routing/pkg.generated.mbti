@@ -32,7 +32,7 @@ pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgori
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorithmDataFacade] calculate_ebg_node_annotations(Facade, ArrayView[UInt32]) -> @base.Alias[Float, @base.EdgeDistanceTag]
 
-pub fn compute_edge_distance(&@engine_datafacade.BaseDataFacade, UInt32) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn[Facade : @engine_datafacade.BaseDataFacade] compute_edge_distance(Facade, UInt32) -> @base.Alias[Float, @base.EdgeDistanceTag]
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorithmDataFacade] direct_shortest_path_search_ch(@engine_types.CHSearchEngineData, Facade, @engine_types.PhantomEndpointCandidates) -> @engine_types.InternalRouteResult raise @base.Exception
 
@@ -54,9 +54,9 @@ pub fn get_forward_force_nodes(@engine_types.PhantomEndpointCandidates) -> Array
 
 pub fn get_forward_force_nodes_to_target(@engine_types.PhantomCandidatesToTarget) -> Array[UInt32]
 
-pub fn get_loop_metric(&@engine_datafacade.CHAlgorithmDataFacade, UInt32) -> (@base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Float, @base.EdgeDistanceTag])
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric(Facade, UInt32) -> (@base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Float, @base.EdgeDistanceTag])
 
-pub fn get_loop_metric_duration(&@engine_datafacade.CHAlgorithmDataFacade, UInt32) -> (@base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag])
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric_duration(Facade, UInt32) -> (@base.Alias[Int32, @base.EdgeDurationTag], @base.Alias[Float, @base.EdgeDistanceTag])
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorithmDataFacade] get_network_distance_ch(@engine_types.CHSearchEngineData, Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @engine_types.PhantomNode, @engine_types.PhantomNode, weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> Double raise @base.Exception
 
@@ -64,7 +64,7 @@ pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgori
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade] get_network_distance_mld_map_matching(@engine_types.MLDSearchEngineData, Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.MapMatchingMultiLayerDijkstraHeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.MapMatchingMultiLayerDijkstraHeapData], @engine_types.PhantomNode, @engine_types.PhantomNode, weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> Double
 
-pub fn get_path_distance(&@engine_datafacade.BaseDataFacade, ArrayView[@engine_types.PathData], @engine_types.PhantomNode, @engine_types.PhantomNode) -> Double
+pub fn[Facade : @engine_datafacade.BaseDataFacade] get_path_distance(Facade, ArrayView[@engine_types.PathData], @engine_types.PhantomNode, @engine_types.PhantomNode) -> Double
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorithmDataFacade] get_tile_turns_ch(Facade, ArrayView[@model.EdgeBasedNodeSegment], ArrayView[Int32]) -> Array[TurnData] raise @base.DisabledDatasetException
 
@@ -80,7 +80,7 @@ pub fn[Data : ManyToManyRouteHeapData] insert_source_in_heap(@ds.QueryHeap[UInt3
 
 pub fn[Data : ManyToManyRouteHeapData] insert_target_in_heap(@ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], Array[@engine_types.PhantomNode]) -> Unit
 
-pub fn many_to_many_search_ch(@engine_types.CHSearchEngineData, &@engine_datafacade.CHAlgorithmDataFacade, ArrayView[Array[@engine_types.PhantomNode]], ArrayView[Int32], ArrayView[Int32], Bool) -> (Array[@base.Alias[Int32, @base.EdgeDurationTag]], Array[@base.Alias[Float, @base.EdgeDistanceTag]])
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch(@engine_types.CHSearchEngineData, Facade, ArrayView[Array[@engine_types.PhantomNode]], ArrayView[Int32], ArrayView[Int32], Bool) -> (Array[@base.Alias[Int32, @base.EdgeDurationTag]], Array[@base.Alias[Float, @base.EdgeDistanceTag]])
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade] many_to_many_search_mld(@engine_types.MLDSearchEngineData, Facade, ArrayView[Array[@engine_types.PhantomNode]], ArrayView[Int32], ArrayView[Int32], Bool) -> (Array[@base.Alias[Int32, @base.EdgeDurationTag]], Array[@base.Alias[Float, @base.EdgeDistanceTag]])
 
@@ -88,7 +88,7 @@ pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorit
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade] map_matching_mld(@engine_types.MLDSearchEngineData, Facade, Array[Array[@engine_types.PhantomNodeWithDistance]], ArrayView[@geo.Coordinate], ArrayView[UInt32], ArrayView[Double?], Bool) -> Array[@map_matching.SubMatching]
 
-pub fn relax_outgoing_edges_ch(&@engine_datafacade.CHAlgorithmDataFacade, @ds.HeapNode[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], direction~ : Bool) -> Unit
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_outgoing_edges_ch(Facade, @ds.HeapNode[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], direction~ : Bool) -> Unit
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade, Data : MLDHeapData] relax_outgoing_edges_mld(Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], @ds.HeapNode[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], MLDQuery, direction~ : Bool) -> Unit
 
@@ -108,15 +108,15 @@ pub fn retrieve_packed_path_from_single_many_to_many_heap_mld(@ds.QueryHeap[UInt
 
 pub fn retrieve_packed_path_from_single_many_to_many_heap_mld_with_callback(@ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.ManyToManyMultiLayerDijkstraHeapData], UInt32, ((UInt32, UInt32, Bool)) -> Unit raise?, direction~ : Bool) -> Unit raise?
 
-pub fn routing_step_ch(&@engine_datafacade.CHAlgorithmDataFacade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], ArrayView[UInt32], direction~ : Bool, stalling? : Bool) -> (UInt32, @base.Alias[Int32, @base.EdgeWeightTag])
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch(Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @base.Alias[Int32, @base.EdgeWeightTag], ArrayView[UInt32], direction~ : Bool, stalling? : Bool) -> (UInt32, @base.Alias[Int32, @base.EdgeWeightTag])
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade, Data : MLDHeapData] routing_step_mld(Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], UInt32, @base.Alias[Int32, @base.EdgeWeightTag], ArrayView[UInt32], MLDQuery, direction~ : Bool) -> (UInt32, @base.Alias[Int32, @base.EdgeWeightTag])
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade, Data : MLDHeapData] run_search_mld(Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], ArrayView[UInt32], @base.Alias[Int32, @base.EdgeWeightTag], MLDQuery) -> (UInt32, @base.Alias[Int32, @base.EdgeWeightTag])?
 
-pub fn search_ch(@engine_types.CHSearchEngineData, &@engine_datafacade.CHAlgorithmDataFacade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], Array[UInt32], ArrayView[UInt32], weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] search_ch(@engine_types.CHSearchEngineData, Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], Array[UInt32], ArrayView[UInt32], weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> @base.Alias[Int32, @base.EdgeWeightTag]
 
-pub fn[Endpoints] search_ch_with_endpoints(@engine_types.CHSearchEngineData, &@engine_datafacade.CHAlgorithmDataFacade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], Array[UInt32], ArrayView[UInt32], Endpoints, weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> @base.Alias[Int32, @base.EdgeWeightTag]
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Endpoints] search_ch_with_endpoints(@engine_types.CHSearchEngineData, Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.HeapData], Array[UInt32], ArrayView[UInt32], Endpoints, weight_upper_bound? : @base.Alias[Int32, @base.EdgeWeightTag]) -> @base.Alias[Int32, @base.EdgeWeightTag]
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade] search_distance_mld(@engine_types.MLDSearchEngineData, Facade, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.MapMatchingMultiLayerDijkstraHeapData], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], @engine_types.MapMatchingMultiLayerDijkstraHeapData], ArrayView[UInt32], @base.Alias[Int32, @base.EdgeWeightTag], MLDQuery) -> @base.Alias[Float, @base.EdgeDistanceTag]
 
@@ -130,13 +130,13 @@ pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgori
 
 pub fn[Data : HeapParent, Weight] should_force_step(ArrayView[UInt32], @ds.HeapNode[UInt32, Weight, Data], @ds.HeapNode[UInt32, Weight, Data]) -> Bool
 
-pub fn[Data] stall_at_node(&@engine_datafacade.CHAlgorithmDataFacade, @ds.HeapNode[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], direction~ : Bool) -> Bool
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Data] stall_at_node(Facade, @ds.HeapNode[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], Data], direction~ : Bool) -> Bool
 
-pub fn unpack_edge(&@engine_datafacade.CHAlgorithmDataFacade, UInt32, UInt32, Array[UInt32]) -> Unit
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] unpack_edge(Facade, UInt32, UInt32, Array[UInt32]) -> Unit
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.CHAlgorithmDataFacade] unpack_path_ch(Facade, ArrayView[UInt32], @engine_types.PhantomEndpoints, Array[@engine_types.PathData]) -> Unit raise @base.Exception
 
-pub fn unpack_path_ch_with_callback(&@engine_datafacade.CHAlgorithmDataFacade, ArrayView[UInt32], (UInt32, UInt32, UInt32) -> Unit raise?) -> Unit raise?
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] unpack_path_ch_with_callback(Facade, ArrayView[UInt32], (UInt32, UInt32, UInt32) -> Unit raise?) -> Unit raise?
 
 pub fn[Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade] unpack_path_mld(Facade, ArrayView[UInt32], @engine_types.PhantomEndpoints, Array[@engine_types.PathData]) -> Unit raise @base.Exception
 

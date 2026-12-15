@@ -15,9 +15,9 @@ pub fn TablePlugin::new(
 }
 
 ///|
-pub fn TablePlugin::handle_request(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TablePlugin::handle_request(
   self : TablePlugin,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   params : @engine_api.TableParameters,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> @base.Status raise {

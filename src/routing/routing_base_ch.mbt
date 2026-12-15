@@ -21,8 +21,8 @@ fn is_ch_edge_in_direction(
 
 ///|
 /// Checks whether an incoming edge gives a strictly shorter path to this node.
-pub fn[Data] stall_at_node(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Data] stall_at_node(
+  facade : Facade,
   heap_node : @ds.HeapNode[@base.NodeID, @base.EdgeWeight, Data],
   heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
   direction~ : Bool,
@@ -37,8 +37,8 @@ pub fn[Data] stall_at_node(
 }
 
 ///|
-fn[Data] stall_at_ch_node(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Data] stall_at_ch_node(
+  facade : Facade,
   node : @base.NodeID,
   weight : Int32,
   heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
@@ -65,8 +65,8 @@ fn[Data] stall_at_ch_node(
 }
 
 ///|
-pub fn relax_outgoing_edges_ch(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_outgoing_edges_ch(
+  facade : Facade,
   heap_node : @ds.HeapNode[
     @base.NodeID,
     @base.EdgeWeight,
@@ -85,8 +85,8 @@ pub fn relax_outgoing_edges_ch(
 }
 
 ///|
-fn relax_ch_node(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_ch_node(
+  facade : Facade,
   node : @base.NodeID,
   node_weight : Int32,
   heap : @engine_types.QueryHeap,
@@ -117,8 +117,8 @@ fn relax_ch_node(
 
 ///|
 /// Settles the current minimum and returns the updated meeting node and bound.
-pub fn routing_step_ch(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch_value(
+  facade : Facade,
   heap : @engine_types.QueryHeap,
   opposite_heap : @engine_types.QueryHeap,
   middle : @base.NodeID,
@@ -127,7 +127,7 @@ pub fn routing_step_ch(
   force_step_nodes : ArrayView[@base.NodeID],
   direction~ : Bool,
   stalling~ : Bool = ENABLE_STALLING,
-) -> (@base.NodeID, @base.EdgeWeight) {
+) -> SearchStepResult {
   let meeting : SearchMeeting = { node: middle, weight: upper_bound.value(), }
   routing_step_ch_into(
     facade,
@@ -139,12 +139,38 @@ pub fn routing_step_ch(
     direction~,
     stalling~,
   )
-  (meeting.node, @base.to_alias(meeting.weight))
+  { node: meeting.node, weight: @base.to_alias(meeting.weight), }
 }
 
 ///|
-fn routing_step_ch_into(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch(
+  facade : Facade,
+  heap : @engine_types.QueryHeap,
+  opposite_heap : @engine_types.QueryHeap,
+  middle : @base.NodeID,
+  upper_bound : @base.EdgeWeight,
+  min_edge_offset : @base.EdgeWeight,
+  force_step_nodes : ArrayView[@base.NodeID],
+  direction~ : Bool,
+  stalling~ : Bool = ENABLE_STALLING,
+) -> (@base.NodeID, @base.EdgeWeight) {
+  let result = routing_step_ch_value(
+    facade,
+    heap,
+    opposite_heap,
+    middle,
+    upper_bound,
+    min_edge_offset,
+    force_step_nodes,
+    direction~,
+    stalling~,
+  )
+  (result.node, result.weight)
+}
+
+///|
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch_into(
+  facade : Facade,
   heap : @engine_types.QueryHeap,
   opposite_heap : @engine_types.QueryHeap,
   meeting : SearchMeeting,
@@ -199,23 +225,54 @@ fn routing_step_ch_into(
 }
 
 ///|
-fn find_ch_path_edge(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] find_ch_path_edge(
+  facade : Facade,
   from : @base.NodeID,
   to : @base.NodeID,
 ) -> @base.EdgeID {
-  let forward = facade.find_smallest_edge(from, to, data => data.forward != 0)
+  let forward = find_smallest_ch_edge_to(facade, from, to, true)
   if forward == @base.SPECIAL_EDGEID {
-    facade.find_smallest_edge(to, from, data => data.backward != 0)
+    find_smallest_ch_edge_to(facade, to, from, false)
   } else {
     forward
   }
 }
 
 ///|
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] find_smallest_ch_edge_to(
+  facade : Facade,
+  from : @base.NodeID,
+  to : @base.NodeID,
+  forward : Bool,
+) -> @base.EdgeID {
+  let mut smallest_edge = @base.SPECIAL_EDGEID
+  let mut smallest_weight = @base.invalid_edge_weight.value()
+  let span = facade.get_ch_edge_span(from)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = facade.get_edge_data_value(edge)
+    let traversable = if forward {
+      data.forward != 0
+    } else {
+      data.backward != 0
+    }
+    if @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) == to &&
+      traversable &&
+      data.weight < smallest_weight {
+      smallest_edge = edge
+      smallest_weight = data.weight
+    }
+  }
+  smallest_edge
+}
+
+///|
 /// Visits original edges in travel order, reporting both endpoints and the edge ID.
-pub fn unpack_path_ch_with_callback(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] unpack_path_ch_with_callback(
+  facade : Facade,
   packed_path : ArrayView[@base.NodeID],
   visit : (@base.NodeID, @base.NodeID, @base.EdgeID) -> Unit raise?,
 ) -> Unit raise? {
@@ -314,8 +371,8 @@ pub fn[
 
 ///|
 /// Appends the original node sequence of a CH edge, including both endpoints.
-pub fn unpack_edge(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] unpack_edge(
+  facade : Facade,
   from : @base.NodeID,
   to : @base.NodeID,
   unpacked_path : Array[@base.NodeID],
@@ -378,9 +435,9 @@ pub fn retrieve_packed_path_from_heap(
 /// Runs a bidirectional search on seeded heaps and returns its weight.
 /// A successful path must weigh strictly less than the supplied upper bound.
 /// Supply force-step nodes when seed offsets require traversing a shared segment.
-pub fn search_ch(
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] search_ch(
   _engine_working_data : @engine_types.CHSearchEngineData,
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  facade : Facade,
   forward_heap : @engine_types.QueryHeap,
   reverse_heap : @engine_types.QueryHeap,
   packed_leg : Array[@base.NodeID],
@@ -449,9 +506,9 @@ pub fn search_ch(
 
 ///|
 /// Searches already-seeded heaps in callers that also carry endpoint data.
-pub fn[Endpoints] search_ch_with_endpoints(
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Endpoints] search_ch_with_endpoints(
   engine_working_data : @engine_types.CHSearchEngineData,
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  facade : Facade,
   forward_heap : @engine_types.QueryHeap,
   reverse_heap : @engine_types.QueryHeap,
   packed_leg : Array[@base.NodeID],
@@ -510,11 +567,18 @@ pub fn[
 }
 
 ///|
-fn get_loop_metric_by(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+#valtype
+priv struct LoopMetric {
+  metric : Int32
+  distance : @base.EdgeDistance
+}
+
+///|
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric_by(
+  facade : Facade,
   node : @base.NodeID,
   duration : Bool,
-) -> (Int32, @base.EdgeDistance) {
+) -> LoopMetric {
   let invalid = if duration {
     @base.invalid_edge_duration.value()
   } else {
@@ -538,25 +602,33 @@ fn get_loop_metric_by(
       }
     }
   }
-  (metric, distance)
+  { metric, distance, }
+}
+
+///|
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_weight(
+  facade : Facade,
+  node : @base.NodeID,
+) -> @base.EdgeWeight {
+  @base.to_alias(get_loop_metric_by(facade, node, false).metric)
 }
 
 ///|
 /// Returns the least forward self-loop weight and that edge's distance.
-pub fn get_loop_metric(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric(
+  facade : Facade,
   node : @base.NodeID,
 ) -> (@base.EdgeWeight, @base.EdgeDistance) {
-  let (weight, distance) = get_loop_metric_by(facade, node, false)
-  (@base.to_alias(weight), distance)
+  let result = get_loop_metric_by(facade, node, false)
+  (@base.to_alias(result.metric), result.distance)
 }
 
 ///|
 /// Returns the least forward self-loop duration and that edge's distance.
-pub fn get_loop_metric_duration(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric_duration(
+  facade : Facade,
   node : @base.NodeID,
 ) -> (@base.EdgeDuration, @base.EdgeDistance) {
-  let (duration, distance) = get_loop_metric_by(facade, node, true)
-  (@base.to_alias(duration), distance)
+  let result = get_loop_metric_by(facade, node, true)
+  (@base.to_alias(result.metric), result.distance)
 }

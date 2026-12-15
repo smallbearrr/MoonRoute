@@ -21,7 +21,7 @@ pub const RADIUS_MULTIPLIER : Double = 3.0
 pub struct BasePlugin {
   default_radius : Double?
 }
-pub fn BasePlugin::check_algorithms(Self, @engine_api.BaseParameters, &@routing.RoutingAlgorithmsInterface, @ref.Ref[@engine_api.ResultT]) -> Bool
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] BasePlugin::check_algorithms(Self, @engine_api.BaseParameters, Algorithms, @ref.Ref[@engine_api.ResultT]) -> Bool
 pub fn BasePlugin::check_all_coordinates(Self, ArrayView[@geo.Coordinate]) -> Bool
 pub fn BasePlugin::error(Self, String, String, @ref.Ref[@engine_api.ResultT]) -> @base.Status
 pub fn BasePlugin::get_phantom_nodes(Self, &@engine_datafacade.BaseDataFacade, @engine_api.BaseParameters, Int32) -> Array[Array[@engine_types.PhantomNodeWithDistance]]
@@ -36,7 +36,7 @@ pub struct MatchPlugin {
   max_locations_map_matching : Int32
   max_radius_map_matching : Double
 }
-pub fn MatchPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.MatchParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] MatchPlugin::handle_request(Self, Algorithms, @engine_api.MatchParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn MatchPlugin::new(Int32, Double, default_radius? : Double) -> Self
 
 pub struct NearestPlugin {
@@ -44,32 +44,32 @@ pub struct NearestPlugin {
   max_results : Int32
   max_locations_nearest : Int32
 }
-pub fn NearestPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.NearestParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] NearestPlugin::handle_request(Self, Algorithms, @engine_api.NearestParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn NearestPlugin::new(Int32, Int32, default_radius? : Double) -> Self
 
 pub struct TablePlugin {
   base : BasePlugin
   max_locations_distance_table : Int32
 }
-pub fn TablePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TableParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TablePlugin::handle_request(Self, Algorithms, @engine_api.TableParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn TablePlugin::new(Int32, default_radius? : Double) -> Self
 
 pub struct TilePlugin {
   base : BasePlugin
 }
-pub fn TilePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TileParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TilePlugin::handle_request(Self, Algorithms, @engine_api.TileParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn TilePlugin::new() -> Self
 
 pub struct TripPlugin {
   // private fields
 }
-pub fn TripPlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.TripParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] TripPlugin::handle_request(Self, Algorithms, @engine_api.TripParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn TripPlugin::new(Int32, default_radius? : Double) -> Self
 
 pub struct ViaRoutePlugin {
   // private fields
 }
-pub fn ViaRoutePlugin::handle_request(Self, &@routing.RoutingAlgorithmsInterface, @engine_api.RouteParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] ViaRoutePlugin::handle_request(Self, Algorithms, @engine_api.RouteParameters, @ref.Ref[@engine_api.ResultT]) -> @base.Status raise
 pub fn ViaRoutePlugin::new(Int32, Int32, default_radius? : Double) -> Self
 
 // Type aliases
