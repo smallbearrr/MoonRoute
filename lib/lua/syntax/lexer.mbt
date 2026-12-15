@@ -41,8 +41,20 @@ priv struct Token {
 priv struct Lexer {
   source : Bytes
   display : String
+  strings : Map[Bytes, Bytes]
   mut index : Int32
   mut line : Int32
+}
+
+///|
+fn Lexer::intern_string(self : Lexer, value : Bytes) -> Bytes {
+  match self.strings.get(value) {
+    Some(interned) => interned
+    None => {
+      self.strings.set(value, value)
+      value
+    }
+  }
 }
 
 ///|
@@ -361,7 +373,7 @@ fn Lexer::quoted(self : Lexer, quote : Int32) -> Token raise SyntaxError {
     text: diagnostic_text(Bytes::from_array(buffer)[:]),
     line,
     end_line: self.line,
-    value: Quoted(bytes[1:].to_owned()),
+    value: Quoted(self.intern_string(bytes[1:].to_owned())),
   }
 }
 
@@ -457,7 +469,12 @@ fn Lexer::next_token(self : Lexer) -> Token raise SyntaxError {
     let (level, valid) = self.bracket(91)
     if valid {
       let contents = self.long_literal(level, false)
-      return self.token("string", start, line, value=Quoted(contents))
+      return self.token(
+        "string",
+        start,
+        line,
+        value=Quoted(self.intern_string(contents)),
+      )
     }
     if level > 0 {
       let raw = diagnostic_text(self.source[start:start + level + 1])
@@ -480,6 +497,24 @@ fn Lexer::next_token(self : Lexer) -> Token raise SyntaxError {
     { kind: "symbol", text: "<\\\{byte}>", line, end_line: line, value: Plain, }
   } else {
     self.token("symbol", start, line)
+  }
+}
+
+///|
+test "equal string constants share their byte storage" {
+  let lexer = Lexer::{
+    source: b"'highway' \"highway\"",
+    display: "=interned-strings",
+    strings: {},
+    index: 0,
+    line: 1,
+  }
+  let first = lexer.next_token()
+  let second = lexer.next_token()
+  match (first.value, second.value) {
+    (Quoted(first_bytes), Quoted(second_bytes)) =>
+      assert_true(physical_equal(first_bytes, second_bytes))
+    _ => fail("expected string constants")
   }
 }
 

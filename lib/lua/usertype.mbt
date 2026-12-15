@@ -380,7 +380,30 @@ pub fn[T] UserType::wrap(self : UserType[T], obj : T) -> Value {
 }
 
 ///|
+/// Wrap an object whose type registration is complete. Member access and
+/// unwrapping materialize its metatable on first use.
+pub fn[T] UserType::wrap_lazy(self : UserType[T], obj : T) -> Value {
+  let binding = self.binding
+  Value::userdata(
+    @vm.Userdata::with_lazy_metatable(self.name, 0UL, () => {
+      binding.object_metatable(obj)
+    }),
+  )
+}
+
+///|
 fn[T] Binding::wrap(self : Binding[T], obj : T) -> Value {
+  Value::userdata(
+    @vm.Userdata::new(
+      self.extractor.name,
+      0UL,
+      Some(self.object_metatable(obj)),
+    ),
+  )
+}
+
+///|
+fn[T] Binding::object_metatable(self : Binding[T], obj : T) -> Table {
   let name = self.extractor.name
   let meta = Table::new()
   meta.set_str("__name", Value::str(name))
@@ -427,5 +450,5 @@ fn[T] Binding::wrap(self : Binding[T], obj : T) -> Value {
       }),
     )
   }
-  Value::userdata(@vm.Userdata::new(name, 0UL, Some(meta)))
+  meta
 }

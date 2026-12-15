@@ -32,7 +32,12 @@ pub struct LuaClosure {
 
 ///|
 pub struct Cell {
-  mut value : Value
+  priv mut value : RuntimeValue
+}
+
+///|
+pub fn Cell::get(self : Cell) -> Value {
+  self.value.to_value()
 }
 
 ///|
@@ -41,7 +46,8 @@ pub struct Userdata {
   id : UInt64
   type_name : String
   payload : UInt64
-  metatable : Table?
+  mut metatable : Table?
+  priv mut make_metatable : (() -> Table)?
 }
 
 ///|
@@ -74,8 +80,18 @@ pub fn Value::nil() -> Value {
 }
 
 ///|
+let lua_true : Value = Boolean(true)
+
+///|
+let lua_false : Value = Boolean(false)
+
+///|
 pub fn Value::bool(value : Bool) -> Value {
-  Boolean(value)
+  if value {
+    lua_true
+  } else {
+    lua_false
+  }
 }
 
 ///|
@@ -131,7 +147,23 @@ pub fn Userdata::new(
   payload : UInt64,
   metatable : Table?,
 ) -> Userdata {
-  { id: new_identity(), type_name, payload, metatable, }
+  { id: new_identity(), type_name, payload, metatable, make_metatable: None, }
+}
+
+///|
+/// Defer building an object's metatable until Lua or the host accesses it.
+pub fn Userdata::with_lazy_metatable(
+  type_name : String,
+  payload : UInt64,
+  make_metatable : () -> Table,
+) -> Userdata {
+  {
+    id: new_identity(),
+    type_name,
+    payload,
+    metatable: None,
+    make_metatable: Some(make_metatable),
+  }
 }
 
 ///|
@@ -146,6 +178,10 @@ pub fn Userdata::type_name(self : Userdata) -> String {
 
 ///|
 pub fn Userdata::get_metatable(self : Userdata) -> Table? {
+  if self.make_metatable is Some(make) {
+    self.metatable = Some(make())
+    self.make_metatable = None
+  }
   self.metatable
 }
 
@@ -241,7 +277,7 @@ pub fn Value::raw_equal(self : Value, other : Value) -> Bool {
     (Float(a), Float(b)) => a == b
     (Integer(a), Float(b)) | (Float(b), Integer(a)) =>
       exact_integer(b) == Some(a)
-    (String(a), String(b)) => a == b
+    (String(a), String(b)) => physical_equal(a, b) || a == b
     _ =>
       match self.identity() {
         Some(id) => other.identity() == Some(id)

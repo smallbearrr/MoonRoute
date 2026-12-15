@@ -24,22 +24,37 @@
 ///|
 pub struct Table {
   id : UInt64
-  sequence : Array[Value]
+  priv sequence : Array[RuntimeValue]
   mut boundary : Int64
   positions : Map[TableKey, Int32]
-  entries : Array[(Value, Value)]
+  priv string_positions : Map[Bytes, Int32]
+  priv keys : Array[Value]
+  priv values : Array[RuntimeValue]
   mut metatable : Table?
   priv mut frozen_name : String?
 }
 
 ///|
-#derive(Eq, Hash)
+#derive(Hash)
 pub enum TableKey {
   BoolKey(Bool)
   IntKey(Int64)
   FloatKey(UInt64)
   StringKey(Bytes)
   ObjectKey(UInt64)
+}
+
+///|
+pub impl Eq for TableKey with fn equal(self, other) {
+  match (self, other) {
+    (BoolKey(left), BoolKey(right)) => left == right
+    (IntKey(left), IntKey(right)) => left == right
+    (FloatKey(left), FloatKey(right)) => left == right
+    (StringKey(left), StringKey(right)) =>
+      physical_equal(left, right) || left == right
+    (ObjectKey(left), ObjectKey(right)) => left == right
+    _ => false
+  }
 }
 
 ///|
@@ -66,12 +81,19 @@ pub fn Table::new() -> Table {
 
 ///|
 fn Table::with_array_size(size : Int32) -> Table {
+  Table::with_capacity(size, 0)
+}
+
+///|
+fn Table::with_capacity(array_size : Int32, hash_size : Int32) -> Table {
   {
     id: new_identity(),
-    sequence: Array::make(size, Nil),
+    sequence: Array::make(array_size, nil_operand),
     boundary: 0L,
-    positions: {},
-    entries: [],
+    positions: Map([], capacity=0),
+    string_positions: Map([], capacity=hash_size),
+    keys: Array(capacity=hash_size),
+    values: Array(capacity=hash_size),
     metatable: None,
     frozen_name: None,
   }
@@ -91,6 +113,14 @@ fn normalize_key(key : Value) -> Value {
 
 ///|
 pub fn Table::get(self : Table, key : Value) -> Value {
+  self.get_operand(key).to_value()
+}
+
+///|
+fn Table::get_operand(self : Table, key : Value) -> RuntimeValue {
+  if key is String(bytes) {
+    return self.get_bytes_operand(bytes)
+  }
   let key = normalize_key(key)
   if key is Integer(index) &&
     index > 0L &&
@@ -100,26 +130,28 @@ pub fn Table::get(self : Table, key : Value) -> Value {
   match table_key(key) {
     Some(hash) =>
       match self.positions.get(hash) {
-        Some(index) => self.entries[index].1
-        None => Nil
+        Some(index) => self.values[index]
+        None => nil_operand
       }
-    None => Nil
+    None => nil_operand
   }
 }
 
 ///|
-fn Table::set_hash(
+fn[K : Hash + Eq] Table::set_hash(
   self : Table,
-  hash : TableKey,
+  positions : Map[K, Int32],
+  hash : K,
   key : Value,
-  value : Value,
+  value : RuntimeValue,
 ) -> Unit {
-  match self.positions.get(hash) {
-    Some(index) => self.entries[index] = (key, value)
+  match positions.get(hash) {
+    Some(index) => self.values[index] = value
     None =>
-      if !(value is Nil) {
-        self.positions.set(hash, self.entries.length())
-        self.entries.push((key, value))
+      if !value.is_nil() {
+        positions.set(hash, self.keys.length())
+        self.keys.push(key)
+        self.values.push(value)
       }
   }
 }
@@ -130,8 +162,21 @@ pub fn Table::set(
   key : Value,
   value : Value,
 ) -> Unit raise LuaError {
+  self.set_operand(key, RuntimeValue::from_value(value))
+}
+
+///|
+fn Table::set_operand(
+  self : Table,
+  key : Value,
+  value : RuntimeValue,
+) -> Unit raise LuaError {
   if self.frozen_name is Some(name) {
     raise LuaError(Value::str("\{name} is read-only"), "")
+  }
+  if key is String(bytes) {
+    self.set_hash(self.string_positions, bytes, key, value)
+    return
   }
   let key = normalize_key(key)
   guard table_key(key) is Some(hash) else {
@@ -147,40 +192,40 @@ pub fn Table::set(
     index <= self.sequence.length().to_int64() + 1L {
     let at = index.to_int() - 1
     if self.positions.get(hash) is Some(old) {
-      self.entries[old] = (key, Nil)
-      if !(value is Nil) {
+      self.values[old] = nil_operand
+      if !value.is_nil() {
         self.positions.remove(hash)
       }
     }
     if at < self.sequence.length() {
       self.sequence[at] = value
-    } else if !(value is Nil) {
+    } else if !value.is_nil() {
       self.sequence.push(value)
       while self.positions.get(IntKey(self.sequence.length().to_int64() + 1L))
             is Some(next) {
-        let (key, value) = self.entries[next]
-        if value is Nil {
+        let value = self.values[next]
+        if value.is_nil() {
           break
         }
-        self.entries[next] = (key, Nil)
+        self.values[next] = nil_operand
         self.positions.remove(IntKey(self.sequence.length().to_int64() + 1L))
         self.sequence.push(value)
       }
     }
-    if value is Nil && index == self.boundary {
+    if value.is_nil() && index == self.boundary {
       while self.boundary > 0L &&
-            self.sequence[self.boundary.to_int() - 1] is Nil {
+            self.sequence[self.boundary.to_int() - 1].is_nil() {
         self.boundary -= 1L
       }
-    } else if !(value is Nil) && index > self.boundary {
+    } else if !value.is_nil() && index > self.boundary {
       self.boundary = self.sequence.length().to_int64().max(index)
-      while self.sequence[self.boundary.to_int() - 1] is Nil {
+      while self.sequence[self.boundary.to_int() - 1].is_nil() {
         self.boundary -= 1L
       }
     }
     return
   }
-  self.set_hash(hash, key, value)
+  self.set_hash(self.positions, hash, key, value)
 }
 
 ///|
@@ -190,9 +235,14 @@ pub fn Table::get_str(self : Table, key : String) -> Value {
 
 ///|
 fn Table::get_bytes(self : Table, key : Bytes) -> Value {
-  match self.positions.get(StringKey(key)) {
-    Some(index) => self.entries[index].1
-    None => Nil
+  self.get_bytes_operand(key).to_value()
+}
+
+///|
+fn Table::get_bytes_operand(self : Table, key : Bytes) -> RuntimeValue {
+  match self.string_positions.get(key) {
+    Some(index) => self.values[index]
+    None => nil_operand
   }
 }
 
@@ -201,12 +251,12 @@ pub fn Table::set_str(self : Table, key : String, value : Value) -> Unit {
   if self.frozen_name is Some(_) {
     return
   }
-  self.set_bytes(@utf8.encode(key), value)
+  self.set_bytes(@utf8.encode(key), RuntimeValue::from_value(value))
 }
 
 ///|
-fn Table::set_bytes(self : Table, key : Bytes, value : Value) -> Unit {
-  self.set_hash(StringKey(key), String(key), value)
+fn Table::set_bytes(self : Table, key : Bytes, value : RuntimeValue) -> Unit {
+  self.set_hash(self.string_positions, key, String(key), value)
 }
 
 ///|
@@ -225,7 +275,12 @@ pub fn Table::next(self : Table, key : Value) -> (Value, Value)? raise LuaError 
       array_start = index.to_int()
     _ => {
       array_start = self.sequence.length()
-      match table_key(normalized).bind(fn(hash) { self.positions.get(hash) }) {
+      let position = if normalized is String(bytes) {
+        self.string_positions.get(bytes)
+      } else {
+        table_key(normalized).bind(fn(hash) { self.positions.get(hash) })
+      }
+      match position {
         Some(position) => hash_start = position + 1
         None => raise LuaError(Value::str("invalid key to 'next'"), "")
       }
@@ -233,14 +288,14 @@ pub fn Table::next(self : Table, key : Value) -> (Value, Value)? raise LuaError 
   }
   for at = array_start; at < self.sequence.length(); at = at + 1 {
     let value = self.sequence[at]
-    if !(value is Nil) {
-      return Some((Integer(at.to_int64() + 1L), value))
+    if !value.is_nil() {
+      return Some((Integer(at.to_int64() + 1L), value.to_value()))
     }
   }
-  for at = hash_start; at < self.entries.length(); at = at + 1 {
-    let entry = self.entries[at]
-    if !(entry.1 is Nil) {
-      return Some(entry)
+  for at = hash_start; at < self.keys.length(); at = at + 1 {
+    let value = self.values[at]
+    if !value.is_nil() {
+      return Some((self.keys[at], value.to_value()))
     }
   }
   None
@@ -276,14 +331,23 @@ pub fn Table::freeze(self : Table, name : String) -> Unit {
 pub fn Table::entries_in_order(self : Table) -> Array[(Value, Value)] {
   let result = []
   for at, value in self.sequence {
-    if !(value is Nil) {
-      result.push((Integer(at.to_int64() + 1L), value))
+    if !value.is_nil() {
+      result.push((Integer(at.to_int64() + 1L), value.to_value()))
     }
   }
-  for entry in self.entries {
-    if !(entry.1 is Nil) {
-      result.push(entry)
+  for at, value in self.values {
+    if !value.is_nil() {
+      result.push((self.keys[at], value.to_value()))
     }
   }
   result
+}
+
+///|
+test "table literal hash entries reserve their expected capacity" {
+  let table = Table::with_capacity(2, 12)
+  assert_eq(table.keys.length(), 0)
+  assert_true(table.keys.capacity() >= 12)
+  assert_eq(table.values.length(), 0)
+  assert_true(table.values.capacity() >= 12)
 }

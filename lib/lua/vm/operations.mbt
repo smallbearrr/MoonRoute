@@ -43,7 +43,7 @@ pub(all) enum ArithOp {
 pub fn State::get_metatable(self : State, value : Value) -> Table? {
   match value {
     Table(table) => table.get_metatable()
-    Userdata(data) => data.metatable
+    Userdata(data) => data.get_metatable()
     String(_) => self.string_metatable
     _ => None
   }
@@ -74,18 +74,29 @@ fn State::index_named(
   origin? : LuaClosure,
   expression? : @syntax.Expr,
 ) -> Value raise LuaError {
+  self.index_operand(object, key, origin?, expression?).to_value()
+}
+
+///|
+fn State::index_operand(
+  self : State,
+  object : Value,
+  key : Value,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
+) -> RuntimeValue raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
     if target is Table(table) {
-      let value = table.get(key)
-      if !(value is Nil) {
+      let value = table.get_operand(key)
+      if !value.is_nil() {
         return value
       }
     }
     match self.metafield(target, b"__index") {
       Nil => {
         if target is Table(_) {
-          return Nil
+          return nil_operand
         }
         let info = variable_info(origin, expression)
         raise self.failure(
@@ -93,7 +104,9 @@ fn State::index_named(
         )
       }
       Function(_) as getter =>
-        return self.call(getter, [target, key]).get(0).unwrap_or(Nil)
+        return RuntimeValue::from_value(
+          self.call(getter, [target, key]).get(0).unwrap_or(Nil),
+        )
       next => target = next
     }
   }
@@ -107,23 +120,24 @@ pub fn State::set_index(
   key : Value,
   value : Value,
 ) -> Unit raise LuaError {
-  self.set_index_named(object, key, value)
+  self.set_index_operand(object, key, RuntimeValue::from_value(value))
 }
 
 ///|
-fn State::set_index_named(
+fn State::set_index_operand(
   self : State,
   object : Value,
   key : Value,
-  value : Value,
+  value : RuntimeValue,
   origin? : LuaClosure,
   expression? : @syntax.Expr,
 ) -> Unit raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
     let setter = self.metafield(target, b"__newindex")
-    if target is Table(table) && (setter is Nil || !(table.get(key) is Nil)) {
-      table.set(key, value) catch {
+    if target is Table(table) &&
+      (setter is Nil || !table.get_operand(key).is_nil()) {
+      table.set_operand(key, value) catch {
         err => raise self.failure(err.message())
       }
       return
@@ -136,7 +150,7 @@ fn State::set_index_named(
         )
       }
       Function(_) => {
-        ignore(self.call(setter, [target, key, value]))
+        ignore(self.call(setter, [target, key, value.to_value()]))
         return
       }
       next => target = next
@@ -403,6 +417,36 @@ pub fn State::arith(
 }
 
 ///|
+fn State::integer_division(
+  self : State,
+  op : ArithOp,
+  dividend : Int64,
+  divisor : Int64,
+) -> Int64 raise LuaError {
+  if divisor == 0L {
+    raise self.failure(
+      if op is FloorDivide {
+        "attempt to divide by zero"
+      } else {
+        "attempt to perform 'n%0'"
+      },
+    )
+  }
+  if divisor == -1L {
+    return if op is FloorDivide { 0L - dividend } else { 0L }
+  }
+  let remainder = dividend % divisor
+  let adjust = remainder != 0L && (remainder ^ divisor) < 0L
+  if op is FloorDivide {
+    dividend / divisor - (if adjust { 1L } else { 0L })
+  } else if adjust {
+    remainder + divisor
+  } else {
+    remainder
+  }
+}
+
+///|
 fn State::arith_named(
   self : State,
   op : ArithOp,
@@ -412,11 +456,33 @@ fn State::arith_named(
   left_expr? : @syntax.Expr,
   right_expr? : @syntax.Expr,
 ) -> Value raise LuaError {
+  self
+  .arith_operands(
+    op,
+    RuntimeValue::from_value(left),
+    RuntimeValue::from_value(right),
+    origin?,
+    left_expr?,
+    right_expr?,
+  )
+  .to_value()
+}
+
+///|
+fn State::arith_operands(
+  self : State,
+  op : ArithOp,
+  left : RuntimeValue,
+  right : RuntimeValue,
+  origin? : LuaClosure,
+  left_expr? : @syntax.Expr,
+  right_expr? : @syntax.Expr,
+) -> RuntimeValue raise LuaError {
   let bitwise = op
     is (BitAnd | BitOr | BitXor | ShiftLeft | ShiftRight | BitNot)
   if bitwise {
-    if (integer_value(left), integer_value(right)) is (Some(a), Some(b)) {
-      return Integer(
+    if left.as_integer() is Some(a) && right.as_integer() is Some(b) {
+      return RuntimeValue::integer(
         match op {
           BitAnd => a & b
           BitOr => a | b
@@ -428,42 +494,23 @@ fn State::arith_named(
       )
     }
   } else {
-    if (left, right) is (Integer(a), Integer(b)) {
+    if left.kind is IntOperand && right.kind is IntOperand {
+      let a = left.bits
+      let b = right.bits
       match op {
-        Add => return Integer(a + b)
-        Subtract => return Integer(a - b)
-        Multiply => return Integer(a * b)
-        Negate => return Integer(0L - a)
-        FloorDivide | Modulo => {
-          if b == 0L {
-            raise self.failure(
-              if op is FloorDivide {
-                "attempt to divide by zero"
-              } else {
-                "attempt to perform 'n%0'"
-              },
-            )
-          }
-          if b == -1L {
-            return Integer(if op is FloorDivide { 0L - a } else { 0L })
-          }
-          let remainder = a % b
-          let adjust = remainder != 0L && (remainder ^ b) < 0L
-          return Integer(
-            if op is FloorDivide {
-              a / b - (if adjust { 1L } else { 0L })
-            } else if adjust {
-              remainder + b
-            } else {
-              remainder
-            },
-          )
-        }
+        Add => return RuntimeValue::integer(a + b)
+        Subtract => return RuntimeValue::integer(a - b)
+        Multiply => return RuntimeValue::integer(a * b)
+        Negate => return RuntimeValue::integer(0L - a)
+        FloorDivide | Modulo =>
+          return RuntimeValue::integer(self.integer_division(op, a, b))
         _ => ()
       }
     }
-    if (numeric_value(left), numeric_value(right)) is (Some(a), Some(b)) {
-      return Float(
+    if !(left.kind is OtherOperand) && !(right.kind is OtherOperand) {
+      let a = left.as_double()
+      let b = right.as_double()
+      return RuntimeValue::float(
         match op {
           Add => a + b
           Subtract => a - b
@@ -484,9 +531,11 @@ fn State::arith_named(
       )
     }
   }
+  let left = left.to_value()
+  let right = right.to_value()
   let callable = self.binary_meta(op.metaname(), left, right)
   if !(callable is Nil) {
-    return self.meta_result(callable, [left, right])
+    return RuntimeValue::from_value(self.meta_result(callable, [left, right]))
   }
   let (value, expression) = if numeric_value(left) is None {
     (left, left_expr)

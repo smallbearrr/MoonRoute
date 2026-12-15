@@ -102,6 +102,7 @@ pub fn[T] UserType::static_fn(Self[T], String, (Args) -> Array[@vm.Value] raise 
 pub fn[T, R : ToLua] UserType::string_map(Self[T], (T, String) -> R raise @vm.LuaError, (T, String, @vm.Value) -> Unit raise @vm.LuaError) -> Unit
 pub fn[T] UserType::unwrap(Self[T], @vm.Value) -> T raise @vm.LuaError
 pub fn[T] UserType::wrap(Self[T], T) -> @vm.Value
+pub fn[T] UserType::wrap_lazy(Self[T], T) -> @vm.Value
 
 // Type aliases
 pub using @vm {type LuaError}
