@@ -65,8 +65,9 @@ pub enum Callable {
 }
 
 pub struct Cell {
-  mut value : Value
+  // private fields
 }
+pub fn Cell::get(Self) -> Value
 
 pub struct LuaClosure {
   id : UInt64
@@ -99,6 +100,7 @@ pub struct State {
 }
 pub fn State::arith(Self, ArithOp, Value, Value) -> Value raise LuaError
 pub fn State::call(Self, Value, Array[Value]) -> Array[Value] raise LuaError
+pub fn State::call_discarding_results(Self, Value, Array[Value]) -> Unit raise LuaError
 pub fn State::concat(Self, Value, Value) -> Value raise LuaError
 pub fn State::do_string(Self, Bytes, String) -> Array[Value] raise LuaError
 pub fn State::equals(Self, Value, Value) -> Bool raise LuaError
@@ -130,10 +132,8 @@ pub fn State::write_stdout(Self, Bytes) -> Unit
 
 pub struct Table {
   id : UInt64
-  sequence : Array[Value]
   mut boundary : Int64
   positions : Map[TableKey, Int32]
-  entries : Array[(Value, Value)]
   mut metatable : Table?
   // private fields
 }
@@ -149,7 +149,7 @@ pub fn Table::set(Self, Value, Value) -> Unit raise LuaError
 pub fn Table::set_metatable(Self, Self?) -> Unit
 pub fn Table::set_str(Self, String, Value) -> Unit
 
-#derive(Eq, Hash)
+#derive(Hash)
 pub enum TableKey {
   BoolKey(Bool)
   IntKey(Int64)
@@ -157,17 +157,20 @@ pub enum TableKey {
   StringKey(Bytes)
   ObjectKey(UInt64)
 }
+pub impl Eq for TableKey
 
 pub struct Userdata {
   id : UInt64
   type_name : String
   payload : UInt64
-  metatable : Table?
+  mut metatable : Table?
+  // private fields
 }
 pub fn Userdata::get_metatable(Self) -> Table?
 pub fn Userdata::new(String, UInt64, Table?) -> Self
 pub fn Userdata::payload(Self) -> UInt64
 pub fn Userdata::type_name(Self) -> String
+pub fn Userdata::with_lazy_metatable(String, UInt64, () -> Table) -> Self
 
 pub(all) enum Value {
   Nil

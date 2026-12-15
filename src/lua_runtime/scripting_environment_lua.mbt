@@ -32,6 +32,7 @@ pub(all) struct LuaScriptingContext {
   priv mut block_obstacles : Array[(Int64, @osm_ext.Obstacle)]?
   priv mut checked_car_profile : Bool
   priv owner_pid : Int32
+  priv mut element_arguments : Array[@lua.Value]?
 }
 
 ///|
@@ -65,6 +66,7 @@ pub fn LuaScriptingContext::new(
     block_obstacles: None,
     checked_car_profile: false,
     owner_pid: @sys.shm_process_id(),
+    element_arguments: None,
   }
 }
 
@@ -333,15 +335,20 @@ fn LuaScriptingContext::call(
   args : Array[@lua.Value],
 ) -> Array[@lua.Value] raise @base.Exception {
   self.state.call(callback, args) catch {
-    error => {
-      if self.block_obstacles is Some(_) ||
-        @sys.shm_process_id() != self.owner_pid {
-        // The parent replays the affected batch and reports Lua diagnostics.
-        raise @base.exception(error.message())
-      }
-      raise lua_error(error)
-    }
+    error => raise self.callback_error(error)
   }
+}
+
+///|
+fn LuaScriptingContext::callback_error(
+  self : Self,
+  error : @lua.LuaError,
+) -> @base.Exception {
+  if self.block_obstacles is Some(_) || @sys.shm_process_id() != self.owner_pid {
+    // The parent replays the affected batch and reports Lua diagnostics.
+    return @base.exception(error.message())
+  }
+  lua_error(error)
 }
 
 ///|
@@ -363,11 +370,32 @@ fn LuaScriptingContext::element_args(
   relations : @osm_ext.ExtractionRelationContainer,
   binding : @lua.UserType[@osm_ext.ExtractionRelationContainer],
 ) -> Array[@lua.Value] {
-  let profile = @lua.Value::Table(self.profile_table)
-  match self.api_version {
-    4 | 3 => [profile, object, result, binding.wrap(relations)]
-    2 => [profile, object, result]
-    _ => [object, result]
+  let arguments = self.element_arguments.unwrap_or_else(() => Array(capacity=4))
+  self.element_arguments = None
+  if self.api_version >= 2 && self.api_version <= 4 {
+    arguments.push(Table(self.profile_table))
+  }
+  arguments.push(object)
+  arguments.push(result)
+  if self.api_version is (3 | 4) {
+    arguments.push(binding.wrap_lazy(relations))
+  }
+  arguments
+}
+
+///|
+fn LuaScriptingContext::call_element(
+  self : Self,
+  callback : @lua.Value,
+  arguments : Array[@lua.Value],
+) -> Unit raise @base.Exception {
+  defer {
+    arguments.clear()
+    arguments.release_unused(placeholder=Nil)
+    self.element_arguments = Some(arguments)
+  }
+  self.state.vm().call_discarding_results(callback, arguments) catch {
+    error => raise self.callback_error(error)
   }
 }
 
@@ -379,15 +407,13 @@ pub fn LuaScriptingContext::process_node(
   relations : @osm_ext.ExtractionRelationContainer,
 ) -> Unit raise {
   let bindings = self.get_objects()
-  ignore(
-    self.call(
-      self.node_function,
-      self.element_args(
-        bindings.node.wrap(node),
-        bindings.result_node.wrap(result),
-        relations,
-        bindings.relations,
-      ),
+  self.call_element(
+    self.node_function,
+    self.element_args(
+      bindings.node.wrap_lazy(node),
+      bindings.result_node.wrap_lazy(result),
+      relations,
+      bindings.relations,
     ),
   )
 }
@@ -400,15 +426,13 @@ pub fn LuaScriptingContext::process_way(
   relations : @osm_ext.ExtractionRelationContainer,
 ) -> Unit raise {
   let bindings = self.get_objects()
-  ignore(
-    self.call(
-      self.way_function,
-      self.element_args(
-        bindings.way.wrap(way),
-        bindings.result_way.wrap(result),
-        relations,
-        bindings.relations,
-      ),
+  self.call_element(
+    self.way_function,
+    self.element_args(
+      bindings.way.wrap_lazy(way),
+      bindings.result_way.wrap_lazy(result),
+      relations,
+      bindings.relations,
     ),
   )
 }

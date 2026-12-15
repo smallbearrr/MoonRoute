@@ -57,13 +57,51 @@ priv enum CallSite {
 
 ///|
 priv struct ScratchPool {
-  free_values : FixedArray[Array[Value]?]
+  free_values : FixedArray[Array[RuntimeValue]?]
   mut free_value_count : Int32
+  slots_by_depth : Array[FixedArray[RuntimeValue]?]
+  first_results : Array[@ref.Ref[RuntimeValue]]
 }
 
 ///|
 fn ScratchPool::new() -> ScratchPool {
-  { free_values: FixedArray::make(32, None), free_value_count: 0, }
+  {
+    free_values: FixedArray::make(32, None),
+    free_value_count: 0,
+    slots_by_depth: [],
+    first_results: [],
+  }
+}
+
+///|
+fn State::take_slots(
+  self : State,
+  depth : Int32,
+  count : Int32,
+) -> FixedArray[RuntimeValue] {
+  let slots = self.scratch.slots_by_depth
+  while slots.length() <= depth {
+    slots.push(None)
+  }
+  if slots[depth] is Some(buffer) && buffer.length() >= count {
+    slots[depth] = None
+    buffer
+  } else {
+    FixedArray::make(count, nil_operand)
+  }
+}
+
+///|
+fn State::recycle_slots(
+  self : State,
+  depth : Int32,
+  slots : FixedArray[RuntimeValue],
+  count : Int32,
+) -> Unit {
+  if count > 0 {
+    slots.fill(nil_operand, end=count)
+  }
+  self.scratch.slots_by_depth[depth] = Some(slots)
 }
 
 ///|
@@ -91,9 +129,21 @@ fn CallSite::call_error_info(self : CallSite) -> String {
 priv struct Invocation {
   target : Value
   arguments : Array[Value]
+  runtime_arguments : Array[RuntimeValue]?
+  inline_arguments : InlineArguments?
   site : CallSite
-  recycle_arguments : Bool
 }
+
+///|
+#valtype
+priv struct InlineArguments {
+  first : RuntimeValue
+  second : RuntimeValue
+}
+
+///|
+// Calls without a boxed argument or result list never write into this array.
+let empty_call_values : Array[Value] = []
 
 ///|
 pub fn State::new() -> State {
@@ -225,7 +275,7 @@ fn State::load_environment(
   let chunk = @syntax.parse(source, chunkname) catch {
     @syntax.SyntaxError(message) => raise LuaError(Value::str(message), "")
   }
-  let environment : Cell = { value: env, }
+  let environment : Cell = { value: RuntimeValue::from_value(env), }
   let upvalues = chunk.main.upvalues.map(fn(_) { environment })
   Value::lua(
     chunk.main,
@@ -253,13 +303,42 @@ pub fn State::call(
   self.invoke({
     target: function,
     arguments: args,
+    runtime_arguments: None,
+    inline_arguments: None,
     site: HostCall,
-    recycle_arguments: false,
   })
 }
 
 ///|
-fn State::take_values(self : State) -> Array[Value] {
+/// Invoke a callback for its side effects. The host may reuse its argument
+/// buffer after the call. Native functions receive an independently owned
+/// array because they may keep it after returning.
+pub fn State::call_discarding_results(
+  self : State,
+  function : Value,
+  arguments : Array[Value],
+) -> Unit raise LuaError {
+  let arguments = if function is Function(Native(_)) {
+    arguments.copy()
+  } else {
+    arguments
+  }
+  ignore(
+    self.invoke(
+      {
+        target: function,
+        arguments,
+        runtime_arguments: None,
+        inline_arguments: None,
+        site: HostCall,
+      },
+      discard=true,
+    ),
+  )
+}
+
+///|
+fn State::take_values(self : State) -> Array[RuntimeValue] {
   let pool = self.scratch
   if pool.free_value_count == 0 {
     return []
@@ -275,13 +354,13 @@ fn State::take_values(self : State) -> Array[Value] {
 }
 
 ///|
-fn State::recycle_values(self : State, values : Array[Value]) -> Unit {
+fn State::recycle_values(self : State, values : Array[RuntimeValue]) -> Unit {
   // Keep only small scratch buffers and release their references immediately.
   let pool = self.scratch
   if values.capacity() <= 64 &&
     pool.free_value_count < pool.free_values.length() {
     values.clear()
-    values.release_unused(placeholder=Nil)
+    values.release_unused(placeholder=nil_operand)
     pool.free_values[pool.free_value_count] = Some(values)
     pool.free_value_count += 1
   }
@@ -300,16 +379,19 @@ fn State::invoke(
   self : State,
   request : Invocation,
   results? : Array[Value],
+  runtime_results? : Array[RuntimeValue],
+  first_result? : @ref.Ref[RuntimeValue],
+  discard~ : Bool = false,
 ) -> Array[Value] raise LuaError {
   if self.calls.length() >= self.max_call_depth {
-    if request.recycle_arguments {
-      self.recycle_values(request.arguments)
+    if request.runtime_arguments is Some(values) {
+      self.recycle_values(values)
     }
     raise self.failure("stack overflow")
   }
   let depth = self.calls.length()
   defer self.pop_calls(depth)
-  self.dispatch(request, depth, results) catch {
+  self.dispatch(request, depth, results, runtime_results, first_result, discard) catch {
     LuaError(value, trace) => {
       let trace = if trace == "" { self.traceback() } else { trace }
       raise LuaError(value, trace)
@@ -323,13 +405,19 @@ fn State::dispatch(
   request : Invocation,
   depth : Int32,
   results : Array[Value]?,
+  runtime_results : Array[RuntimeValue]?,
+  first_result : @ref.Ref[RuntimeValue]?,
+  discard : Bool,
 ) -> Array[Value] raise LuaError {
   let mut invocation = request
   let mut lua_results = results
   while true {
     let current = invocation
-    let mut recycle_current = current.recycle_arguments
-    defer (if recycle_current { self.recycle_values(current.arguments) })
+    // A Lua callee can borrow this array for its varargs. Tail calls prepare
+    // their own arguments before the current iteration recycles the buffer.
+    defer (if current.runtime_arguments is Some(values) {
+      self.recycle_values(values)
+    })
     let mut target = invocation.target
     let mut args = invocation.arguments
     for _ in 0..<2000 {
@@ -343,11 +431,19 @@ fn State::dispatch(
           "attempt to call a \{target.type_name()} value\{info}",
         )
       }
-      args = [target, ..args]
+      if current.runtime_arguments is Some(values) {
+        values.insert(0, RuntimeValue::from_value(target))
+      } else {
+        args = [target, ..args]
+      }
       target = callable
     }
     match target {
       Function(Native(native)) => {
+        let args = match current.runtime_arguments {
+          Some(values) => values.map(value => value.to_value())
+          None => args
+        }
         self.calls.push({
           chunk: None,
           name: Some(invocation.site.display_name().unwrap_or(native.name)),
@@ -356,6 +452,14 @@ fn State::dispatch(
           line: 0,
         })
         let returned = (native.f)(self, args)
+        if first_result is Some(first) {
+          first.val = RuntimeValue::from_value(argument(returned, 0))
+        }
+        if runtime_results is Some(results) {
+          for value in returned {
+            results.push(RuntimeValue::from_value(value))
+          }
+        }
         if results is Some(values) {
           values.append(returned)
           return values
@@ -375,23 +479,25 @@ fn State::dispatch(
         } else {
           self.calls[depth] = context
         }
-        let values = match lua_results {
-          Some(values) => values
-          None => {
-            let values = []
-            lua_results = Some(values)
-            values
-          }
+        if lua_results is None &&
+          first_result is None &&
+          !discard &&
+          runtime_results is None {
+          let values = []
+          lua_results = Some(values)
         }
-        match self.execute(closure, args, values) {
-          Tail(next) => {
-            if recycle_current {
-              self.recycle_values(current.arguments)
-              recycle_current = false
-            }
-            invocation = next
-          }
-          _ => return values
+        match
+          self.execute(
+            closure,
+            args,
+            current.runtime_arguments,
+            lua_results,
+            runtime_results,
+            current.inline_arguments,
+            first_result,
+          ) {
+          Tail(next) => invocation = next
+          _ => return lua_results.unwrap_or(empty_call_values)
         }
       }
       _ => raise self.failure("'__call' chain too long; possible loop")

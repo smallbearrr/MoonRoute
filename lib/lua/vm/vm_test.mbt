@@ -47,6 +47,92 @@ test "interpreter evaluates assignments tables and loops" {
 }
 
 ///|
+test "nested arithmetic preserves number kinds and metamethod order" {
+  let state = State::new()
+  let values = state.do_string(
+    (
+      #|local events = ''
+      #|local object = setmetatable({}, {__add = function(_, n)
+      #|  events = events .. '+'
+      #|  return n * 2
+      #|end})
+      #|local function arg(label, value)
+      #|  events = events .. label
+      #|  return value
+      #|end
+      #|local value = (arg('l', object) + arg('r', 2.5)) * arg('m', 3)
+      #|local overflow = (9223372036854775807 + 1) // -1
+      #|local negative_zero = 1 / -(0.0 * 2)
+      #|local exact = (9007199254740992 + 1) - 9007199254740992
+      #|return events, value, overflow, negative_zero < 0, exact
+    )
+    |> @utf8.encode,
+    "=nested arithmetic",
+  )
+  assert_eq(values[0].as_string(), Some("lr+m"))
+  assert_eq(values[1].as_float(), Some(15.0))
+  assert_eq(values[2].as_int(), Some(-9223372036854775807L - 1L))
+  assert_eq(values[3].as_bool(), Some(true))
+  assert_eq(values[4].as_int(), Some(1L))
+}
+
+///|
+test "numeric loop counters preserve nested values, writes, and captures" {
+  let state = State::new()
+  let values = state.do_string(
+    (
+      #|local total, readers = 0, {}
+      #|for outer = -3, -1 do
+      #|  total = total + outer % 2 + outer // 2
+      #|  for inner = 1, 2 do
+      #|    readers[#readers + 1] = function() return inner, outer end
+      #|  end
+      #|  outer = 11
+      #|  total = total + outer // 2
+      #|end
+      #|for f = -0.0, 0.5, 0.5 do
+      #|  if f == 0 then assert(1 / f < 0) end
+      #|end
+      #|local nesting = 0
+      #|for i = 1, 2 do
+      #|  for j = 1, 2 do nesting = nesting + i % 3 + j % 3 end
+      #|end
+      #|local inner, outer = readers[1]()
+      #|return total, inner, outer, nesting
+    )
+    |> @utf8.encode,
+    "=numeric counters",
+  )
+  assert_eq(values.map(value => value.as_int()), [
+    Some(13L),
+    Some(1L),
+    Some(11L),
+    Some(12L),
+  ])
+}
+
+///|
+test "string and scalar table keys share the same traversal order" {
+  let state = State::new()
+  ignore(
+    state.do_string(
+      (
+        #|local t = { first = 1, [false] = 2, last = 3 }
+        #|assert(t['fir' .. 'st'] == 1)
+        #|t['fir' .. 'st'] = nil
+        #|local key, value = next(t, 'first')
+        #|assert(key == false and value == 2)
+        #|key, value = next(t, key)
+        #|assert(key == 'last' and value == 3)
+        #|assert(next(t, key) == nil)
+      )
+      |> @utf8.encode,
+      "=mixed keys",
+    ),
+  )
+}
+
+///|
 test "interpreter executes closures and protected calls" {
   let state = State::new()
   let result = state.do_string(

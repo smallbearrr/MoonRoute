@@ -76,6 +76,11 @@ fn Parser::current(self : Parser) -> Token {
 }
 
 ///|
+fn Parser::intern_string(self : Parser, value : Bytes) -> Bytes {
+  self.stream.lexer.intern_string(value)
+}
+
+///|
 fn Parser::lookahead(self : Parser) -> Token raise SyntaxError {
   match self.stream.ahead {
     Some(token) => token
@@ -386,7 +391,7 @@ fn Parser::resolve_name(
             Some(slot) =>
               Expr::Index(
                 Expr::Var(VariableRef::Local(slot), line),
-                Expr::String(@utf8.encode(name), line),
+                Expr::String(self.intern_string(@utf8.encode(name)), line),
                 line,
               )
             None => {
@@ -395,12 +400,18 @@ fn Parser::resolve_name(
                 Some(index) =>
                   Expr::Index(
                     Expr::Var(VariableRef::Upvalue(index), line),
-                    Expr::String(@utf8.encode(name), line),
+                    Expr::String(self.intern_string(@utf8.encode(name)), line),
                     line,
                   )
                 None => {
                   self.use_environment()
-                  Expr::Var(VariableRef::Global(name, @utf8.encode(name)), line)
+                  Expr::Var(
+                    VariableRef::Global(
+                      name,
+                      self.intern_string(@utf8.encode(name)),
+                    ),
+                    line,
+                  )
                 }
               }
             }
@@ -482,7 +493,7 @@ fn Parser::suffix(
       let key = self.name()
       value = Expr::Index(
         value,
-        Expr::String(@utf8.encode(key.text), token.line),
+        Expr::String(self.intern_string(@utf8.encode(key.text)), token.line),
         token.line,
       )
     } else if self.accept("[") {
@@ -494,7 +505,7 @@ fn Parser::suffix(
       value = Expr::MethodCall(
         value,
         name.text,
-        @utf8.encode(name.text),
+        self.intern_string(@utf8.encode(name.text)),
         self.arguments(depth),
         primary_line,
       )
@@ -553,7 +564,7 @@ fn Parser::table(
       fields.push(
         TableField::NamedField(
           name.text,
-          @utf8.encode(name.text),
+          self.intern_string(@utf8.encode(name.text)),
           self.expression(0, depth + 1),
         ),
       )
@@ -592,7 +603,7 @@ fn Parser::statement(self : Parser) -> Stmt raise SyntaxError {
       let field = self.name()
       target = Expr::Index(
         target,
-        Expr::String(@utf8.encode(field.text), field.line),
+        Expr::String(self.intern_string(@utf8.encode(field.text)), field.line),
         dot.line,
       )
     }
@@ -601,7 +612,10 @@ fn Parser::statement(self : Parser) -> Stmt raise SyntaxError {
       let method_name = self.name()
       target = Expr::Index(
         target,
-        Expr::String(@utf8.encode(method_name.text), method_name.line),
+        Expr::String(
+          self.intern_string(@utf8.encode(method_name.text)),
+          method_name.line,
+        ),
         colon.line,
       )
       true
@@ -1083,7 +1097,7 @@ fn binary_operator(text : String) -> (BinaryOp, Int32, Bool) {
 ///|
 fn parse_chunk(source : Bytes, chunkname : String) -> Chunk raise SyntaxError {
   let display = chunk_display_name(chunkname)
-  let lexer = Lexer::{ source, display, index: 0, line: 1, }
+  let lexer = Lexer::{ source, display, strings: {}, index: 0, line: 1, }
   if lexer.peek() == 35 {
     lexer.skip_line()
   }
