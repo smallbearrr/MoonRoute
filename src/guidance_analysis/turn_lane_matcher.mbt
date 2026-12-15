@@ -190,6 +190,23 @@ pub fn trivially_match_lanes_to_turns(
   lane_string_id : @base.LaneDescriptionID,
   lane_data_to_id : Array[@model.LaneTupleIdPair],
 ) -> @model.Intersection {
+  match_lanes_to_turns(
+    intersection,
+    lane_data,
+    node_based_graph,
+    lane_string_id,
+    key => find_or_add_lane_data_id(lane_data_to_id, key),
+  )
+}
+
+///|
+fn match_lanes_to_turns(
+  intersection : @model.Intersection,
+  lane_data : @model.LaneDataVector,
+  node_based_graph : @model.NodeBasedDynamicGraph,
+  lane_string_id : @base.LaneDescriptionID,
+  intern_lane : (@model.LaneTupleIdPair) -> @base.LaneDataID,
+) -> @model.Intersection {
   let intersection = intersection.copy()
   let mut road_index = 1
   let mut lane = 0
@@ -199,10 +216,7 @@ pub fn trivially_match_lanes_to_turns(
       first: @model.LaneTuple::with_values(data.to - data.from + 1, data.from),
       second: lane_string_id,
     }
-    intersection[road_index] = {
-      ..road,
-      lane_data_id: find_or_add_lane_data_id(lane_data_to_id, key),
-    }
+    intersection[road_index] = { ..road, lane_data_id: intern_lane(key), }
   }
   if !lane_data.is_empty() && lane_data[0].tag == @model.uturn {
     if intersection[0].entry_allowed {

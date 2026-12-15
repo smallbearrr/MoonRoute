@@ -15,7 +15,7 @@ import {
 }
 
 // Values
-pub fn annotate_turns(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @osm_ext.ObstacleMap, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.WayRestrictionMap, @model.StringTable, @model.SuffixTable, @model.TurnLanesIndexedArray, @ds.ConcurrentIDMap[Array[UInt16]], Array[@model.LaneTupleIdPair], @model.TurnDataContainer, Array[UInt32], @ds.ConcurrentIDMap[@model.BearingClass], @ds.ConcurrentIDMap[@model.EntryClass], @ref.Ref[UInt32]) -> Unit raise @base.Exception
+pub fn annotate_turns(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, Array[@geo.Coordinate], @model.CompressedEdgeContainer, @osm_ext.ObstacleMap, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.WayRestrictionMap, @model.StringTable, @model.SuffixTable, @model.TurnLanesIndexedArray, @ds.ConcurrentIDMap[Array[UInt16]], Array[@model.LaneTupleIdPair], @model.TurnDataContainer, Array[UInt32], @ds.ConcurrentIDMap[@model.BearingClass], @ds.ConcurrentIDMap[@model.EntryClass], @ref.Ref[UInt32], workers? : Int32) -> Unit raise @base.Exception
 
 pub fn can_match_trivially(Array[@model.ConnectedRoad], Array[@model.TurnLaneData]) -> Bool
 

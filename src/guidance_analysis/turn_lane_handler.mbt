@@ -28,9 +28,9 @@ pub struct TurnLaneHandler {
   priv turn_lanes_data : @model.TurnLanesIndexedArray
   priv turn_lane_offsets : Array[UInt32]
   priv turn_lane_masks : Array[@model.Mask]
-  priv lane_description_map : @model.LaneDescriptionMap
+  priv intern_description : (Array[UInt16]) -> @base.LaneDescriptionID
   priv turn_analysis : TurnAnalysis
-  priv id_map : @model.LaneDataIdMap
+  priv intern_lane : (@model.LaneTupleIdPair) -> @base.LaneDataID
   priv mut count_handled : UInt64
   priv mut count_called : UInt64
   priv mut closed : Bool
@@ -59,9 +59,11 @@ pub fn TurnLaneHandler::new(
     turn_lanes_data,
     turn_lane_offsets: turn_lanes_data.offsets.copy(),
     turn_lane_masks: turn_lanes_data.masks.copy(),
-    lane_description_map,
+    intern_description: masks => {
+      lane_description_map.concurrent_find_or_add(masks).to_uint16()
+    },
     turn_analysis,
-    id_map,
+    intern_lane: key => find_or_add_lane_data_id(id_map, key),
     count_handled: 0UL,
     count_called: 0UL,
     closed: false,
@@ -535,12 +537,12 @@ fn TurnLaneHandler::simple_match_tuples_to_turns(
     return intersection
   }
   self.count_handled += 1UL
-  trivially_match_lanes_to_turns(
+  match_lanes_to_turns(
     intersection,
     lane_data,
     self.node_based_graph,
     lane_description_id,
-    self.id_map,
+    self.intern_lane,
   )
 }
 
@@ -615,8 +617,6 @@ fn TurnLaneHandler::handle_sliproad_turn(
   } else {
     lane_data
   }
-  let combined_id = self.lane_description_map
-    .concurrent_find_or_add(combined)
-    .to_uint16()
+  let combined_id = (self.intern_description)(combined)
   self.simple_match_tuples_to_turns(intersection, lanes, combined_id)
 }
