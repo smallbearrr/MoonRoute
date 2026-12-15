@@ -108,6 +108,7 @@ pub fn to_floating_longitude(value : FixedLongitude) -> FloatLongitude {
 }
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub(all) struct Coordinate {
   lon : FixedLongitude

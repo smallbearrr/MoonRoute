@@ -784,6 +784,11 @@ pub fn[NodeID : Eq + Hash] UnorderedMapStorage::peek_index(Self[NodeID], NodeID)
 #alias("_[_]=_")
 pub fn[NodeID : Eq + Hash] UnorderedMapStorage::set(Self[NodeID], NodeID, Int32) -> Unit
 
+pub(all) struct VariableGroupAdvance {
+  data_offset : Int32
+  length_offset : Int32
+}
+
 pub struct VariableGroupBlock {
   block_size : Int32
 }
@@ -792,7 +797,7 @@ pub fn VariableGroupBlock::log256(Self, UInt32) -> UInt32
 pub fn VariableGroupBlock::new(block_size? : Int32) -> Self
 pub fn VariableGroupBlock::read_refrenced_block(Self, BlockReference, UInt32, ArrayView[Byte], Int32) -> (Int32, Int32)
 pub fn VariableGroupBlock::sum2bits(Self, UInt32) -> UInt32
-pub fn VariableGroupBlock::var_advance(Self, Int32, ArrayView[Byte], Int32, UInt32) -> (Int32, Int32)
+pub fn VariableGroupBlock::var_advance(Self, Int32, ArrayView[Byte], Int32, UInt32) -> VariableGroupAdvance
 pub fn VariableGroupBlock::write_block_prefix(Self, ArrayView[UInt32], Int32, Int32) -> Array[Byte] raise @base.Exception
 pub fn VariableGroupBlock::write_block_reference(Self, ArrayView[UInt32], Int32, Int32, UInt64) -> (BlockReference, UInt64) raise @base.Exception
 

@@ -49,10 +49,45 @@ fn StringTable::get_string(
   if id == @base.INVALID_STRINGVIEWID {
     return ""
   }
-  let raw : ResultType = self.data.at(id + offset)
-  @utf8.decode(raw) catch {
+  @utf8.decode(Bytes::from_array(self.get_string_view(id, offset))[:]) catch {
     _ => ""
   }
+}
+
+///|
+fn StringTable::get_string_view(
+  self : StringTable,
+  id : @base.StringViewID,
+  offset : UInt32,
+) -> ArrayView[Byte] {
+  if id == @base.INVALID_STRINGVIEWID {
+    []
+  } else {
+    self.data.at_view(id + offset)
+  }
+}
+
+///|
+fn StringTable::same_string(
+  self : StringTable,
+  lhs_id : @base.StringViewID,
+  rhs_id : @base.StringViewID,
+  offset : UInt32,
+) -> Bool {
+  if lhs_id == rhs_id {
+    return true
+  }
+  let lhs = self.get_string_view(lhs_id, offset)
+  let rhs = self.get_string_view(rhs_id, offset)
+  if lhs.length() != rhs.length() {
+    return false
+  }
+  for index in 0..<lhs.length() {
+    if lhs[index] != rhs[index] {
+      return false
+    }
+  }
+  true
 }
 
 ///|

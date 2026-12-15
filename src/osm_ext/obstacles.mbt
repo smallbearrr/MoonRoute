@@ -184,10 +184,17 @@ pub fn ObstacleMap::emplace(
 }
 
 ///|
+#valtype
+priv struct ObstacleRange {
+  begin : Int32
+  end : Int32
+}
+
+///|
 fn ObstacleMap::find_range(
   self : ObstacleMap,
   to : @base.NodeID,
-) -> (Int32, Int32) raise @base.Exception {
+) -> ObstacleRange raise @base.Exception {
   if !self.sorted {
     raise @base.exception(
       "ObstacleMap: obstacles not sorted; call sort() before querying",
@@ -208,7 +215,7 @@ fn ObstacleMap::find_range(
   while upper < self.obstacles.length() && self.obstacles[upper].to == to {
     upper += 1
   }
-  (lower, upper)
+  { begin: lower, end: upper, }
 }
 
 ///|
@@ -218,9 +225,9 @@ pub fn ObstacleMap::get(
   to : @base.NodeID,
   type_filter~ : Type = Type::All,
 ) -> Array[Obstacle] raise @base.Exception {
-  let (begin, end) = self.find_range(to)
+  let range = self.find_range(to)
   let result : Array[Obstacle] = []
-  for index in begin..<end {
+  for index in range.begin..<range.end {
     let entry = self.obstacles[index]
     if (
         from == @base.SPECIAL_NODEID ||
@@ -247,8 +254,8 @@ pub fn ObstacleMap::any(
   self : ObstacleMap,
   to : @base.NodeID,
 ) -> Bool raise @base.Exception {
-  let (begin, end) = self.find_range(to)
-  begin != end
+  let range = self.find_range(to)
+  range.begin != range.end
 }
 
 ///|
@@ -412,8 +419,8 @@ pub fn ObstacleMap::compress(
   to : @base.NodeID,
 ) -> Unit raise @base.Exception {
   for (target, replacement) in [(to, from), (from, to)] {
-    let (begin, end) = self.find_range(target)
-    for index in begin..<end {
+    let range = self.find_range(target)
+    for index in range.begin..<range.end {
       if self.obstacles[index].from == delendus {
         self.obstacles[index].from = replacement
       }

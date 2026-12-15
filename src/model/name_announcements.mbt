@@ -166,6 +166,13 @@ pub fn requires_name_announced_for_ids(
   if from_name_id == to_name_id {
     return false
   }
+  if string_table.same_string(from_name_id, to_name_id, 0U) &&
+    string_table.same_string(from_name_id, to_name_id, 1U) &&
+    string_table.same_string(from_name_id, to_name_id, 3U) &&
+    string_table.same_string(from_name_id, to_name_id, 2U) &&
+    string_table.same_string(from_name_id, to_name_id, 4U) {
+    return false
+  }
   requires_name_announced(
     string_table.get_name_for_id(from_name_id),
     string_table.get_ref_for_id(from_name_id),
@@ -176,5 +183,42 @@ pub fn requires_name_announced_for_ids(
     string_table.get_pronunciation_for_id(to_name_id),
     string_table.get_exits_for_id(to_name_id),
     suffix_table~,
+  )
+}
+
+///|
+test "name announcement ids compare equal byte views before decoding" {
+  let bytes = @utf8.encode("MainAquiet42xMainAquiet42x")[:].to_array()
+  let offsets = [0U, 4U, 5U, 10U, 12U, 13U, 17U, 18U, 23U, 25U, 26U]
+  let table = StringTable::new(@ds.IndexedData::new(offsets, bytes))
+  let suffixes = SuffixTable::SuffixTable([])
+  assert_false(requires_name_announced_for_ids(0U, 5U, table, suffixes))
+}
+
+///|
+test "name announcement ids retain reference changes" {
+  let bytes = @utf8.encode("MainAquiet42xMainAquiet42xMainAquiet43x")[:].to_array()
+  let offsets = [
+    0U, 4U, 5U, 10U, 12U, 13U, 17U, 18U, 23U, 25U, 26U, 30U, 31U, 36U, 38U, 39U,
+  ]
+  let table = StringTable::new(@ds.IndexedData::new(offsets, bytes))
+  let suffixes = SuffixTable::SuffixTable([])
+  assert_eq(table.get_name_for_id(0U), "Main")
+  assert_eq(table.get_name_for_id(10U), "Main")
+  assert_eq(table.get_ref_for_id(0U), "42")
+  assert_eq(table.get_ref_for_id(10U), "43")
+  assert_eq(
+    requires_name_announced_for_ids(0U, 10U, table, suffixes),
+    requires_name_announced(
+      table.get_name_for_id(0U),
+      table.get_ref_for_id(0U),
+      table.get_pronunciation_for_id(0U),
+      table.get_exits_for_id(0U),
+      table.get_name_for_id(10U),
+      table.get_ref_for_id(10U),
+      table.get_pronunciation_for_id(10U),
+      table.get_exits_for_id(10U),
+      suffix_table=suffixes,
+    ),
   )
 }
