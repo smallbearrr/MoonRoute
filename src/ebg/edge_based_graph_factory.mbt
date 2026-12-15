@@ -166,6 +166,7 @@ pub fn EdgeBasedGraphFactory::run(
   conditional_restriction_map : @restriction_graph.ConditionalRestrictionMap,
   way_restriction_map : @restriction_graph.WayRestrictionMap,
   maneuver_overrides : ArrayView[@model.UnresolvedManeuverOverride],
+  workers~ : UInt32 = 1,
 ) -> Unit raise {
   self.edge_list.clear()
   self.node_segments = []
@@ -174,28 +175,29 @@ pub fn EdgeBasedGraphFactory::run(
   self.node_distances = []
   self.connectivity_checksum = 0
 
-  let renumber = @platform.Timer::start()
+  let renumber = @bench.monotonic_clock_start()
   let ordinary_nodes = self.label_edge_based_nodes()
   let node_count = ordinary_nodes +
     way_restriction_map.number_of_duplicated_nodes()
   self.number_of_nodes = node_count.to_uint64()
-  let renumber = renumber.stop()
+  let renumber = @bench.monotonic_clock_end(renumber) / 1_000_000.0
 
   self.node_data_container.resize_nodes(node_count)
-  let generate_nodes = @platform.Timer::start()
+  let generate_nodes = @bench.monotonic_clock_start()
   let mapping = self.generate_edge_expanded_nodes(
     way_restriction_map, ordinary_nodes,
   )
   @model.write_nbg_mapping(cnbg_ebg_mapping_path, mapping[:])
-  let generate_nodes = generate_nodes.stop()
+  let generate_nodes = @bench.monotonic_clock_end(generate_nodes) / 1_000_000.0
 
-  let generate_edges = @platform.Timer::start()
+  let generate_edges = @bench.monotonic_clock_start()
   let node_based_edge_count = self.generate_edge_expanded_edges(
     scripting_environment, node_restriction_map, conditional_restriction_map, way_restriction_map,
     maneuver_overrides, turn_weight_penalties_filename, turn_duration_penalties_filename,
     turn_penalties_index_filename, conditional_penalties_filename, maneuver_overrides_filename,
+    workers,
   )
-  let generate_edges = generate_edges.stop()
+  let generate_edges = @bench.monotonic_clock_end(generate_edges) / 1_000_000.0
 
   @base.Log::new(LogInfo)
   .write("Generated \{self.node_segments.length()} edge based node segments")
@@ -209,13 +211,9 @@ pub fn EdgeBasedGraphFactory::run(
   @base.Log::new(LogInfo)
   .write("Timing statistics for edge-expanded graph:")
   .flush()
-  @base.Log::new(LogInfo).write("Renumbering edges: \{renumber.sec()}s").flush()
-  @base.Log::new(LogInfo)
-  .write("Generating nodes: \{generate_nodes.sec()}s")
-  .flush()
-  @base.Log::new(LogInfo)
-  .write("Generating edges: \{generate_edges.sec()}s")
-  .flush()
+  @base.Log::new(LogInfo).write("Renumbering edges: \{renumber}s").flush()
+  @base.Log::new(LogInfo).write("Generating nodes: \{generate_nodes}s").flush()
+  @base.Log::new(LogInfo).write("Generating edges: \{generate_edges}s").flush()
 }
 
 ///|
@@ -370,7 +368,7 @@ fn EdgeBasedGraphFactory::generate_edge_expanded_nodes(
   let progress = @base.Percent::new(
     node_progress_log.log,
     node_count.reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   for u in 0..<node_count {
     let u = u.reinterpret_as_uint()
@@ -399,7 +397,7 @@ fn EdgeBasedGraphFactory::generate_edge_expanded_nodes(
   let progress = @base.Percent::new(
     via_progress_log.log,
     via_edges.length().reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   for index, via in via_edges {
     let id = (ordinary_nodes + index).reinterpret_as_uint()
@@ -505,6 +503,7 @@ fn EdgeBasedGraphFactory::describe_turn(
   outgoing : @model.IntersectionEdge,
   connected_roads : @model.IntersectionView,
   geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  warn : (@base.NodeID, Bool) -> Unit raise @base.Exception,
 ) -> TurnLocation raise @base.Exception {
   let turn_position = match @model.find_eid(connected_roads[:], outgoing.edge) {
     Some(index) => index
@@ -535,17 +534,7 @@ fn EdgeBasedGraphFactory::describe_turn(
     }
   }
   if is_uturn != (turn_position == 0) {
-    let warning = if is_uturn {
-      "Turn is a u turn but not turning to the first connected edge of the intersection."
-    } else {
-      "Turn is a u turn but not classified as a u turn."
-    }
-    let osm_link = @geo.to_osm_link(
-      self.coordinates[outgoing.node.reinterpret_as_int()],
-    )
-    @base.Log::new(LogWarning)
-    .write("\{warning} Node ID: \{outgoing.node}, OSM link: \{osm_link}")
-    .flush()
+    warn(outgoing.node, is_uturn)
   }
   {
     incoming,
@@ -568,6 +557,23 @@ fn EdgeBasedGraphFactory::describe_turn(
     roads_on_right,
     roads_on_left,
   }
+}
+
+///|
+fn EdgeBasedGraphFactory::log_uturn_warning(
+  self : Self,
+  node : @base.NodeID,
+  is_uturn : Bool,
+) -> Unit {
+  let warning = if is_uturn {
+    "Turn is a u turn but not turning to the first connected edge of the intersection."
+  } else {
+    "Turn is a u turn but not classified as a u turn."
+  }
+  let osm_link = @geo.to_osm_link(self.coordinates[node.reinterpret_as_int()])
+  @base.Log::new(LogWarning)
+  .write("\{warning} Node ID: \{node}, OSM link: \{osm_link}")
+  .flush()
 }
 
 ///|
@@ -803,6 +809,208 @@ fn EdgeBasedGraphFactory::index_conditionals(
 }
 
 ///|
+priv struct TurnExpansion {
+  scripting_environment : &@profile_api.ScriptingEnvironment
+  node_restriction_map : @restriction_graph.RestrictionMap
+  way_restriction_map : @restriction_graph.WayRestrictionMap
+  obstacles : @osm_ext.ObstacleMap
+  turn_lanes : @model.TurnLanesIndexedArray
+  detector : @intersection.MergableRoadDetector
+  weight_multiplier : Double
+  ebn_count : UInt32
+  duplicate_start : UInt32
+}
+
+///|
+priv struct ExpansionChecksum {
+  checksum : @ds.ConnectivityChecksum
+  byte_count : Int64
+  incoming_edges : Int32
+}
+
+///|
+fn EdgeBasedGraphFactory::expand_turn_range(
+  self : Self,
+  expansion : TurnExpansion,
+  first : Int32,
+  end : Int32,
+  emit : (EdgeWithTurnData, @model.NodeBasedTurn, Bool) -> Unit raise,
+  warn : (@base.NodeID, Bool) -> Unit raise @base.Exception,
+) -> ExpansionChecksum raise {
+  let graph = self.node_based_graph
+  let checksum = @ds.ConnectivityChecksum::new()
+  let mut node_based_edge_count = 0
+  let mut checksum_bytes = 0L
+  for index in first..<end {
+    let intersection = index.reinterpret_as_uint()
+    let incoming_edges = @intersection.get_incoming_edges(graph, intersection)
+    let outgoing_edges = @intersection.get_outgoing_edges(graph, intersection)
+    let (geometries, merged) = @intersection.get_intersection_geometries(
+      graph,
+      self.compressed_edges,
+      self.coordinates[:],
+      expansion.detector,
+      intersection,
+    )
+    checksum.process_byte(incoming_edges.length().to_byte())
+    checksum.process_byte(outgoing_edges.length().to_byte())
+    node_based_edge_count += incoming_edges.length()
+    let turn_bits = incoming_edges.length().to_int64() *
+      outgoing_edges.length().to_int64()
+    // The next intersection (or the end of the chunk) pads the last byte.
+    checksum_bytes += 2L + (turn_bits + 7L) / 8L
+    for incoming in incoming_edges {
+      let source = self.nbe_to_ebn[incoming.edge.reinterpret_as_int()]
+      let connected = @intersection.get_connected_roads_for_edge_geometries(
+        graph,
+        self.node_data_container,
+        expansion.node_restriction_map,
+        expansion.obstacles,
+        expansion.turn_lanes,
+        incoming,
+        geometries[:],
+        merged[:],
+      )
+      let duplicates = expansion.way_restriction_map.duplicated_node_ids(
+        incoming.node,
+        intersection,
+      )
+      for outgoing in outgoing_edges {
+        let allowed = @intersection.is_turn_allowed(
+          graph,
+          self.node_data_container,
+          expansion.node_restriction_map,
+          expansion.obstacles,
+          geometries[:],
+          expansion.turn_lanes,
+          incoming,
+          outgoing,
+        )
+        checksum.process_bit(allowed)
+        if !allowed {
+          continue
+        }
+        let turn = self.describe_turn(
+          incoming,
+          outgoing,
+          connected,
+          geometries[:],
+          warn,
+        )
+        let normal_target = self.nbe_to_ebn[outgoing.edge.reinterpret_as_int()]
+        let target = expansion.way_restriction_map.remap_if_restriction_start(
+          normal_target,
+          incoming.node,
+          intersection,
+          turn.destination,
+          expansion.ebn_count,
+        )
+        let node_turn : @model.NodeBasedTurn = {
+          from: incoming.node,
+          via: intersection,
+          to: turn.destination,
+        }
+        emit(
+          self.generate_edge(
+            expansion.scripting_environment,
+            expansion.weight_multiplier,
+            source,
+            target,
+            turn,
+            geometries[:],
+          ),
+          node_turn,
+          false,
+        )
+
+        for duplicate in duplicates {
+          let restrictions = if expansion.way_restriction_map.is_restricted(
+              duplicate,
+              turn.destination,
+            ) {
+            expansion.way_restriction_map.get_restrictions(
+              duplicate,
+              turn.destination,
+            )
+          } else {
+            []
+          }
+          if restrictions.any(restriction => restriction.is_unconditional()) {
+            continue
+          }
+          let from_id = expansion.duplicate_start + duplicate.to_uint()
+          let via_target = expansion.way_restriction_map.remap_if_restriction_via(
+            normal_target,
+            from_id,
+            turn.destination,
+            expansion.ebn_count,
+          )
+          emit(
+            self.generate_edge(
+              expansion.scripting_environment,
+              expansion.weight_multiplier,
+              from_id,
+              via_target,
+              turn,
+              geometries[:],
+            ),
+            node_turn,
+            true,
+          )
+        }
+      }
+    }
+  }
+  {
+    checksum,
+    byte_count: checksum_bytes,
+    incoming_edges: node_based_edge_count,
+  }
+}
+
+///|
+fn EdgeBasedGraphFactory::collect_turn(
+  self : Self,
+  turns : ExpandedTurns,
+  expansion : TurnExpansion,
+  conditional_restriction_map : @restriction_graph.ConditionalRestrictionMap,
+  unresolved_turns : @hashset.HashSet[@model.NodeBasedTurn],
+  data : EdgeWithTurnData,
+  node_turn : @model.NodeBasedTurn,
+  delayed : Bool,
+) -> Unit raise {
+  let source = data.edge.source
+  let target = data.edge.target
+  let location = self.coordinates[node_turn.via.reinterpret_as_int()]
+  if delayed {
+    turns.delayed.push(data)
+    let duplicate = (source - expansion.duplicate_start).to_uint64()
+    if expansion.way_restriction_map.is_restricted(duplicate, node_turn.to) {
+      for
+        restriction in expansion.way_restriction_map.get_restrictions(
+          duplicate,
+          node_turn.to,
+        ) {
+        turns.add_conditional(source, target, location, restriction)
+      }
+    }
+  } else {
+    self.transfer_turn(turns, data)
+    for
+      restriction in conditional_restriction_map.restrictions_to(
+        node_turn.from,
+        node_turn.via,
+        node_turn.to,
+      ) {
+      turns.add_conditional(source, target, location, restriction)
+    }
+  }
+  if unresolved_turns.contains(node_turn) {
+    append_to_group(turns.maneuver_turns, node_turn, (source, target))
+  }
+}
+
+///|
 fn EdgeBasedGraphFactory::generate_edge_expanded_edges(
   self : EdgeBasedGraphFactory,
   scripting_environment : &@profile_api.ScriptingEnvironment,
@@ -815,6 +1023,7 @@ fn EdgeBasedGraphFactory::generate_edge_expanded_edges(
   turn_penalties_index_filename : String,
   conditional_penalties_filename : String,
   maneuver_overrides_filename : String,
+  workers : UInt32,
 ) -> Int32 raise {
   @base.Log::new(LogInfo).write("Generating edge-expanded edges ").flush()
   let unresolved_turns : @hashset.HashSet[@model.NodeBasedTurn] = @hashset.HashSet([],
@@ -861,155 +1070,33 @@ fn EdgeBasedGraphFactory::generate_edge_expanded_edges(
   let progress = @base.Percent::new(
     routing_progress_log.log,
     node_count.reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   let ebn_count = self.number_of_nodes.to_uint()
-  let duplicate_start = ebn_count -
-    way_restriction_map.number_of_duplicated_nodes().reinterpret_as_uint()
-  let mut node_based_edge_count = 0
-
-  // Keep the checksum chunks and emit each chunk in intersection order.
-  for first = 0; first < node_count; {
-    let end = first + (node_count - first).min(100)
-    let checksum = @ds.ConnectivityChecksum::new()
-    for index in first..<end {
-      let intersection = index.reinterpret_as_uint()
-      let incoming_edges = @intersection.get_incoming_edges(graph, intersection)
-      let outgoing_edges = @intersection.get_outgoing_edges(graph, intersection)
-      let (geometries, merged) = @intersection.get_intersection_geometries(
-        graph,
-        self.compressed_edges,
-        self.coordinates[:],
-        detector,
-        intersection,
-      )
-      checksum.process_byte(incoming_edges.length().to_byte())
-      checksum.process_byte(outgoing_edges.length().to_byte())
-      node_based_edge_count += incoming_edges.length()
-      for incoming in incoming_edges {
-        let source = self.nbe_to_ebn[incoming.edge.reinterpret_as_int()]
-        let connected = @intersection.get_connected_roads_for_edge_geometries(
-          graph,
-          self.node_data_container,
-          node_restriction_map,
-          obstacles,
-          turn_lanes,
-          incoming,
-          geometries[:],
-          merged[:],
-        )
-        let duplicates = way_restriction_map.duplicated_node_ids(
-          incoming.node,
-          intersection,
-        )
-        for outgoing in outgoing_edges {
-          let allowed = @intersection.is_turn_allowed(
-            graph,
-            self.node_data_container,
-            node_restriction_map,
-            obstacles,
-            geometries[:],
-            turn_lanes,
-            incoming,
-            outgoing,
-          )
-          checksum.process_bit(allowed)
-          if !allowed {
-            continue
-          }
-          let turn = self.describe_turn(
-            incoming,
-            outgoing,
-            connected,
-            geometries[:],
-          )
-          let normal_target = self.nbe_to_ebn[outgoing.edge.reinterpret_as_int()]
-          let target = way_restriction_map.remap_if_restriction_start(
-            normal_target,
-            incoming.node,
-            intersection,
-            turn.destination,
-            ebn_count,
-          )
-          let node_turn : @model.NodeBasedTurn = {
-            from: incoming.node,
-            via: intersection,
-            to: turn.destination,
-          }
-          let is_maneuver = unresolved_turns.contains(node_turn)
-          if is_maneuver {
-            append_to_group(turns.maneuver_turns, node_turn, (source, target))
-          }
-          self.transfer_turn(
-            turns,
-            self.generate_edge(
-              scripting_environment,
-              weight_multiplier,
-              source,
-              target,
-              turn,
-              geometries[:],
-            ),
-          )
-          let location = self.coordinates[index]
-          for
-            restriction in conditional_restriction_map.restrictions_to(
-              incoming.node,
-              intersection,
-              turn.destination,
-            ) {
-            turns.add_conditional(source, target, location, restriction)
-          }
-
-          for duplicate in duplicates {
-            let restrictions = if way_restriction_map.is_restricted(
-                duplicate,
-                turn.destination,
-              ) {
-              way_restriction_map.get_restrictions(duplicate, turn.destination)
-            } else {
-              []
-            }
-            if restrictions.any(restriction => restriction.is_unconditional()) {
-              continue
-            }
-            let from_id = duplicate_start + duplicate.to_uint()
-            let via_target = way_restriction_map.remap_if_restriction_via(
-              normal_target,
-              from_id,
-              turn.destination,
-              ebn_count,
-            )
-            turns.delayed.push(
-              self.generate_edge(
-                scripting_environment,
-                weight_multiplier,
-                from_id,
-                via_target,
-                turn,
-                geometries[:],
-              ),
-            )
-            for restriction in restrictions {
-              turns.add_conditional(from_id, via_target, location, restriction)
-            }
-            if is_maneuver {
-              append_to_group(
-                turns.maneuver_turns,
-                node_turn,
-                (from_id, via_target),
-              )
-            }
-          }
-        }
-      }
-    }
-    progress.print_addition((end - first).reinterpret_as_uint())
-    self.connectivity_checksum = checksum.update_checksum(
-      self.connectivity_checksum,
-    )
-    continue end
+  let expansion : TurnExpansion = {
+    scripting_environment,
+    node_restriction_map,
+    way_restriction_map,
+    obstacles,
+    turn_lanes,
+    detector,
+    weight_multiplier,
+    ebn_count,
+    duplicate_start: ebn_count -
+    way_restriction_map.number_of_duplicated_nodes().reinterpret_as_uint(),
   }
+  let node_based_edge_count = self.expand_turn_ranges(
+    expansion,
+    node_count,
+    workers,
+    progress,
+    (data, node_turn, delayed) => {
+      self.collect_turn(
+        turns, expansion, conditional_restriction_map, unresolved_turns, data, node_turn,
+        delayed,
+      )
+    },
+  )
   if node_count != 0 {
     routing_progress_log.flush()
   }

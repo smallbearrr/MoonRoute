@@ -30,7 +30,7 @@ pub fn EdgeBasedGraphFactory::get_edge_based_node_segments(Self, @ref.Ref[Array[
 pub fn EdgeBasedGraphFactory::get_edge_based_node_weights(Self, @ref.Ref[Array[@base.Alias[Int32, @base.EdgeWeightTag]]]) -> Unit
 pub fn EdgeBasedGraphFactory::get_number_of_edge_based_nodes(Self) -> UInt64
 pub fn EdgeBasedGraphFactory::new(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @model.CompressedEdgeContainer, Array[@geo.Coordinate], @model.StringTable, @hashset.HashSet[UInt32], @ds.ConcurrentIDMap[Array[UInt16]]) -> Self
-pub fn EdgeBasedGraphFactory::run(Self, &@profile_api.ScriptingEnvironment, String, String, String, String, String, String, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.NodeRestrictionMap[@restriction_graph.ConditionalOnly], @restriction_graph.WayRestrictionMap, ArrayView[@model.UnresolvedManeuverOverride]) -> Unit raise
+pub fn EdgeBasedGraphFactory::run(Self, &@profile_api.ScriptingEnvironment, String, String, String, String, String, String, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @restriction_graph.NodeRestrictionMap[@restriction_graph.ConditionalOnly], @restriction_graph.WayRestrictionMap, ArrayView[@model.UnresolvedManeuverOverride], workers? : UInt32) -> Unit raise
 
 pub(all) struct ExtractionContainers {
   used_node_id_list : Array[@base.Alias[UInt64, @base.OsmNodeTag]]

@@ -1,11 +1,15 @@
 import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/buffer",
+  "smallbearrr/moonroute/lib/inflate",
+  "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/intersection",
   "smallbearrr/moonroute/src/io",
   "smallbearrr/moonroute/src/model",
-  "smallbearrr/moonroute/src/platform",
+  "smallbearrr/moonroute/src/osm_ext",
   "smallbearrr/moonroute/src/profile_api",
   "smallbearrr/moonroute/src/restriction_graph",
   "moonbitlang/core/hashset",
@@ -13,5 +17,4 @@ import {
 
 import {
   "smallbearrr/moonroute/src/ds",
-  "smallbearrr/moonroute/src/osm_ext",
 } for "test"

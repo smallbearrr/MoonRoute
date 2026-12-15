@@ -125,6 +125,7 @@ pub fn Extractor::run_with_block_profile(
     @restriction_graph.new_conditional_restriction_map(restriction_graph),
     @restriction_graph.WayRestrictionMap::new(restriction_graph),
     maneuver_overrides[:],
+    workers=self.config.workers(),
   )
 
   let number_of_edge_based_nodes = edge_factory.get_number_of_edge_based_nodes()
@@ -293,11 +294,7 @@ fn Extractor::parse_osm_data(
   )
   let state = @profile_api.ScriptingEnvironment::state(scripting_environment)
   let area_manager = state.area_manager
-  let workers = if self.config.requested_num_threads == 0U {
-    @sys.hardware_concurrency()
-  } else {
-    self.config.requested_num_threads
-  }
+  let workers = self.config.workers()
   if !relation_types.is_empty() || area_manager.is_enabled() {
     let relation_filter = @osmium.TagsFilter::new(false)
     for relation_type in relation_types {

@@ -271,6 +271,7 @@ pub(open) trait ScriptingEnvironment {
   fn get_restrictions(Self) -> Array[String] raise
   fn get_relations(Self) -> Array[String] raise
   fn process_turn(Self, ExtractionTurn) -> Unit raise
+  fn turn_processing_is_pure(Self) -> Bool = _
   fn process_segment(Self, ExtractionSegment) -> Unit raise
   fn process_relation(Self, ScriptingResults) -> Unit raise
   fn process_elements(Self, ScriptingResults, RestrictionParser, ManeuverOverrideRelationParser) -> Unit raise

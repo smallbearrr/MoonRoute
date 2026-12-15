@@ -52,6 +52,8 @@ pub(open) trait ScriptingEnvironment {
   fn get_restrictions(Self) -> Array[String] raise
   fn get_relations(Self) -> Array[String] raise
   fn process_turn(Self, ExtractionTurn) -> Unit raise
+  /// True when turn results depend only on the input turn and read-only state.
+  fn turn_processing_is_pure(Self) -> Bool = _
   fn process_segment(Self, ExtractionSegment) -> Unit raise
   fn process_relation(Self, ScriptingResults) -> Unit raise
   fn process_elements(
@@ -64,4 +66,9 @@ pub(open) trait ScriptingEnvironment {
   fn needs_way_locations(Self) -> Bool
   fn observes_nodes_for_driving_side(Self) -> Bool
   fn observe_nodes_for_driving_side(Self, @osmium.Buffer) -> Unit
+}
+
+///|
+impl ScriptingEnvironment with fn turn_processing_is_pure(_) {
+  false
 }
