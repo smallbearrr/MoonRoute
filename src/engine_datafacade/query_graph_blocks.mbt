@@ -101,19 +101,24 @@ fn QueryGraphBlocks::first_edge(self : Self, node : UInt32) -> Int32 {
 }
 
 ///|
-fn QueryGraphBlocks::edge_record(self : Self, edge : UInt32) -> (Bytes, Int32) {
+fn QueryGraphBlocks::edge_block(self : Self, edge : UInt32) -> Bytes {
   guard edge < self.stored_edge_count else { abort("graph edge out of bounds") }
-  let index = edge.reinterpret_as_int()
-  (
-    self.edge_blocks[index / QUERY_EDGE_BLOCK_RECORDS],
-    index % QUERY_EDGE_BLOCK_RECORDS * self.edge_width,
-  )
+  self.edge_blocks[edge.reinterpret_as_int() / QUERY_EDGE_BLOCK_RECORDS]
+}
+
+///|
+fn QueryGraphBlocks::edge_offset(self : Self, edge : UInt32) -> Int32 {
+  edge.reinterpret_as_int() % QUERY_EDGE_BLOCK_RECORDS * self.edge_width
 }
 
 ///|
 fn QueryGraphBlocks::target(self : Self, edge : UInt32) -> UInt32 {
-  let (bytes, offset) = self.edge_record(edge)
-  bytes.unsafe_read_uint32_le(offset)
+  self.edge_block(edge).unsafe_read_uint32_le(self.edge_offset(edge))
+}
+
+///|
+fn QueryGraphBlocks::turn_id(self : Self, edge : UInt32) -> UInt32 {
+  self.edge_block(edge).unsafe_read_uint32_le(self.edge_offset(edge) + 4)
 }
 
 ///|
@@ -264,20 +269,33 @@ fn QueryCHGraph::accepts(self : Self, edge : Int32) -> Bool {
 
 ///|
 fn QueryCHGraph::edge_data(self : Self, edge : UInt32) -> CHEdgeData {
-  let (bytes, offset) = self.topology.edge_record(edge)
+  let data = self.edge_value(edge)
+  {
+    turn_id: data.turn_id,
+    shortcut: data.shortcut,
+    weight: @base.to_alias(data.weight),
+    duration: data.duration,
+    forward: data.forward,
+    backward: data.backward,
+    distance: @base.to_alias(data.distance),
+  }
+}
+
+///|
+fn QueryCHGraph::edge_value(self : Self, edge : UInt32) -> CHEdgeValue {
+  let bytes = self.topology.edge_block(edge)
+  let offset = self.topology.edge_offset(edge)
   let turn_and_shortcut = bytes.unsafe_read_uint32_le(offset + 4)
   let duration_and_direction = bytes.unsafe_read_uint32_le(offset + 12)
   {
     turn_id: turn_and_shortcut & 0x7fffffffU,
     shortcut: turn_and_shortcut >> 31 == 1U,
-    weight: @base.to_alias(
-      bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int(),
-    ),
+    weight: bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int(),
     duration: (duration_and_direction & 0x3fffffffU).reinterpret_as_int(),
     forward: (duration_and_direction >> 30) & 1U,
     backward: duration_and_direction >> 31,
-    distance: @base.to_alias(
-      Float::reinterpret_from_uint(bytes.unsafe_read_uint32_le(offset + 16)),
+    distance: Float::reinterpret_from_uint(
+      bytes.unsafe_read_uint32_le(offset + 16),
     ),
   }
 }

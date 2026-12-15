@@ -266,6 +266,18 @@ pub fn[NodeID, Weight, Data] QueryHeap::new_with_index_storage(
 }
 
 ///|
+fn[NodeID, Weight, Data] QueryHeap::reserve(
+  self : QueryHeap[NodeID, Weight, Data],
+  capacity : Int32,
+) -> Unit {
+  self.nodes.reserve_capacity(capacity)
+  self.weights.reserve_capacity(capacity)
+  self.data.reserve_capacity(capacity)
+  self.handles.reserve_capacity(capacity)
+  self.heap.reserve_capacity(capacity)
+}
+
+///|
 pub fn[NodeID, Weight, Data] QueryHeap::clear(
   self : QueryHeap[NodeID, Weight, Data],
 ) -> Unit {
@@ -378,6 +390,10 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::insert(
 ) -> Unit {
   let index = self.nodes.length()
   let handle = self.heap.length()
+  // Reserve the parallel arrays together when a search exceeds its previous peak.
+  if index == self.nodes.capacity() {
+    self.reserve(index + (index / 2).max(32))
+  }
   self.nodes.push(node)
   self.weights.push(weight)
   self.data.push(data)
@@ -514,10 +530,16 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_removed(
   self : QueryHeap[NodeID, Weight, Data],
   node : NodeID,
 ) -> Bool {
-  match self.get_heap_node_if_was_inserted(node) {
-    Some(entry) => entry.was_removed()
-    None => false
-  }
+  let index = self.index_if_was_inserted(node)
+  index != INVALID_HANDLE && self.was_removed_at(index)
+}
+
+///|
+pub fn[NodeID, Weight, Data] QueryHeap::was_removed_at(
+  self : QueryHeap[NodeID, Weight, Data],
+  index : Int32,
+) -> Bool {
+  self.handles[index] == INVALID_HANDLE
 }
 
 ///|
@@ -567,13 +589,13 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_index(
 ) -> Int32 {
   let index = self.heap[0]
   self.handles[index] = INVALID_HANDLE
-  match self.heap.pop() {
-    Some(last) if !self.heap.is_empty() => {
-      self.heap[0] = last
-      self.handles[last] = 0
-      self.sift_down(0)
-    }
-    _ => ()
+  let end = self.heap.length() - 1
+  let last = self.heap[end]
+  self.heap.truncate(end)
+  if end != 0 {
+    self.heap[0] = last
+    self.handles[last] = 0
+    self.sift_down(0)
   }
   index
 }

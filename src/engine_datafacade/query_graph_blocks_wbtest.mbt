@@ -34,6 +34,7 @@ test "graph edge records remain addressable across byte blocks" {
   assert_eq(graph.target((edge_count - 2).reinterpret_as_uint()), 11U)
   let last = (edge_count - 1).reinterpret_as_uint()
   assert_eq(graph.target(last), 13U)
-  let (bytes, offset) = graph.edge_record(last)
+  let bytes = graph.edge_block(last)
+  let offset = graph.edge_offset(last)
   assert_eq(bytes.unsafe_read_uint32_le(offset + 4), 14U)
 }

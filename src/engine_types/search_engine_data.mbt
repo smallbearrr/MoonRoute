@@ -2,6 +2,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/engine/search_engine_data.hpp, src/engine/search_engine_data.cpp
 
 ///|
+#valtype
 pub(all) struct HeapData {
   parent : @base.NodeID
 }
@@ -12,6 +13,7 @@ pub fn HeapData::new(parent : @base.NodeID) -> HeapData {
 }
 
 ///|
+#valtype
 pub(all) struct ManyToManyHeapData {
   parent : @base.NodeID
   duration : @base.EdgeDuration
@@ -39,6 +41,7 @@ pub fn ManyToManyHeapData::new_with_default_approach(
 }
 
 ///|
+#valtype
 pub(all) struct MultiLayerDijkstraHeapData {
   parent : @base.NodeID
   from_clique_arc : Bool
@@ -60,6 +63,7 @@ pub fn MultiLayerDijkstraHeapData::new_from_parent(
 }
 
 ///|
+#valtype
 pub(all) struct MapMatchingMultiLayerDijkstraHeapData {
   parent : @base.NodeID
   from_clique_arc : Bool
@@ -393,15 +397,20 @@ fn new_mld_index_storage(
   number_of_nodes : Int32,
   number_of_boundary_nodes : Int32,
 ) -> @ds.QueryHeapIndexStorage[@base.NodeID] {
-  let base : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
-    number_of_nodes,
+  let base : @ds.LinearHashStorage[@base.NodeID, Int32] = @ds.LinearHashStorage::new(
+    number_of_nodes.max(8).next_power_of_two(),
+    -1,
   )
   let overlay : @ds.ArrayStorage[@base.NodeID] = @ds.ArrayStorage::new(
     number_of_boundary_nodes,
   )
   let levels : @ds.TwoLevelStorage[@base.NodeID] = @ds.TwoLevelStorage::new_with_storages(
     number_of_boundary_nodes,
-    base.as_index_storage(),
+    {
+      peek_index: node => base.peek_index(node),
+      set: (node, index) => base.set(node, index),
+      clear: () => base.clear(),
+    },
     overlay.as_index_storage(),
   )
   levels.as_index_storage()

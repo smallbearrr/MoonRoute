@@ -626,6 +626,7 @@ pub fn[NodeID, Weight, Data] QueryHeap::set_data_at(Self[NodeID, Weight, Data], 
 pub fn[NodeID, Weight, Data] QueryHeap::size(Self[NodeID, Weight, Data]) -> Int32
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_inserted(Self[NodeID, Weight, Data], NodeID) -> Bool
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_removed(Self[NodeID, Weight, Data], NodeID) -> Bool
+pub fn[NodeID, Weight, Data] QueryHeap::was_removed_at(Self[NodeID, Weight, Data], Int32) -> Bool
 pub fn[NodeID, Weight, Data] QueryHeap::weight_at(Self[NodeID, Weight, Data], Int32) -> Weight
 
 pub(all) struct QueryHeapIndexStorage[NodeID] {

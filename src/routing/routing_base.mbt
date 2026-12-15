@@ -173,7 +173,26 @@ pub fn[Data : HeapParent, Weight] should_force_step(
 ) -> Bool {
   HeapParent::parent(forward_heap_node.data) == forward_heap_node.node &&
   HeapParent::parent(reverse_heap_node.data) == reverse_heap_node.node &&
-  force_nodes.iter().any(node => node == forward_heap_node.node)
+  contains_force_step_node(force_nodes, forward_heap_node.node)
+}
+
+///|
+fn contains_force_step_node(
+  force_nodes : ArrayView[@base.NodeID],
+  node : @base.NodeID,
+) -> Bool {
+  for candidate in force_nodes {
+    if candidate == node {
+      return true
+    }
+  }
+  false
+}
+
+///|
+priv struct SearchMeeting {
+  mut node : @base.NodeID
+  mut weight : Int32
 }
 
 ///|
@@ -469,7 +488,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] ch_turn_id(
   facade : Facade,
   edge : @base.EdgeID,
 ) -> @base.EdgeID {
-  @engine_datafacade.CHAlgorithmDataFacade::get_edge_data(facade, edge).turn_id
+  @engine_datafacade.CHAlgorithmDataFacade::get_edge_data_value(facade, edge).turn_id
 }
 
 ///|
@@ -477,7 +496,7 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] mld_turn_id(
   facade : Facade,
   edge : @base.EdgeID,
 ) -> @base.EdgeID {
-  @engine_datafacade.MLDAlgorithmDataFacade::get_edge_data(facade, edge).base.turn_id
+  @engine_datafacade.MLDAlgorithmDataFacade::get_edge_turn_id(facade, edge)
 }
 
 ///|

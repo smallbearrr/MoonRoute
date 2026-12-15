@@ -1068,6 +1068,36 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
 }
 
 ///|
+pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_edge_data_value(
+  self,
+  edge,
+) {
+  @base.assertion(
+    self.graph.accepts(edge.reinterpret_as_int()),
+    "cannot access a filtered edge",
+  )
+  self.graph.edge_value(edge)
+}
+
+///|
+pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_ch_edge_span(
+  self,
+  node,
+) {
+  let graph = self.graph
+  {
+    first: graph.topology.first_edge(node),
+    last: graph.topology.first_edge(node + 1U),
+    bits: if graph.filter.count == 0 {
+      b""
+    } else {
+      graph.filter.bytes
+    },
+    predicate: None,
+  }
+}
+
+///|
 pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_adjacent_edge_range(
   self,
   node,
@@ -1317,15 +1347,22 @@ pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFaca
   self,
   edge,
 ) {
-  let (bytes, offset) = self.graph.topology.edge_record(edge)
   @mld_data.EdgeBasedGraphEdgeData::with_values(
-    bytes.unsafe_read_uint32_le(offset + 4),
+    self.graph.topology.turn_id(edge),
     @base.to_alias(0),
     @base.to_alias(0.0F),
     @base.to_alias(0),
     false,
     false,
   )
+}
+
+///|
+pub impl MLDAlgorithmDataFacade for ContiguousInternalMemoryMLDAlgorithmDataFacade with fn get_edge_turn_id(
+  self,
+  edge,
+) {
+  self.graph.topology.turn_id(edge)
 }
 
 ///|
@@ -1456,6 +1493,20 @@ pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for Contiguous
 ///|
 pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[
   Algorithm,
+] with fn get_edge_data_value(self, edge) {
+  CHAlgorithmDataFacade::get_edge_data_value(self.algorithm, edge)
+}
+
+///|
+pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[
+  Algorithm,
+] with fn get_ch_edge_span(self, node) {
+  CHAlgorithmDataFacade::get_ch_edge_span(self.algorithm, node)
+}
+
+///|
+pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[
+  Algorithm,
 ] with fn get_adjacent_edge_range(self, node) {
   CHAlgorithmDataFacade::get_adjacent_edge_range(self.algorithm, node)
 }
@@ -1563,6 +1614,13 @@ pub impl[Algorithm : MLDAlgorithmDataFacade] MLDAlgorithmDataFacade for Contiguo
   Algorithm,
 ] with fn get_edge_data(self, edge) {
   MLDAlgorithmDataFacade::get_edge_data(self.algorithm, edge)
+}
+
+///|
+pub impl[Algorithm : MLDAlgorithmDataFacade] MLDAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[
+  Algorithm,
+] with fn get_edge_turn_id(self, edge) {
+  MLDAlgorithmDataFacade::get_edge_turn_id(self.algorithm, edge)
 }
 
 ///|

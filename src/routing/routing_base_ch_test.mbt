@@ -201,3 +201,83 @@ test "CH forced self-loop respects the strict upper bound and selects metrics in
   assert_eq(duration.value(), 3)
   assert_eq(duration_distance.value(), 15.0)
 }
+
+///|
+test "CH randomized search preserves packed paths and weights" {
+  let edges = [
+    ch_test_edge(0, 1, 2, 2, 2.0),
+    ch_test_edge(0, 2, 4, 4, 4.0),
+    ch_test_edge(0, 3, 4, 4, 4.0),
+    ch_test_edge(0, 6, 9, 9, 9.0),
+    ch_test_edge(1, 2, 2, 2, 2.0),
+    ch_test_edge(1, 4, 5, 5, 5.0),
+    ch_test_edge(2, 4, 3, 3, 3.0),
+    ch_test_edge(2, 6, 5, 5, 5.0),
+    ch_test_edge(3, 4, 3, 3, 3.0),
+    ch_test_edge(3, 6, 5, 5, 5.0),
+    ch_test_edge(4, 5, 1, 1, 1.0),
+    ch_test_edge(5, 6, 1, 1, 1.0),
+  ]
+  let reverse_edges = edges.map(edge => {
+    let data = edge.data
+    ch_test_edge(
+      edge.target,
+      edge.source,
+      data.weight.value(),
+      data.duration,
+      data.distance.value(),
+      forward=false,
+    )
+  })
+  edges.append(reverse_edges)
+  let facade : CHTestFacade = {
+    graph: @ds.FilteredGraphView::new(@ds.StaticGraph::new(8, edges), []),
+  }
+  let engine = @engine_types.CHSearchEngineData::new()
+  engine.initialize_or_clear_first_thread_local_storage(8)
+  let forward = engine.forward_heap_1.unwrap()
+  let reverse = engine.reverse_heap_1.unwrap()
+  let path = []
+  let samples = []
+  for _ in 0..<5 {
+    let start = @bench.monotonic_clock_start()
+    let mut state = 0x8ffc539dU
+    let mut fingerprint = 14695981039346656037UL
+    for index in 0..<8192 {
+      state = state * 1664525U + 1013904223U
+      let source = if index == 0 { 0U } else { state >> 29 }
+      state = state * 1664525U + 1013904223U
+      let target = if index == 0 { 6U } else { state >> 29 }
+      forward.clear()
+      reverse.clear()
+      path.clear()
+      forward.insert(
+        source,
+        @base.to_alias(0),
+        @engine_types.HeapData::new(source),
+      )
+      reverse.insert(
+        target,
+        @base.to_alias(0),
+        @engine_types.HeapData::new(target),
+      )
+      let weight = @routing.search_ch(engine, facade, forward, reverse, path, [])
+      if index == 0 {
+        assert_eq(weight.value(), 9)
+        assert_eq(path, [0U, 6U])
+      }
+      fingerprint = (
+          fingerprint ^ weight.value().reinterpret_as_uint().to_uint64()
+        ) *
+        1099511628211UL
+      fingerprint = (fingerprint ^ path.length().to_uint64()) * 1099511628211UL
+      for node in path {
+        fingerprint = (fingerprint ^ node.to_uint64()) * 1099511628211UL
+      }
+    }
+    samples.push(@bench.monotonic_clock_end(start))
+    assert_eq(fingerprint, 2397970833277200983UL)
+  }
+  samples.sort()
+  println("CH search median: \{samples[2]} us for 8192 queries")
+}

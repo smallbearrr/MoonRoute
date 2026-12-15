@@ -32,6 +32,23 @@ pub const ENCODED_SEGMENT_HINT_SIZE : Int32 = 112
 pub(all) struct CH {
 }
 
+pub struct CHEdgeSpan {
+  first : Int32
+  last : Int32
+  // private fields
+}
+pub fn CHEdgeSpan::accepts(Self, Int32) -> Bool
+
+pub(all) struct CHEdgeValue {
+  turn_id : UInt32
+  shortcut : Bool
+  weight : Int32
+  duration : Int32
+  forward : UInt32
+  backward : UInt32
+  distance : Float
+}
+
 pub struct ContiguousInternalMemoryCHAlgorithmDataFacade {
   // private fields
 }
@@ -285,7 +302,9 @@ pub(open) trait BaseDataFacade {
 
 pub(open) trait CHAlgorithmDataFacade : AlgorithmDataFacade {
   fn get_edge_data(Self, UInt32) -> @ch_data.EdgeData
+  fn get_edge_data_value(Self, UInt32) -> CHEdgeValue = _
   fn get_adjacent_edge_range(Self, UInt32) -> @base.FilteredRange
+  fn get_ch_edge_span(Self, UInt32) -> CHEdgeSpan = _
   fn find_edge(Self, UInt32, UInt32) -> UInt32
   fn find_edge_in_either_direction(Self, UInt32, UInt32) -> UInt32
   fn find_edge_indicate_if_reverse(Self, UInt32, UInt32) -> (UInt32, Bool)
@@ -307,6 +326,7 @@ pub(open) trait MLDAlgorithmDataFacade : AlgorithmDataFacade {
   fn is_forward_edge(Self, UInt32) -> Bool
   fn is_backward_edge(Self, UInt32) -> Bool
   fn get_edge_data(Self, UInt32) -> @mld_data.EdgeBasedGraphEdgeData
+  fn get_edge_turn_id(Self, UInt32) -> UInt32 = _
   fn get_multi_level_partition(Self) -> @mld_data.MultiLevelPartitionView
   fn get_cell_storage(Self) -> @mld_data.CellStorageView
   fn get_cell_metric(Self) -> @mld_data.CellMetricView
