@@ -25,14 +25,11 @@
 //
 
 ///|
-pub(all) struct Alias[T, Tag] {
-  __value : T
-  _tag : Tag?
-}
+pub(all) struct Alias[T, Tag](T)
 
 ///|
 pub fn[T, Tag] Alias::value(self : Alias[T, Tag]) -> T {
-  self.__value
+  self.0
 }
 
 ///|
@@ -40,7 +37,7 @@ pub fn[Tag] Alias::mul_double(
   self : Alias[Double, Tag],
   other : Double,
 ) -> Alias[Double, Tag] {
-  { __value: self.__value * other, _tag: None, }
+  Alias(self.0 * other)
 }
 
 ///|
@@ -48,64 +45,64 @@ pub fn[Tag] Alias::div_double(
   self : Alias[Double, Tag],
   other : Double,
 ) -> Alias[Double, Tag] {
-  { __value: self.__value / other, _tag: None, }
+  Alias(self.0 / other)
 }
 
 ///|
 pub fn[T, FromTag, ToTag] alias_cast(
   value : Alias[T, FromTag],
 ) -> Alias[T, ToTag] {
-  { __value: value.__value, _tag: None, }
+  Alias(value.0)
 }
 
 ///|
 pub fn[T, Tag] from_alias(value : Alias[T, Tag]) -> T {
-  value.__value
+  value.0
 }
 
 ///|
 pub fn[T, Tag] to_alias(value : T) -> Alias[T, Tag] {
-  { __value: value, _tag: None, }
+  Alias(value)
 }
 
 ///|
 pub impl[T : Add, Tag] Add for Alias[T, Tag] with fn add(self, other) {
-  { __value: self.__value + other.__value, _tag: None, }
+  Alias(self.0 + other.0)
 }
 
 ///|
 pub impl[T : Sub, Tag] Sub for Alias[T, Tag] with fn sub(self, other) {
-  { __value: self.__value - other.__value, _tag: None, }
+  Alias(self.0 - other.0)
 }
 
 ///|
 pub impl[T : Mul, Tag] Mul for Alias[T, Tag] with fn mul(self, other) {
-  { __value: self.__value * other.__value, _tag: None, }
+  Alias(self.0 * other.0)
 }
 
 ///|
 pub impl[T : Div, Tag] Div for Alias[T, Tag] with fn div(self, other) {
-  { __value: self.__value / other.__value, _tag: None, }
+  Alias(self.0 / other.0)
 }
 
 ///|
 pub impl[T : Neg, Tag] Neg for Alias[T, Tag] with fn neg(self) {
-  { __value: -self.__value, _tag: None, }
+  Alias(-self.0)
 }
 
 ///|
 pub impl[T : BitAnd, Tag] BitAnd for Alias[T, Tag] with fn land(self, other) {
-  { __value: self.__value & other.__value, _tag: None, }
+  Alias(self.0 & other.0)
 }
 
 ///|
 pub impl[T : BitOr, Tag] BitOr for Alias[T, Tag] with fn lor(self, other) {
-  { __value: self.__value | other.__value, _tag: None, }
+  Alias(self.0 | other.0)
 }
 
 ///|
 pub impl[T : Compare + Eq, Tag] Eq for Alias[T, Tag] with fn equal(self, other) {
-  self.__value == other.__value
+  self.0 == other.0
 }
 
 ///|
@@ -113,7 +110,7 @@ pub impl[T : Compare, Tag] Compare for Alias[T, Tag] with fn compare(
   self,
   other,
 ) {
-  self.__value.compare(other.__value)
+  self.0.compare(other.0)
 }
 
 ///|
@@ -121,7 +118,7 @@ pub impl[T : Hash, Tag] Hash for Alias[T, Tag] with fn hash_combine(
   self,
   hasher,
 ) {
-  self.__value.hash_combine(hasher)
+  self.0.hash_combine(hasher)
 }
 
 ///|

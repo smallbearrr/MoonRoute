@@ -184,10 +184,7 @@ pub(all) suberror RuntimeError {
 pub fn RuntimeError::get_code(Self) -> ErrorCode
 
 // Types and methods
-pub(all) struct Alias[T, Tag] {
-  __value : T
-  _tag : Tag?
-}
+pub(all) struct Alias[T, Tag](T)
 pub fn[Tag] Alias::div_double(Self[Double, Tag], Double) -> Self[Double, Tag]
 pub fn[Tag] Alias::mul_double(Self[Double, Tag], Double) -> Self[Double, Tag]
 pub fn[T, Tag] Alias::value(Self[T, Tag]) -> T
