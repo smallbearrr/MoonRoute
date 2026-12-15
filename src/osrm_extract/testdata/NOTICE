@@ -1,0 +1,19 @@
+monaco.osm.pbf
+==============
+
+This file is an extract of OpenStreetMap data covering Monaco.
+
+Map data (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright
+
+This Database is made available under the Open Database License (ODbL) 1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+The full license text is at that address.
+
+Any rights in individual contents of the database are licensed under the
+Database Contents License (DbCL) 1.0:
+https://opendatacommons.org/licenses/dbcl/1-0/
+
+The file is redistributed unchanged as test data. It is not covered by the
+BSD 2-Clause License of the rest of this repository. A notice is given here
+rather than inside the file because the PBF format cannot carry it
+(ODbL 1.0, section 4.2(b)).

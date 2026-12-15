@@ -1,0 +1,25 @@
+Third-party notices
+===================
+
+MoonRoute is distributed under the BSD 2-Clause License (see LICENSE).
+The following parts of this repository and of the published package are
+covered by other licenses.
+
+1. Lua interpreter (lib/lua, lib/lua/vm, lib/lua/syntax, lib/lua/stdlib)
+   Derived from Lua 5.4.7, https://www.lua.org
+   Copyright (C) 1994-2024 Lua.org, PUC-Rio.
+   License: MIT. Full text in lib/lua/LICENSE and at the top of each
+   derived source file.
+
+2. OpenStreetMap data (src/osrm_extract/testdata/monaco.osm.pbf)
+   Map data (c) OpenStreetMap contributors,
+   https://www.openstreetmap.org/copyright
+   License: Open Database License (ODbL) 1.0,
+   https://opendatacommons.org/licenses/odbl/1-0/
+   Individual contents: Database Contents License (DbCL) 1.0,
+   https://opendatacommons.org/licenses/dbcl/1-0/
+   Notice in src/osrm_extract/testdata/NOTICE.
+
+3. Project OSRM
+   Copyright (c) 2017, Project OSRM contributors.
+   License: BSD 2-Clause, included in LICENSE.

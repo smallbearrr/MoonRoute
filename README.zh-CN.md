@@ -190,6 +190,7 @@ moon test --target wasm-gc
 
 ## 致谢与许可
 
-MoonRoute 是 [Project OSRM](https://github.com/Project-OSRM/osrm-backend)（v26.11.0）的 MoonBit 实现，沿用其数据格式、HTTP API 和车辆配置。Lua 解释器遵循官方 [Lua 5.4](https://www.lua.org) 的语义。地图数据 © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)。
+MoonRoute 是 [Project OSRM](https://github.com/Project-OSRM/osrm-backend)（v26.11.0）的 MoonBit 实现，沿用其数据格式、HTTP API 和车辆配置。Lua 解释器遵循官方 [Lua 5.4](https://www.lua.org) 的语义。以 [BSD 2-Clause 许可证](LICENSE) 发布，与 OSRM 相同。第三方部分沿用各自的许可，清单见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)：
 
-以 [BSD 2-Clause 许可证](LICENSE) 发布，与 OSRM 相同。
+- `lib/lua` 中的 Lua 解释器源自 Lua 5.4.7，Copyright (C) 1994-2024 Lua.org, PUC-Rio，采用 MIT 许可（[lib/lua/LICENSE](lib/lua/LICENSE)）。
+- 测试地图 `src/osrm_extract/testdata/monaco.osm.pbf` © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，按 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供（[声明](src/osrm_extract/testdata/NOTICE)）。从 OpenStreetMap 下载的地图数据同样适用该许可。

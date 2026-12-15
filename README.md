@@ -190,6 +190,7 @@ On every commit, [CI](.github/workflows/ci.yml) runs on the pinned toolchain: fo
 
 ## Acknowledgements and license
 
-MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and keeps its data formats, HTTP API and vehicle profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and keeps its data formats, HTTP API and vehicle profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org). Released under the [BSD 2-Clause License](LICENSE), the same license as OSRM. Third-party parts keep their own licenses, listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES):
 
-Released under the [BSD 2-Clause License](LICENSE), the same license as OSRM.
+- The Lua interpreter in `lib/lua` is derived from Lua 5.4.7, Copyright (C) 1994-2024 Lua.org, PUC-Rio, under the MIT license ([lib/lua/LICENSE](lib/lua/LICENSE)).
+- The test map `src/osrm_extract/testdata/monaco.osm.pbf` is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([notice](src/osrm_extract/testdata/NOTICE)). Map data you download from OpenStreetMap is under the same license.
