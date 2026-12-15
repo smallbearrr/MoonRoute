@@ -20,7 +20,9 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "smallbearrr/moonroute/lib/lua",
   "smallbearrr/moonroute/lib/osmium",
   "smallbearrr/moonroute/lib/sys",
@@ -35,5 +37,6 @@ options(
   targets: {
     "car_profile_width_penalty_test.mbt": [ "native" ],
     "scripting_environment_lua_native_test.mbt": [ "native" ],
+    "turn_purity_parallel_native_test.mbt": [ "native" ],
   },
 )

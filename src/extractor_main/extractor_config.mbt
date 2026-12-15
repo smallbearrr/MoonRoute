@@ -68,6 +68,15 @@ pub fn ExtractorConfig::new() -> ExtractorConfig {
 }
 
 ///|
+fn ExtractorConfig::workers(self : ExtractorConfig) -> UInt32 {
+  if self.requested_num_threads == 0U {
+    @sys.hardware_concurrency()
+  } else {
+    self.requested_num_threads
+  }
+}
+
+///|
 pub fn ExtractorConfig::use_default_output_names(
   self : ExtractorConfig,
   base : String,

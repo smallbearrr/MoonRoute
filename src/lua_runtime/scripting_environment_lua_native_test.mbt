@@ -23,6 +23,10 @@ async test "an edited profile with the car filename keeps sequential Lua state" 
       #|    count = count + 1
       #|    result.forward_speed = count
       #|  end,
+      #|  process_turn = function(_, turn)
+      #|    count = count + 1
+      #|    turn.duration = count
+      #|  end,
       #|}
     ),
   )
@@ -36,6 +40,23 @@ async test "an edited profile with the car filename keeps sequential Lua state" 
     let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
     environment.process_elements(results, restriction_parser, maneuver_parser)
     assert_eq(results.resulting_ways[0].1.forward_speed, id.to_double())
+  }
+  let scripting : &@profile_api.ScriptingEnvironment = environment
+  assert_false(scripting.turn_processing_is_pure())
+  let edge = @model.NodeBasedEdgeData::new()
+  for via in [2U, 3U] {
+    let turn = @profile_api.ExtractionTurn::from_edges(
+      via - 1U,
+      via,
+      via + 1U,
+      edge,
+      edge,
+      [],
+      [],
+      false,
+    )
+    scripting.process_turn(turn)
+    assert_eq(turn.duration, via.to_double() + 1.0)
   }
 }
 

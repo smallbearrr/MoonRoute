@@ -117,9 +117,11 @@ pub fn ExtractionContainers::prepare_data(
 fn[T] extraction_stage(message : String, run : () -> T raise?) -> T raise? {
   let log = @base.UnbufferedLog::new(LogInfo)
   ignore(log.write(message))
-  let timer = @platform.Timer::start()
+  let timer = @bench.monotonic_clock_start()
   let result = run()
-  log.write("ok, after \{timer.stop().sec()}s").flush()
+  log
+  .write("ok, after \{@bench.monotonic_clock_end(timer) / 1_000_000.0}s")
+  .flush()
   result
 }
 

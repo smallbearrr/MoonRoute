@@ -141,7 +141,7 @@ pub fn GraphCompressor::compress(
   let progress = @base.Percent::new(
     progress_log.log,
     original_nodes.reinterpret_as_uint(),
-    is_terminal=@platform.is_stdout_atty,
+    is_terminal=@sys.stdout_isatty,
   )
   let zero_penalty : EdgePenalties = {
     weight: @base.to_alias(0),

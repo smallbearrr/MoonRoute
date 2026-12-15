@@ -30,7 +30,8 @@ pub(all) struct LuaScriptingContext {
   priv mut objects : LuaObjects?
   priv mut turn_binding : @lua.UserType[@profile_api.ExtractionTurn]?
   priv mut block_obstacles : Array[(Int64, @osm_ext.Obstacle)]?
-  priv mut checked_block_profile : Bool
+  priv mut checked_car_profile : Bool
+  priv owner_pid : Int32
 }
 
 ///|
@@ -62,7 +63,8 @@ pub fn LuaScriptingContext::new(
     objects: None,
     turn_binding: None,
     block_obstacles: None,
-    checked_block_profile: false,
+    checked_car_profile: false,
+    owner_pid: @sys.shm_process_id(),
   }
 }
 
@@ -300,7 +302,7 @@ fn LuaScriptingContext::init(
   self.has_segment_function = is_lua_callable(state, self.segment_function)
   self.has_relation_function = is_lua_callable(state, self.relation_function)
   loading_profile = false
-  self.checked_block_profile = known_profile &&
+  self.checked_car_profile = known_profile &&
     checked_entry &&
     checked_modules.length() == block_profile_modules.length()
 }
@@ -332,7 +334,8 @@ fn LuaScriptingContext::call(
 ) -> Array[@lua.Value] raise @base.Exception {
   self.state.call(callback, args) catch {
     error => {
-      if self.block_obstacles is Some(_) {
+      if self.block_obstacles is Some(_) ||
+        @sys.shm_process_id() != self.owner_pid {
         // The parent replays the affected batch and reports Lua diagnostics.
         raise @base.exception(error.message())
       }

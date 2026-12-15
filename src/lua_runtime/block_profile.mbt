@@ -96,7 +96,7 @@ pub fn Sol2ScriptingEnvironment::block_profile(
   self : Self,
 ) -> @extractor_main.BlockProfile? raise {
   let context = self.get_context()
-  guard context.checked_block_profile && !context.has_relation_function else {
+  guard context.checked_car_profile && !context.has_relation_function else {
     return None
   }
   let relations = self.shared.relations_stash
