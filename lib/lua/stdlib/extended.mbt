@@ -336,7 +336,7 @@ fn string_gmatch(
   }
   let mut cursor = (initial - 1L).max(0L).to_int()
   let mut previous_end = -1
-  let iterator = @vm.Value::native("gmatch iterator", fn(
+  let iterator = @vm.Value::native_reusable("gmatch iterator", fn(
     inner_state,
     _arguments,
   ) {
@@ -1209,12 +1209,12 @@ fn open_package_library(state : @vm.State) -> Unit {
   library.set_str("config", @vm.Value::str("/\n;\n?\n!\n-\n"))
   library.set_str(
     "searchpath",
-    @vm.Value::native("package.searchpath", package_searchpath),
+    @vm.Value::native_reusable("package.searchpath", package_searchpath),
   )
   safe_table_set(
     searchers,
     @vm.Value::int(1L),
-    @vm.Value::native("preload searcher", package_preload_searcher),
+    @vm.Value::native_reusable("preload searcher", package_preload_searcher),
   )
   safe_table_set(
     searchers,
@@ -1227,7 +1227,10 @@ fn open_package_library(state : @vm.State) -> Unit {
     @vm.Value::Table(state.globals()),
   )
   state.set_global("package", @vm.Value::Table(library))
-  state.set_global("require", @vm.Value::native("require", package_require))
+  state.set_global(
+    "require",
+    @vm.Value::native_reusable("require", package_require),
+  )
   state.set_global("loadfile", @vm.Value::native("loadfile", package_loadfile))
   state.set_global("dofile", @vm.Value::native("dofile", package_dofile))
   for name in ["string", "table", "math", "os", "io"] {

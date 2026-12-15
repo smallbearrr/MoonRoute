@@ -33,6 +33,9 @@ pub struct State {
   mut max_call_depth : Int32
   mut string_metatable : Table?
   calls : Array[CallFrame]
+  priv reusable_calls : Array[CallFrame?]
+  priv call_exposed : Array[Bool]
+  priv mut unexposed_call_count : Int32
   next_iterator : Value
   ipairs_iterator : Value
   priv scratch : ScratchPool
@@ -40,10 +43,10 @@ pub struct State {
 
 ///|
 pub struct CallFrame {
-  chunk : String?
-  name : String?
-  is_method : Bool
-  values : Array[Value]
+  mut chunk : String?
+  mut name : String?
+  mut is_method : Bool
+  mut values : Array[Value]
   mut line : Int32
 }
 
@@ -136,6 +139,14 @@ priv struct Invocation {
 
 ///|
 #valtype
+priv struct DispatchOutcome {
+  next_invocation : Invocation?
+  returned : Array[Value]
+  lua_results : Array[Value]?
+}
+
+///|
+#valtype
 priv struct InlineArguments {
   first : RuntimeValue
   second : RuntimeValue
@@ -158,8 +169,11 @@ pub fn State::new() -> State {
     max_call_depth: 200,
     string_metatable: None,
     calls: [],
-    next_iterator: Value::native("next", base_next),
-    ipairs_iterator: Value::native("ipairs iterator", ipairs_next),
+    reusable_calls: [],
+    call_exposed: [],
+    unexposed_call_count: 0,
+    next_iterator: Value::native_reusable("next", base_next),
+    ipairs_iterator: Value::native_reusable("ipairs iterator", ipairs_next),
     scratch: ScratchPool::new(),
   }
   state.open_base()
@@ -368,10 +382,68 @@ fn State::recycle_values(self : State, values : Array[RuntimeValue]) -> Unit {
 
 ///|
 fn State::pop_calls(self : State, depth : Int32) -> Unit {
-  // A callback can retain any active frame after it leaves the stack.
   while self.calls.length() > depth {
-    ignore(self.calls.pop())
+    let index = self.calls.length() - 1
+    let frame = self.calls.pop().unwrap()
+    let exposed = self.call_exposed.pop().unwrap()
+    if !exposed {
+      self.unexposed_call_count -= 1
+      frame.chunk = None
+      frame.name = None
+      frame.is_method = false
+      frame.values = empty_call_values
+      frame.line = 0
+      while self.reusable_calls.length() <= index {
+        self.reusable_calls.push(None)
+      }
+      self.reusable_calls[index] = Some(frame)
+    }
   }
+}
+
+///|
+fn State::mark_calls_exposed(self : State) -> Unit {
+  if self.unexposed_call_count > 0 {
+    for index = 0; index < self.call_exposed.length(); index = index + 1 {
+      self.call_exposed[index] = true
+    }
+    self.unexposed_call_count = 0
+  }
+}
+
+///|
+fn State::take_call_frame(
+  self : State,
+  depth : Int32,
+  chunk : String?,
+  name : String?,
+  is_method : Bool,
+  values : Array[Value],
+  line : Int32,
+) -> CallFrame {
+  while self.reusable_calls.length() <= depth {
+    self.reusable_calls.push(None)
+  }
+  let frame = match self.reusable_calls[depth] {
+    Some(frame) => {
+      self.reusable_calls[depth] = None
+      frame
+    }
+    None =>
+      {
+        chunk: None,
+        name: None,
+        is_method: false,
+        values: empty_call_values,
+        line: 0,
+      }
+  }
+  frame.chunk = chunk
+  frame.name = name
+  frame.is_method = is_method
+  frame.values = values
+  frame.line = line
+  frame
 }
 
 ///|
@@ -390,13 +462,17 @@ fn State::invoke(
     raise self.failure("stack overflow")
   }
   let depth = self.calls.length()
-  defer self.pop_calls(depth)
-  self.dispatch(request, depth, results, runtime_results, first_result, discard) catch {
+  let returned = self.dispatch(
+    request, depth, results, runtime_results, first_result, discard,
+  ) catch {
     LuaError(value, trace) => {
       let trace = if trace == "" { self.traceback() } else { trace }
+      self.pop_calls(depth)
       raise LuaError(value, trace)
     }
   }
+  self.pop_calls(depth)
+  returned
 }
 
 ///|
@@ -413,97 +489,166 @@ fn State::dispatch(
   let mut lua_results = results
   while true {
     let current = invocation
-    // A Lua callee can borrow this array for its varargs. Tail calls prepare
-    // their own arguments before the current iteration recycles the buffer.
-    defer (if current.runtime_arguments is Some(values) {
-      self.recycle_values(values)
-    })
-    let mut target = invocation.target
-    let mut args = invocation.arguments
-    for _ in 0..<2000 {
-      if target is Function(_) {
-        break
+    let outcome = self.dispatch_once(
+      current, depth, lua_results, results, runtime_results, first_result, discard,
+    ) catch {
+      error => {
+        if current.runtime_arguments is Some(values) {
+          self.recycle_values(values)
+        }
+        raise error
       }
-      let callable = self.metafield(target, b"__call")
-      if callable is Nil {
-        let info = invocation.site.call_error_info()
-        raise self.failure(
-          "attempt to call a \{target.type_name()} value\{info}",
-        )
-      }
-      if current.runtime_arguments is Some(values) {
-        values.insert(0, RuntimeValue::from_value(target))
-      } else {
-        args = [target, ..args]
-      }
-      target = callable
     }
-    match target {
-      Function(Native(native)) => {
-        let args = match current.runtime_arguments {
-          Some(values) => values.map(value => value.to_value())
-          None => args
-        }
-        self.calls.push({
-          chunk: None,
-          name: Some(invocation.site.display_name().unwrap_or(native.name)),
-          is_method: invocation.site is MethodCall(_),
-          values: args,
-          line: 0,
-        })
-        let returned = (native.f)(self, args)
-        if first_result is Some(first) {
-          first.val = RuntimeValue::from_value(argument(returned, 0))
-        }
-        if runtime_results is Some(results) {
-          for value in returned {
-            results.push(RuntimeValue::from_value(value))
-          }
-        }
-        if results is Some(values) {
-          values.append(returned)
-          return values
-        }
-        return returned
+    if current.runtime_arguments is Some(values) {
+      self.recycle_values(values)
+    }
+    match outcome.next_invocation {
+      Some(next) => {
+        invocation = next
+        lua_results = outcome.lua_results
       }
-      Function(Lua(closure)) => {
-        let context : CallFrame = {
-          chunk: Some(closure.chunk),
-          name: invocation.site.display_name(),
-          is_method: invocation.site is MethodCall(_),
-          values: [],
-          line: closure.proto.start_line,
-        }
-        if self.calls.length() == depth {
-          self.calls.push(context)
-        } else {
-          self.calls[depth] = context
-        }
-        if lua_results is None &&
-          first_result is None &&
-          !discard &&
-          runtime_results is None {
-          let values = []
-          lua_results = Some(values)
-        }
-        match
-          self.execute(
-            closure,
-            args,
-            current.runtime_arguments,
-            lua_results,
-            runtime_results,
-            current.inline_arguments,
-            first_result,
-          ) {
-          Tail(next) => invocation = next
-          _ => return lua_results.unwrap_or(empty_call_values)
-        }
-      }
-      _ => raise self.failure("'__call' chain too long; possible loop")
+      None => return outcome.returned
     }
   }
   []
+}
+
+///|
+fn State::dispatch_once(
+  self : State,
+  invocation : Invocation,
+  depth : Int32,
+  lua_results : Array[Value]?,
+  results : Array[Value]?,
+  runtime_results : Array[RuntimeValue]?,
+  first_result : @ref.Ref[RuntimeValue]?,
+  discard : Bool,
+) -> DispatchOutcome raise LuaError {
+  let mut target = invocation.target
+  let mut args = invocation.arguments
+  for _ in 0..<2000 {
+    if target is Function(_) {
+      break
+    }
+    let callable = self.metafield(target, b"__call")
+    if callable is Nil {
+      let info = invocation.site.call_error_info()
+      raise self.failure("attempt to call a \{target.type_name()} value\{info}")
+    }
+    if invocation.runtime_arguments is Some(values) {
+      values.insert(0, RuntimeValue::from_value(target))
+    } else {
+      args = [target, ..args]
+    }
+    target = callable
+  }
+  match target {
+    Function(Native(native)) => {
+      let args = match invocation.runtime_arguments {
+        Some(values) => values.map(value => value.to_value())
+        None =>
+          match invocation.inline_arguments {
+            Some(inline) => [inline.first.to_value(), inline.second.to_value()]
+            None => args
+          }
+      }
+      if native.preserves_call_frames {
+        self.mark_calls_exposed()
+      }
+      let context = self.take_call_frame(
+        depth,
+        None,
+        Some(invocation.site.display_name().unwrap_or(native.name)),
+        invocation.site is MethodCall(_),
+        args,
+        0,
+      )
+      self.calls.push(context)
+      self.call_exposed.push(native.preserves_call_frames)
+      if !native.preserves_call_frames {
+        self.unexposed_call_count += 1
+      }
+      let returned = (native.f)(self, args)
+      if first_result is Some(first) {
+        first.val = RuntimeValue::from_value(argument(returned, 0))
+      }
+      if runtime_results is Some(values) {
+        for index = 0; index < returned.length(); index = index + 1 {
+          values.push(RuntimeValue::from_value(returned[index]))
+        }
+      }
+      let returned = match results {
+        Some(values) => {
+          values.append(returned)
+          values
+        }
+        None => returned
+      }
+      { next_invocation: None, returned, lua_results, }
+    }
+    Function(Lua(closure)) => {
+      let context = if self.calls.length() > depth && !self.call_exposed[depth] {
+        self.calls[depth]
+      } else {
+        self.take_call_frame(
+          depth,
+          Some(closure.chunk),
+          invocation.site.display_name(),
+          invocation.site is MethodCall(_),
+          empty_call_values,
+          closure.proto.start_line,
+        )
+      }
+      context.chunk = Some(closure.chunk)
+      context.name = invocation.site.display_name()
+      context.is_method = invocation.site is MethodCall(_)
+      context.values = empty_call_values
+      context.line = closure.proto.start_line
+      if self.calls.length() == depth {
+        self.calls.push(context)
+        self.call_exposed.push(false)
+        self.unexposed_call_count += 1
+      } else {
+        if self.call_exposed[depth] {
+          self.unexposed_call_count += 1
+        }
+        self.calls[depth] = context
+        self.call_exposed[depth] = false
+      }
+      let lua_results = if lua_results is None &&
+        first_result is None &&
+        !discard &&
+        runtime_results is None {
+        Some([])
+      } else {
+        lua_results
+      }
+      match
+        self.execute(
+          closure,
+          args,
+          invocation.runtime_arguments,
+          lua_results,
+          runtime_results,
+          invocation.inline_arguments,
+          first_result,
+        ) {
+        Tail(next) =>
+          {
+            next_invocation: Some(next),
+            returned: empty_call_values,
+            lua_results,
+          }
+        _ =>
+          {
+            next_invocation: None,
+            returned: lua_results.unwrap_or(empty_call_values),
+            lua_results,
+          }
+      }
+    }
+    _ => raise self.failure("'__call' chain too long; possible loop")
+  }
 }
 
 ///|

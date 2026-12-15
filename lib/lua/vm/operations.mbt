@@ -104,9 +104,16 @@ fn State::index_operand(
         )
       }
       Function(_) as getter =>
-        return RuntimeValue::from_value(
-          self.call(getter, [target, key]).get(0).unwrap_or(Nil),
-        )
+        return self.invoke_first({
+          target: getter,
+          arguments: empty_call_values,
+          runtime_arguments: None,
+          inline_arguments: Some({
+            first: RuntimeValue::from_value(target),
+            second: RuntimeValue::from_value(key),
+          }),
+          site: HostCall,
+        })
       next => target = next
     }
   }

@@ -32,7 +32,7 @@ fn State::open_base(self : State) -> Unit {
     [String(state.tostring(check_any(state, 1)))]
   })
   self.register("tonumber", base_tonumber)
-  self.register("print", base_print)
+  self.set_global("print", Value::native("print", base_print))
   self.register("assert", base_assert)
   self.register("error", base_error)
   self.register("pcall", base_pcall)
@@ -67,7 +67,7 @@ fn State::open_base(self : State) -> Unit {
 
 ///|
 fn State::register(self : State, name : String, f : NativeFunction) -> Unit {
-  self.set_global(name, Value::native(name, f))
+  self.set_global(name, Value::native_reusable(name, f))
 }
 
 ///|
