@@ -394,26 +394,13 @@ pub fn MLDSearchEngineData::new() -> MLDSearchEngineData {
 
 ///|
 fn new_mld_index_storage(
-  number_of_nodes : Int32,
-  number_of_boundary_nodes : Int32,
+  _number_of_nodes : Int32,
+  _number_of_boundary_nodes : Int32,
 ) -> @ds.QueryHeapIndexStorage[@base.NodeID] {
-  let base : @ds.LinearHashStorage[@base.NodeID, Int32] = @ds.LinearHashStorage::new(
-    number_of_nodes.max(8).next_power_of_two(),
-    -1,
+  let storage : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
+    0,
   )
-  let overlay : @ds.ArrayStorage[@base.NodeID] = @ds.ArrayStorage::new(
-    number_of_boundary_nodes,
-  )
-  let levels : @ds.TwoLevelStorage[@base.NodeID] = @ds.TwoLevelStorage::new_with_storages(
-    number_of_boundary_nodes,
-    {
-      peek_index: node => base.peek_index(node),
-      set: (node, index) => base.set(node, index),
-      clear: () => base.clear(),
-    },
-    overlay.as_index_storage(),
-  )
-  levels.as_index_storage()
+  storage.as_index_storage()
 }
 
 ///|

@@ -102,9 +102,9 @@ fn filter_candidates(
 }
 
 ///|
-pub fn MatchPlugin::handle_request(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] MatchPlugin::handle_request(
   self : MatchPlugin,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   parameters : @engine_api.MatchParameters,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> @base.Status raise {

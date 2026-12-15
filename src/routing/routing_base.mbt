@@ -196,6 +196,13 @@ priv struct SearchMeeting {
 }
 
 ///|
+#valtype
+priv struct SearchStepResult {
+  node : @base.NodeID
+  weight : @base.EdgeWeight
+}
+
+///|
 pub(open) trait RouteHeapData {
   fn from_parent(@base.NodeID) -> Self
 }
@@ -400,8 +407,8 @@ priv struct PathGeometry {
 }
 
 ///|
-fn read_path_geometry(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] read_path_geometry(
+  facade : Facade,
   geometry : @base.GeometryID,
 ) -> PathGeometry {
   let id = geometry.id
@@ -500,8 +507,8 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] mld_turn_id(
 }
 
 ///|
-fn annotate_path_with_turn_ids(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] annotate_path_with_turn_ids(
+  facade : Facade,
   endpoints : @engine_types.PhantomEndpoints,
   unpacked_nodes : ArrayView[@base.NodeID],
   unpacked_edges : ArrayView[@base.EdgeID],
@@ -619,26 +626,25 @@ fn annotate_path_with_turn_ids(
 }
 
 ///|
-priv struct PathCoordinateLookup {
-  facade : &@engine_datafacade.BaseDataFacade
+priv struct PathCoordinateLookup[Facade] {
+  facade : Facade
 }
 
 ///|
-impl @engine_types.CoordinateLookup for PathCoordinateLookup with fn get_coordinate_of_node(
-  self,
-  node,
-) {
+impl[Facade : @engine_datafacade.BaseDataFacade] @engine_types.CoordinateLookup for PathCoordinateLookup[
+  Facade,
+] with fn get_coordinate_of_node(self, node) {
   self.facade.get_coordinate_of_node(node)
 }
 
 ///|
-pub fn get_path_distance(
-  facade : &@engine_datafacade.BaseDataFacade,
+pub fn[Facade : @engine_datafacade.BaseDataFacade] get_path_distance(
+  facade : Facade,
   unpacked_path : ArrayView[@engine_types.PathData],
   source : @engine_types.PhantomNode,
   target : @engine_types.PhantomNode,
 ) -> Double {
-  let lookup : PathCoordinateLookup = { facade, }
+  let lookup : PathCoordinateLookup[Facade] = { facade, }
   let mut distance = 0.0
   let mut previous = source.location
   for segment in unpacked_path {
@@ -692,8 +698,8 @@ pub fn[
 }
 
 ///|
-fn extract_route_with_turn_ids(
-  facade : &@engine_datafacade.BaseDataFacade,
+fn[Facade : @engine_datafacade.BaseDataFacade] extract_route_with_turn_ids(
+  facade : Facade,
   weight : @base.EdgeWeight,
   candidates : @engine_types.PhantomEndpointCandidates,
   unpacked_nodes : ArrayView[@base.NodeID],
@@ -723,8 +729,8 @@ fn extract_route_with_turn_ids(
 }
 
 ///|
-pub fn compute_edge_distance(
-  facade : &@engine_datafacade.BaseDataFacade,
+pub fn[Facade : @engine_datafacade.BaseDataFacade] compute_edge_distance(
+  facade : Facade,
   node : @base.NodeID,
 ) -> @base.EdgeDistance {
   let geometry = facade.get_geometry_index(node)

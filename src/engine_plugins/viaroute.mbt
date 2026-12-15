@@ -21,9 +21,9 @@ pub fn ViaRoutePlugin::new(
 }
 
 ///|
-pub fn ViaRoutePlugin::handle_request(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] ViaRoutePlugin::handle_request(
   self : ViaRoutePlugin,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   parameters : @engine_api.RouteParameters,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> @base.Status raise {

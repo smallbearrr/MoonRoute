@@ -20,10 +20,10 @@ pub fn BasePlugin::check_all_coordinates(
 }
 
 ///|
-pub fn BasePlugin::check_algorithms(
+pub fn[Algorithms : @routing.RoutingAlgorithmsInterface] BasePlugin::check_algorithms(
   self : BasePlugin,
   parameters : @engine_api.BaseParameters,
-  algorithms : &@routing.RoutingAlgorithmsInterface,
+  algorithms : Algorithms,
   result : @ref.Ref[@engine_api.ResultT],
 ) -> Bool {
   if algorithms.is_valid() {

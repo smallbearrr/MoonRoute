@@ -180,8 +180,8 @@ fn ManyToManyTable::update_mld(
 }
 
 ///|
-fn relax_many_to_many_ch(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_many_to_many_ch(
+  facade : Facade,
   node : @base.NodeID,
   node_weight : Int32,
   settled : @engine_types.ManyToManyHeapData,
@@ -233,8 +233,8 @@ fn relax_many_to_many_ch(
 }
 
 ///|
-fn update_many_to_many_ch(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] update_many_to_many_ch(
+  facade : Facade,
   table : ManyToManyTable,
   index : Int32,
   node : @base.NodeID,
@@ -248,21 +248,19 @@ fn update_many_to_many_ch(
   let approach = settled.approach.value() + bucket.approach
   // The graph portion determines whether the endpoints require a loop.
   if weight - approach < 0 {
-    let (loop_weight, _) = get_loop_metric_by(facade, node, false)
+    let loop_weight = get_loop_metric_by(facade, node, false).metric
     if loop_weight != @base.invalid_edge_weight.value() {
       let total_weight = weight + loop_weight
       if total_weight - approach >= 0 {
-        let (loop_duration, loop_distance) = get_loop_metric_by(
-          facade, node, true,
-        )
+        let loop_metric = get_loop_metric_by(facade, node, true)
         if total_weight < table.weights[index] {
           table.weights[index] = total_weight
         }
-        let total_duration = duration + loop_duration
+        let total_duration = duration + loop_metric.metric
         if total_duration < table.durations[index] {
           table.durations[index] = total_duration
         }
-        let total_distance = distance + loop_distance.value()
+        let total_distance = distance + loop_metric.distance.value()
         if table.distances.length() != 0 &&
           total_distance.compare(table.distances[index]) < 0 {
           table.distances[index] = total_distance
@@ -281,9 +279,9 @@ fn update_many_to_many_ch(
 
 ///|
 /// Returns durations and optional distances in source-major order.
-pub fn many_to_many_search_ch(
+pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch(
   engine_working_data : @engine_types.CHSearchEngineData,
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  facade : Facade,
   candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
   source_indices : ArrayView[Int32],
   target_indices : ArrayView[Int32],

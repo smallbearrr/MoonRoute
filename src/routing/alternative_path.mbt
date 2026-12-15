@@ -181,8 +181,8 @@ fn mld_candidate_passes_local_optimality(
 }
 
 ///|
-fn alternative_routing_step_ch(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] alternative_routing_step_ch(
+  facade : Facade,
   forward_heap : @engine_types.QueryHeap,
   reverse_heap : @engine_types.QueryHeap,
   middle_node : @base.NodeID,
@@ -191,7 +191,7 @@ fn alternative_routing_step_ch(
   search_space : Array[(@base.NodeID, @base.NodeID)],
   min_edge_offset : @base.EdgeWeight,
   direction~ : Bool,
-) -> (@base.NodeID, @base.EdgeWeight) {
+) -> SearchStepResult {
   let heap = if direction == FORWARD_DIRECTION {
     forward_heap
   } else {
@@ -208,7 +208,7 @@ fn alternative_routing_step_ch(
   )
   if upper_bound != @base.invalid_edge_weight && scaled_weight > upper_bound {
     heap.delete_all()
-    return (middle_node, upper_bound)
+    return { node: middle_node, weight: upper_bound, }
   }
   search_space.push((HeapParent::parent(heap_node.data), heap_node.node))
   let mut best_middle = middle_node
@@ -221,7 +221,7 @@ fn alternative_routing_step_ch(
       best_middle = heap_node.node
       best_bound = combined_weight
     } else if combined_weight < best_bound {
-      let (loop_weight, _) = get_loop_metric(facade, heap_node.node)
+      let loop_weight = get_loop_weight(facade, heap_node.node)
       let looped_weight = combined_weight + loop_weight
       if loop_weight != @base.invalid_edge_weight && looped_weight <= best_bound {
         best_middle = heap_node.node
@@ -261,7 +261,7 @@ fn alternative_routing_step_ch(
       Some(_) => ()
     }
   }
-  (best_middle, best_bound)
+  { node: best_middle, weight: best_bound, }
 }
 
 ///|
@@ -274,8 +274,8 @@ priv struct CHViaPath {
 }
 
 ///|
-fn search_ch_via_half(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] search_ch_via_half(
+  facade : Facade,
   heap : @engine_types.QueryHeap,
   existing : @engine_types.QueryHeap,
   via : @base.NodeID,
@@ -286,7 +286,7 @@ fn search_ch_via_half(
   let mut middle = @base.SPECIAL_NODEID
   let mut bound = @base.invalid_edge_weight
   while !heap.empty() {
-    let (node, weight) = routing_step_ch(
+    let meeting = routing_step_ch_value(
       facade,
       heap,
       existing,
@@ -296,16 +296,16 @@ fn search_ch_via_half(
       [],
       direction~,
     )
-    middle = node
-    bound = weight
+    middle = meeting.node
+    bound = meeting.weight
   }
   (middle, bound)
 }
 
 ///|
-fn search_ch_via(
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] search_ch_via(
   engine : @engine_types.CHSearchEngineData,
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  facade : Facade,
   via : @base.NodeID,
   offset : @base.EdgeWeight,
 ) -> CHViaPath? {
@@ -359,8 +359,8 @@ fn ch_packed_edge_at(
 }
 
 ///|
-fn ch_shared_side(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] ch_shared_side(
+  facade : Facade,
   candidate : ArrayView[@base.NodeID],
   shortest : ArrayView[@base.NodeID],
   expanded_candidate : Array[@base.NodeID],
@@ -394,8 +394,8 @@ fn ch_shared_side(
 }
 
 ///|
-fn ch_test_boundary(
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] ch_test_boundary(
+  facade : Facade,
   path : ArrayView[@base.NodeID],
   middle : @base.NodeID,
   threshold : @base.EdgeWeight,
@@ -457,9 +457,9 @@ fn ch_test_boundary(
 }
 
 ///|
-fn ch_candidate_passes_t_test(
+fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] ch_candidate_passes_t_test(
   engine : @engine_types.CHSearchEngineData,
-  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  facade : Facade,
   node_count : Int32,
   candidate : CHViaPath,
   shortest_weight : @base.EdgeWeight,
@@ -497,7 +497,7 @@ fn ch_candidate_passes_t_test(
   let mut bound = @base.invalid_edge_weight
   while !forward.empty() || !reverse.empty() {
     if !forward.empty() {
-      let (node, weight) = routing_step_ch(
+      let meeting = routing_step_ch_value(
         facade,
         forward,
         reverse,
@@ -507,11 +507,11 @@ fn ch_candidate_passes_t_test(
         [],
         direction=FORWARD_DIRECTION,
       )
-      middle = node
-      bound = weight
+      middle = meeting.node
+      bound = meeting.weight
     }
     if !reverse.empty() {
-      let (node, weight) = routing_step_ch(
+      let meeting = routing_step_ch_value(
         facade,
         reverse,
         forward,
@@ -521,8 +521,8 @@ fn ch_candidate_passes_t_test(
         [],
         direction=REVERSE_DIRECTION,
       )
-      middle = node
-      bound = weight
+      middle = meeting.node
+      bound = meeting.weight
     }
   }
   bound <= left + right
@@ -599,7 +599,7 @@ fn[
     let mut overlap_weight = overlap_limit
     let mut overlap_node = @base.SPECIAL_NODEID
     if !forward_heap.empty() {
-      let (node, weight) = routing_step_mld(
+      let meeting = routing_step_mld_value(
         facade,
         forward_heap,
         reverse_heap,
@@ -609,8 +609,8 @@ fn[
         query,
         direction=FORWARD_DIRECTION,
       )
-      overlap_node = node
-      overlap_weight = weight
+      overlap_node = meeting.node
+      overlap_weight = meeting.weight
       if !forward_heap.empty() {
         forward_min = forward_heap.min_key()
       }
@@ -624,7 +624,7 @@ fn[
     }
     overlap_node = @base.SPECIAL_NODEID
     if !reverse_heap.empty() {
-      let (node, weight) = routing_step_mld(
+      let meeting = routing_step_mld_value(
         facade,
         reverse_heap,
         forward_heap,
@@ -634,8 +634,8 @@ fn[
         query,
         direction=REVERSE_DIRECTION,
       )
-      overlap_node = node
-      overlap_weight = weight
+      overlap_node = meeting.node
+      overlap_weight = meeting.weight
       if !reverse_heap.empty() {
         reverse_min = reverse_heap.min_key()
       }
@@ -708,7 +708,7 @@ pub fn[
   let mut weight = @base.invalid_edge_weight
   while !forward.empty() || !reverse.empty() {
     if !forward.empty() {
-      let (node, bound) = alternative_routing_step_ch(
+      let meeting = alternative_routing_step_ch(
         facade,
         forward,
         reverse,
@@ -719,11 +719,11 @@ pub fn[
         offset,
         direction=FORWARD_DIRECTION,
       )
-      middle = node
-      weight = bound
+      middle = meeting.node
+      weight = meeting.weight
     }
     if !reverse.empty() {
-      let (node, bound) = alternative_routing_step_ch(
+      let meeting = alternative_routing_step_ch(
         facade,
         forward,
         reverse,
@@ -734,8 +734,8 @@ pub fn[
         offset,
         direction=REVERSE_DIRECTION,
       )
-      middle = node
-      weight = bound
+      middle = meeting.node
+      weight = meeting.weight
     }
   }
   if weight == @base.invalid_edge_weight {
