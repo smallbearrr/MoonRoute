@@ -1,0 +1,124 @@
+// MoonRoute infrastructure, no OSRM source.
+
+///|
+fn spmd_test_contraction() -> Contraction {
+  let count = 2048U
+  let edges : Array[ContractorEdge] = []
+  let mut seed = 0x5eed1234U
+  for node in 0U..<count {
+    for step in [1U, 3U, 7U] {
+      seed = seed * 1664525U + 1013904223U
+      if step > 1U && seed >> 30 == 0U {
+        continue
+      }
+      let target = node / 32U * 32U + (node + step) % 32U
+      let weight = (seed % 31U).reinterpret_as_int() + 1
+      edges.push({
+        source: node,
+        target,
+        data: ContractorEdgeData::new(
+          @base.to_alias(weight),
+          @base.to_alias(weight + 1),
+          @base.to_alias(Float::from_int(weight) * 0.75F),
+          1U,
+          edges.length().reinterpret_as_uint(),
+          false,
+          true,
+          true,
+        ),
+      })
+    }
+  }
+  let length = count.reinterpret_as_int()
+  Contraction::new(
+    to_contractor_graph(count, edges[:]),
+    Array::make(length, true),
+    Array::make(length, true),
+    0.9,
+  )
+}
+
+///|
+fn contraction_test_bytes(contraction : Contraction) -> Bytes {
+  let graph = contraction.graph
+  let node_count = graph.get_number_of_nodes()
+  let bytes = @io.BufferWriter::new()
+  bytes.write_from(node_count)
+  for node in 0..<node_count {
+    let id = node.reinterpret_as_uint()
+    bytes.write_from(contraction.node_data.is_core[node])
+    bytes.write_from(graph.get_out_degree(id))
+    for edge in graph.begin_edges(id)..<graph.end_edges(id) {
+      let index = edge.reinterpret_as_uint()
+      let data = graph.get_edge_data(index)
+      bytes.write_from(graph.get_target(index))
+      bytes.write_from(data.weight.value())
+      bytes.write_from(data.duration.value())
+      bytes.write_from(data.distance.value().reinterpret_as_uint())
+      bytes.write_from(data.id)
+      bytes.write_from(data.original_edges)
+      bytes.write_from(data.shortcut)
+      bytes.write_from(data.forward)
+      bytes.write_from(data.backward)
+    }
+  }
+  bytes.get_buffer()
+}
+
+///|
+test "persistent contraction matches sequential bytes with two and eight workers" {
+  let expected = spmd_test_contraction()
+  run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  let bytes = contraction_test_bytes(expected)
+  for workers in [2, 8] {
+    let contraction = spmd_test_contraction()
+    let seen = @sys.ForkJoinBuffer::new(workers, 4)
+    defer seen.close()
+    let mut failed = false
+    run_contractions(
+      [contraction],
+      workers,
+      DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+      after_replay=worker => {
+        // Each slot has one writer, and the parent reads after reaping.
+        let count = seen.get_int(worker) catch { _ => 0 }
+        seen.set_int(worker, count + 1) catch {
+          _ => ()
+        }
+      },
+      on_worker_failure=() => failed = true,
+    )
+    assert_false(failed)
+    for worker in 1..<workers {
+      assert_true(seen.get_int(worker) >= 2)
+    }
+    assert_true(contraction_test_bytes(contraction) == bytes)
+  }
+}
+
+///|
+test "contraction resumes sequentially after a worker dies during round replay" {
+  let expected = spmd_test_contraction()
+  run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  let actual = spmd_test_contraction()
+  let graph = actual.graph
+  let mut rounds = 0
+  let mut failed = false
+  run_contractions(
+    [actual],
+    8,
+    DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+    after_replay=worker => {
+      rounds += 1
+      if worker == 1 && rounds == 2 {
+        ignore(@sys.signal_routing_worker(@sys.shm_process_id(), force=true))
+      }
+    },
+    on_worker_failure=() => failed = true,
+  )
+  assert_true(failed)
+  assert_true(physical_equal(graph, actual.graph))
+  assert_true(
+    contraction_test_bytes(actual) == contraction_test_bytes(expected),
+  )
+}
