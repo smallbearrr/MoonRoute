@@ -54,7 +54,7 @@ priv struct TurnLanes {
 
 ///|
 priv struct OpenAreas {
-  tree : @ds.StaticRTree[@storage.OpenAreaTreeSegment]
+  tree : @ds.RTreeSearch[@model.AreaPolygonSegment]
   vertices : @base.VectorView[@geo.Coordinate]
   ring_lengths : @base.VectorView[UInt32]
 }
@@ -122,18 +122,35 @@ fn CommonFacadeData::load(index : @io.SharedDataIndex) -> Self raise {
   let osm_node_ids = @storage.make_osm_ids_view(
     index, "/common/nbn_data/osm_node_ids",
   )
-  let search_tree = FacadeSearchTree(
-    @storage.make_search_tree_view(index, "/common/rtree"),
+  let coordinates = @storage.make_coordinates_view(
+    index, "/common/nbn_data/coordinates",
   )
-  let coordinates = search_tree.0.coordinates
+  let search_tree = FacadeSearchTree(
+    load_facade_rtree(
+      index,
+      "/common/rtree",
+      coordinates,
+      record_width=20,
+      endpoints_offset=8,
+      decode=decode_search_segment,
+      mask_directions=mask_search_segment_directions,
+    ),
+  )
+  let coordinates = coordinates.data()
   let open_areas = if index.list("/common/open_areas/areas").is_empty() {
     None
   } else {
-    let (_, _, vertices, ring_lengths) = @storage.make_open_areas_view(
+    let (_, corners, vertices, ring_lengths) = @storage.make_open_areas_view(
       index, "/common/open_areas",
     )
-    let tree = @storage.make_open_area_tree_view(
-      index, "/common/open_areas/rtree",
+    let tree = load_facade_rtree(
+      index,
+      "/common/open_areas/rtree",
+      corners,
+      record_width=32,
+      endpoints_offset=0,
+      decode=decode_area_segment,
+      mask_directions=(area, _, _) => area,
     )
     Some({ tree, vertices, ring_lengths, })
   }
@@ -641,7 +658,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_edges_in_box(
     south_west.lat,
     north_east.lat,
   )
-  self.data.search_tree.0.search_in_box(box).map(segment => segment.get_data())
+  self.data.search_tree.0.search_in_box(box)
 }
 
 ///|
@@ -656,7 +673,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_open_areas_at(
     coordinate.lat,
     coordinate.lat,
   )
-  areas.tree.search_in_box(box).map(segment => segment.get_data())
+  areas.tree.search_in_box(box)
 }
 
 ///|
@@ -750,14 +767,14 @@ pub fn ContiguousInternalMemoryDataFacadeBase::nearest_candidates_with_alternati
 }
 
 ///|
-priv struct FacadeSearchTree(@ds.StaticRTree[@storage.SearchTreeSegment])
+priv struct FacadeSearchTree(@ds.RTreeSearch[@model.EdgeBasedNodeSegment])
 
 ///|
 priv struct FacadeSearchEdge(@model.EdgeBasedNodeSegment)
 
 ///|
 priv struct FacadeSearchCandidate(
-  @ds.CandidateSegment[@storage.SearchTreeSegment],
+  @ds.CandidateSegment[@model.EdgeBasedNodeSegment],
 )
 
 ///|
@@ -802,7 +819,7 @@ impl @engine_types.GeospatialEdgeData for FacadeSearchEdge with fn is_startpoint
 impl @engine_types.GeospatialCandidateSegment for FacadeSearchCandidate with fn data(
   self,
 ) {
-  FacadeSearchEdge(self.0.data.get_data())
+  FacadeSearchEdge(self.0.data)
 }
 
 ///|
@@ -820,9 +837,7 @@ impl @engine_types.GeospatialRTree for FacadeSearchTree with fn search_in_box(
   self.0
   .search_in_box(bbox)
   .map(segment => {
-    let edge : &@engine_types.GeospatialEdgeData = FacadeSearchEdge(
-      segment.get_data(),
-    )
+    let edge : &@engine_types.GeospatialEdgeData = FacadeSearchEdge(segment)
     edge
   })
 }

@@ -65,6 +65,62 @@ pub struct StaticRTree[Data] {
   level_starts : ArrayView[UInt64]
   branching_factor : Int32
   leaf_node_size : Int32
+  priv search : RTreeSearch[Data]
+}
+
+///|
+/// Queries a static index without exposing its leaf storage.
+pub struct RTreeSearch[Data] {
+  priv coordinates : RTreeCoordinates
+  priv leaf_count : Int32
+  priv endpoints_at : (Int32) -> UInt64
+  priv data_at : (Int32) -> Data
+  priv mask_directions : (Data, Bool, Bool) -> Data
+  priv search_tree : ArrayView[TreeNode]
+  priv level_starts : ArrayView[UInt64]
+  priv branching_factor : Int32
+  priv leaf_node_size : Int32
+}
+
+///|
+priv enum RTreeCoordinates {
+  FlatCoordinates(FixedArray[Int32], FixedArray[Int32], FixedArray[Double])
+}
+
+///|
+fn RTreeCoordinates::flatten(coordinates : ArrayView[@geo.Coordinate]) -> Self {
+  let longitudes = FixedArray::make(coordinates.length(), 0)
+  let latitudes = FixedArray::make(coordinates.length(), 0)
+  let projected_latitudes = FixedArray::make(coordinates.length(), 0.0)
+  for index, coordinate in coordinates {
+    longitudes[index] = coordinate.lon.0
+    latitudes[index] = coordinate.lat.0
+    projected_latitudes[index] = @geo.lat_to_y_approx(
+      @geo.to_floating_latitude(coordinate.lat),
+    )
+  }
+  FlatCoordinates(longitudes, latitudes, projected_latitudes)
+}
+
+///|
+fn RTreeCoordinates::longitude(self : Self, index : Int32) -> Int32 {
+  match self {
+    FlatCoordinates(longitudes, _, _) => longitudes[index]
+  }
+}
+
+///|
+fn RTreeCoordinates::latitude(self : Self, index : Int32) -> Int32 {
+  match self {
+    FlatCoordinates(_, latitudes, _) => latitudes[index]
+  }
+}
+
+///|
+fn RTreeCoordinates::projected_latitude(self : Self, index : Int32) -> Double {
+  match self {
+    FlatCoordinates(_, _, projected_latitudes) => projected_latitudes[index]
+  }
 }
 
 ///|
@@ -111,6 +167,42 @@ fn[Data : RTreeEdgeData] rtree_endpoints(
 ) -> (@geo.Coordinate, @geo.Coordinate) {
   let (u, v) = Data::endpoints(data)
   (coordinates[u.reinterpret_as_int()], coordinates[v.reinterpret_as_int()])
+}
+
+///|
+fn[Data : RTreeEdgeData] StaticRTree::with_leaves(
+  coordinates : ArrayView[@geo.Coordinate],
+  objects : ArrayView[Data],
+  search_tree : ArrayView[TreeNode],
+  level_starts : ArrayView[UInt64],
+  branching_factor : Int32,
+  leaf_node_size : Int32,
+) -> StaticRTree[Data] {
+  let search = {
+    coordinates: RTreeCoordinates::flatten(coordinates),
+    leaf_count: objects.length(),
+    endpoints_at: index => {
+      let (u, v) = Data::endpoints(objects[index])
+      u.to_uint64() | (v.to_uint64() << 32)
+    },
+    data_at: index => objects[index],
+    mask_directions: (data, forward, reverse) => {
+      Data::mask_directions(data, forward, reverse)
+    },
+    search_tree,
+    level_starts,
+    branching_factor,
+    leaf_node_size,
+  }
+  {
+    coordinates,
+    objects,
+    search_tree,
+    level_starts,
+    branching_factor,
+    leaf_node_size,
+    search,
+  }
 }
 
 ///|
@@ -327,14 +419,14 @@ pub fn[Data : RTreeEdgeData] StaticRTree::new(
     }
     level_starts.push(search_tree.length().to_uint64())
   }
-  {
+  StaticRTree::with_leaves(
     coordinates,
-    objects: objects[:],
-    search_tree: search_tree[:],
-    level_starts: level_starts[:],
+    objects[:],
+    search_tree[:],
+    level_starts[:],
     branching_factor,
     leaf_node_size,
-  }
+  )
 }
 
 ///|
@@ -352,19 +444,26 @@ pub fn[Data : RTreeEdgeData] StaticRTree::build_file(
     leaf_page_size~,
   )
   let descriptor = @sys.fileio_open(path, true, true, true, false, false)
-  let width = Data::byte_width()
-  for data in tree.objects {
-    let bytes = RTreeEdgeData::to_bytes(data)
-    if bytes.length() != width {
-      raise @base.exception("invalid encoded R-tree edge width")
+  {
+    errdefer (@sys.fileio_close(descriptor) catch { _ => () })
+    let width = Data::byte_width()
+    for data in tree.objects {
+      let bytes = Data::to_bytes(data)
+      if bytes.length() != width {
+        raise @base.exception("invalid encoded R-tree edge width")
+      }
+      if @sys.fileio_write(descriptor, bytes, width.to_int64()) !=
+        width.to_int64() {
+        raise @base.exception("short write of R-tree edge file")
+      }
     }
-    let _ = @sys.fileio_write(descriptor, bytes, bytes.length().to_int64())
   }
   @sys.fileio_close(descriptor)
   tree
 }
 
 ///|
+/// Opens the leaf file and decodes each record once for the public objects view.
 pub fn[Data : RTreeEdgeData] StaticRTree::open_file(
   path : String,
   coordinates : CoordinateList,
@@ -373,32 +472,24 @@ pub fn[Data : RTreeEdgeData] StaticRTree::open_file(
   leaf_page_size~ : Int32 = 4096,
 ) -> StaticRTree[Data] raise {
   let width = Data::byte_width()
-  let (size, regular) = @sys.stat_path(path)
-  if !regular || width < 1 || size % width.to_int64() != 0L {
-    raise @base.exception("invalid R-tree edge file")
-  }
   let leaf_node_size = rtree_leaf_capacity(
     leaf_page_size, width, branching_factor,
   )
-  let descriptor = @sys.fileio_open(path, false, false, false, false, false)
-  let count = (size / width.to_int64()).to_int()
-  let objects : Array[Data] = Array(capacity=count)
-  for _ in 0..<count {
-    let bytes = Bytes::make(width, 0)
-    if @sys.fileio_read(descriptor, bytes, width.to_int64()) != width.to_int64() {
-      raise @base.exception("short read of R-tree edge file")
-    }
-    objects.push(decode_data(bytes[:]))
+  let leaf_data = read_rtree_leaves(path, width)
+  let count = leaf_data.length() / width
+  let objects = Array(capacity=count)
+  for index in 0..<count {
+    let start = index * width
+    objects.push(decode_data(leaf_data[start:start + width]))
   }
-  @sys.fileio_close(descriptor)
-  {
-    coordinates: coordinates.data(),
-    objects: objects[:],
-    search_tree: [],
-    level_starts: [],
+  StaticRTree::with_leaves(
+    coordinates.data(),
+    objects[:],
+    [],
+    [],
     branching_factor,
     leaf_node_size,
-  }
+  )
 }
 
 ///|
@@ -421,51 +512,151 @@ pub fn[Data : RTreeEdgeData] StaticRTree::from_file_parts(
 }
 
 ///|
+fn read_rtree_leaves(path : String, width : Int32) -> Bytes raise {
+  let (file_size, regular) = @sys.stat_path(path)
+  if !regular ||
+    file_size < 0L ||
+    file_size > 2147483647L ||
+    file_size % width.to_int64() != 0L {
+    raise @base.exception("invalid R-tree edge file")
+  }
+  let (address, size) = @sys.mmap_file_readonly(path)
+  let bytes = {
+    errdefer (@sys.munmap_file(address, size) catch { _ => () })
+    if size != file_size {
+      raise @base.exception("R-tree edge file size changed while opening")
+    }
+    let bytes = Bytes::make(size.to_int(), 0)
+    if size > 0L {
+      @sys.shm_read(address, 0, bytes, size.to_int())
+    }
+    bytes
+  }
+  @sys.munmap_file(address, size)
+  bytes
+}
+
+///|
+/// Loads fixed-width leaf records and snapshots coordinates for spatial queries.
+/// Each record contains two adjacent little-endian UInt32 endpoint indices.
+/// decode receives the buffer and the record's start offset, and must accept
+/// every complete record with valid endpoints.
+pub fn[Data] RTreeSearch::from_packed_file(
+  search_tree : ArrayView[TreeNode],
+  level_starts : ArrayView[UInt64],
+  path : String,
+  coordinates : CoordinateList,
+  record_width~ : Int32,
+  endpoints_offset~ : Int32,
+  decode~ : (Bytes, Int32) -> Data,
+  mask_directions~ : (Data, Bool, Bool) -> Data,
+  branching_factor~ : Int32 = 64,
+  leaf_page_size~ : Int32 = 4096,
+) -> RTreeSearch[Data] raise {
+  let leaf_node_size = rtree_leaf_capacity(
+    leaf_page_size, record_width, branching_factor,
+  )
+  guard endpoints_offset >= 0 && endpoints_offset <= record_width - 8 else {
+    raise @base.exception("invalid R-tree endpoint offset")
+  }
+  let bytes = read_rtree_leaves(path, record_width)
+  let leaf_count = bytes.length() / record_width
+  validate_rtree_levels(
+    search_tree.length(),
+    level_starts,
+    leaf_count,
+    leaf_node_size,
+    branching_factor,
+  )
+  let endpoints_at = index => {
+    bytes.unsafe_read_uint64_le(index * record_width + endpoints_offset)
+  }
+  let coordinate_count = coordinates.size().reinterpret_as_uint()
+  for index in 0..<leaf_count {
+    let endpoints = endpoints_at(index)
+    if endpoints.to_uint() >= coordinate_count ||
+      (endpoints >> 32).to_uint() >= coordinate_count {
+      raise @base.exception("invalid R-tree leaf endpoint index")
+    }
+  }
+  {
+    coordinates: RTreeCoordinates::flatten(coordinates.data()),
+    leaf_count,
+    endpoints_at,
+    data_at: index => decode(bytes, index * record_width),
+    mask_directions,
+    search_tree,
+    level_starts,
+    branching_factor,
+    leaf_node_size,
+  }
+}
+
+///|
 fn[Data] StaticRTree::with_tree_parts(
   self : StaticRTree[Data],
   search_tree : ArrayView[TreeNode],
   level_starts : ArrayView[UInt64],
 ) -> StaticRTree[Data] raise @base.Exception {
-  if level_starts.length() < 2 || level_starts[0] != 0UL {
-    raise @base.exception("invalid R-tree level offsets")
-  }
-  let mut level_size = (self.objects.length() + self.leaf_node_size - 1) /
-    self.leaf_node_size
-  let mut end = search_tree.length().to_uint64()
-  for index = level_starts.length() - 1; index > 0; index = index - 1 {
-    if level_starts[index] != end || end < level_size.to_uint64() {
-      raise @base.exception("invalid R-tree level offsets")
-    }
-    end -= level_size.to_uint64()
-    if index == 1 {
-      if end != 0UL || level_size > 1 {
-        raise @base.exception("invalid R-tree root level")
-      }
-    } else if level_size <= 1 {
-      raise @base.exception("invalid R-tree internal level")
-    }
-    level_size = (level_size + self.branching_factor - 1) /
-      self.branching_factor
-  }
-  { ..self, search_tree, level_starts, }
+  validate_rtree_levels(
+    search_tree.length(),
+    level_starts,
+    self.objects.length(),
+    self.leaf_node_size,
+    self.branching_factor,
+  )
+  let search = { ..self.search, search_tree, level_starts, }
+  { ..self, search_tree, level_starts, search, }
 }
 
 ///|
-fn[Data] StaticRTree::is_leaf(
-  self : StaticRTree[Data],
+fn validate_rtree_levels(
+  node_count : Int32,
+  level_starts : ArrayView[UInt64],
+  leaf_count : Int32,
+  leaf_node_size : Int32,
+  branching_factor : Int32,
+) -> Unit raise @base.Exception {
+  if level_starts.length() < 2 || level_starts[0] != 0UL {
+    raise @base.exception("invalid R-tree level offsets")
+  }
+  let leaf_size = leaf_node_size.to_uint64()
+  let branching_factor = branching_factor.to_uint64()
+  let mut level_size = (leaf_count.to_uint64() + leaf_size - 1UL) / leaf_size
+  let mut end = node_count.to_uint64()
+  for index = level_starts.length() - 1; index > 0; index = index - 1 {
+    if level_starts[index] != end || end < level_size {
+      raise @base.exception("invalid R-tree level offsets")
+    }
+    end -= level_size
+    if index == 1 {
+      if end != 0UL || level_size > 1UL {
+        raise @base.exception("invalid R-tree root level")
+      }
+    } else if level_size <= 1UL {
+      raise @base.exception("invalid R-tree internal level")
+    }
+    level_size = (level_size + branching_factor - 1UL) / branching_factor
+  }
+}
+
+///|
+fn[Data] RTreeSearch::is_leaf(
+  self : RTreeSearch[Data],
   index : TreeIndex,
 ) -> Bool {
   index.level == self.level_starts.length() - 2
 }
 
 ///|
-fn[Data] StaticRTree::child_indexes(
-  self : StaticRTree[Data],
+fn[Data] RTreeSearch::child_indexes(
+  self : RTreeSearch[Data],
   parent : TreeIndex,
 ) -> (Int32, Int32) {
   if self.is_leaf(parent) {
     let start = parent.offset * self.leaf_node_size
-    (start, start + self.leaf_node_size.min(self.objects.length() - start))
+    let count = self.leaf_count
+    (start, start + self.leaf_node_size.min(count - start))
   } else {
     let next_level = self.level_starts[parent.level + 1].to_int()
     let level_end = self.level_starts[parent.level + 2].to_int()
@@ -475,8 +666,8 @@ fn[Data] StaticRTree::child_indexes(
 }
 
 ///|
-fn[Data] StaticRTree::child_index(
-  self : StaticRTree[Data],
+fn[Data] RTreeSearch::child_index(
+  self : RTreeSearch[Data],
   parent : TreeIndex,
   index : Int32,
 ) -> TreeIndex {
@@ -485,10 +676,10 @@ fn[Data] StaticRTree::child_index(
 }
 
 ///|
-fn[Data : RTreeEdgeData] StaticRTree::visit_box(
-  self : StaticRTree[Data],
+fn[Data] RTreeSearch::visit_box(
+  self : RTreeSearch[Data],
   rectangle : Rectangle,
-  visit : (Data) -> Unit raise?,
+  visit : (Int32) -> Unit raise?,
 ) -> Unit raise? {
   if self.search_tree.is_empty() {
     return
@@ -513,10 +704,18 @@ fn[Data : RTreeEdgeData] StaticRTree::visit_box(
     let (start, end) = self.child_indexes(index)
     if self.is_leaf(index) {
       for child in start..<end {
-        let data = self.objects[child]
-        let (u, v) = rtree_endpoints(self.coordinates, data)
-        if rtree_segment_bounds(u, v).intersects(rectangle) {
-          visit(data)
+        let endpoints = (self.endpoints_at)(child)
+        let u = endpoints.to_int()
+        let v = (endpoints >> 32).to_int()
+        let u_lon = self.coordinates.longitude(u)
+        let v_lon = self.coordinates.longitude(v)
+        let u_lat = self.coordinates.latitude(u)
+        let v_lat = self.coordinates.latitude(v)
+        if !(u_lon.max(v_lon) < rectangle.min_lon.0 ||
+          u_lon.min(v_lon) > rectangle.max_lon.0 ||
+          u_lat.max(v_lat) < rectangle.min_lat.0 ||
+          u_lat.min(v_lat) > rectangle.max_lat.0) {
+          visit(child)
         }
       }
     } else {
@@ -536,24 +735,88 @@ pub fn[Data : RTreeEdgeData] StaticRTree::search_in_box(
   self : StaticRTree[Data],
   rectangle : Rectangle,
 ) -> Array[Data] {
+  self.search.search_in_box(rectangle)
+}
+
+///|
+pub fn[Data] RTreeSearch::search_in_box(
+  self : RTreeSearch[Data],
+  rectangle : Rectangle,
+) -> Array[Data] {
   let results = []
-  self.visit_box(rectangle, data => results.push(data))
+  self.visit_box(rectangle, index => results.push((self.data_at)(index)))
   results
 }
 
 ///|
-fn[Data : RTreeEdgeData] StaticRTree::project_onto_segment(
-  self : StaticRTree[Data],
-  query : @geo.FloatCoordinate,
-  data : Data,
+#valtype
+priv struct ProjectedRTreePoint {
+  lon : Int32
+  lat : Int32
+}
+
+///|
+fn ProjectedRTreePoint::to_coordinate(
+  self : ProjectedRTreePoint,
 ) -> @geo.Coordinate {
-  let (u, v) = rtree_endpoints(self.coordinates, data)
-  let (_, nearest) = @geo.project_point_on_segment(
-    project_rtree_coordinate(u),
-    project_rtree_coordinate(v),
-    query,
+  @geo.Coordinate::new(
+    @geo.FixedLongitude(self.lon),
+    @geo.FixedLatitude(self.lat),
   )
-  @geo.Coordinate::from_float_coordinate(nearest)
+}
+
+///|
+fn[Data] RTreeSearch::project_onto_segment(
+  self : RTreeSearch[Data],
+  query : @geo.FloatCoordinate,
+  index : Int32,
+) -> ProjectedRTreePoint {
+  let endpoints = (self.endpoints_at)(index)
+  let u = endpoints.to_int()
+  let v = (endpoints >> 32).to_int()
+  let source_lon = self.coordinates.longitude(u).to_double() /
+    @geo.COORDINATE_PRECISION
+  let target_lon = self.coordinates.longitude(v).to_double() /
+    @geo.COORDINATE_PRECISION
+  let source_lat = self.coordinates.projected_latitude(u)
+  let target_lat = self.coordinates.projected_latitude(v)
+  // Preserve the operation order and rounding of project_point_on_segment.
+  let dx = target_lon - source_lon
+  let dy = target_lat - source_lat
+  let rx = query.lon.0 - source_lon
+  let ry = query.lat.0 - source_lat
+  let unnormed_ratio = dx * rx + dy * ry
+  let squared_length = dx * dx + dy * dy
+  let (lon, lat) = if squared_length < 2.220446049250313e-16 {
+    (source_lon, source_lat)
+  } else {
+    let ratio = unnormed_ratio / squared_length
+    let clamped = if ratio > 1.0 {
+      1.0
+    } else if ratio < 0.0 {
+      0.0
+    } else {
+      ratio
+    }
+    (
+      (1.0 - clamped) * source_lon + target_lon * clamped,
+      (1.0 - clamped) * source_lat + target_lat * clamped,
+    )
+  }
+  {
+    lon: @geo.to_fixed_longitude(@geo.FloatLongitude(lon)).0,
+    lat: @geo.to_fixed_latitude(@geo.FloatLatitude(lat)).0,
+  }
+}
+
+///|
+fn ProjectedRTreePoint::squared_distance(
+  self : ProjectedRTreePoint,
+  query : @geo.Coordinate,
+) -> UInt64 {
+  let dx = query.lon.0.to_int64() - self.lon.to_int64()
+  let dy = query.lat.0.to_int64() - self.lat.to_int64()
+  (dx * dx).to_uint64() + (dy * dy).to_uint64()
 }
 
 ///|
@@ -564,23 +827,36 @@ pub fn[Data : RTreeEdgeData] StaticRTree::search_in_range(
   max_distance : Double,
   filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
 ) -> Array[CandidateSegment[Data]] raise? {
+  self.search.search_in_range(query, max_distance, filter)
+}
+
+///|
+pub fn[Data] RTreeSearch::search_in_range(
+  self : RTreeSearch[Data],
+  query : @geo.Coordinate,
+  max_distance : Double,
+  filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
+) -> Array[CandidateSegment[Data]] raise? {
   let projected = @geo.Coordinate::from_float_coordinate(
     project_rtree_coordinate(query),
   )
   let projected = @geo.FloatCoordinate::from_coordinate(projected)
   let results = []
   self.visit_box(Rectangle::expand_meters(query, max_distance), fn(
-    data,
+    index,
   ) raise? {
+    let data = (self.data_at)(index)
     let candidate = {
-      fixed_projected_coordinate: self.project_onto_segment(projected, data),
+      fixed_projected_coordinate: self
+      .project_onto_segment(projected, index)
+      .to_coordinate(),
       data,
     }
     let (forward, reverse) = filter(candidate)
     if forward || reverse {
       results.push({
         ..candidate,
-        data: Data::mask_directions(data, forward, reverse),
+        data: (self.mask_directions)(data, forward, reverse),
       })
     }
   })
@@ -590,7 +866,7 @@ pub fn[Data : RTreeEdgeData] StaticRTree::search_in_range(
 ///|
 priv enum RTreeQueueEntry {
   Node(TreeIndex)
-  Segment(Int32, @geo.Coordinate)
+  Segment(Int32, ProjectedRTreePoint)
 }
 
 ///|
@@ -615,6 +891,15 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest(
   query : @geo.Coordinate,
   max_results : Int32,
 ) -> Array[CandidateSegment[Data]] {
+  self.search.nearest(query, max_results)
+}
+
+///|
+pub fn[Data] RTreeSearch::nearest(
+  self : RTreeSearch[Data],
+  query : @geo.Coordinate,
+  max_results : Int32,
+) -> Array[CandidateSegment[Data]] {
   self.nearest_with_filter(query, _ => (true, true), (count, _) => {
     count >= max_results
   })
@@ -623,6 +908,16 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest(
 ///|
 pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
   self : StaticRTree[Data],
+  query : @geo.Coordinate,
+  filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
+  terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
+) -> Array[CandidateSegment[Data]] raise? {
+  self.search.nearest_with_filter(query, filter, terminate)
+}
+
+///|
+pub fn[Data] RTreeSearch::nearest_with_filter(
+  self : RTreeSearch[Data],
   query : @geo.Coordinate,
   filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
   terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
@@ -643,12 +938,9 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
         if self.is_leaf(index) {
           for child in start..<end {
             // Rank by the squared distance between the fixed Mercator points.
-            let nearest = self.project_onto_segment(
-              projected,
-              self.objects[child],
-            )
+            let nearest = self.project_onto_segment(projected, child)
             queue.emplace({
-              distance: @geo.squared_euclidean_distance(fixed, nearest),
+              distance: nearest.squared_distance(fixed),
               entry: Segment(child, nearest),
             })
           }
@@ -663,8 +955,11 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
         }
       }
       Segment(index, nearest) => {
-        let data = self.objects[index]
-        let candidate = { fixed_projected_coordinate: nearest, data, }
+        let data = (self.data_at)(index)
+        let candidate = {
+          fixed_projected_coordinate: nearest.to_coordinate(),
+          data,
+        }
         if terminate(results.length(), candidate) {
           break
         }
@@ -672,7 +967,7 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
         if forward || reverse {
           results.push({
             ..candidate,
-            data: Data::mask_directions(data, forward, reverse),
+            data: (self.mask_directions)(data, forward, reverse),
           })
         }
       }
@@ -737,6 +1032,7 @@ fn ArchiveWriter::write_tree_nodes(
 }
 
 ///|
+/// Writes the RAM index. Leaf records live in the separate leaf file.
 pub fn[Data] StaticRTree::write(
   self : StaticRTree[Data],
   writer : ArchiveWriter,
@@ -750,6 +1046,7 @@ pub fn[Data] StaticRTree::write(
 }
 
 ///|
+/// Loads the RAM index for the leaves already attached to this tree.
 pub fn[Data] StaticRTree::read(
   self : StaticRTree[Data],
   reader : ArchiveReader,
