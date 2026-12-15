@@ -486,16 +486,23 @@ async test "a turn profile can count and iterate obstacle lookup results" {
   let file = dir + "/profile.lua"
   let script =
     #|api_version = 4
+    #|local previous_turn
     #|return {
     #|  setup = function() return {} end,
     #|  process_turn = function(_, turn)
+    #|    if previous_turn ~= nil then assert(previous_turn == turn) end
+    #|    previous_turn = turn
     #|    local found = obstacle_map:get(turn.from, turn.via)
-    #|    assert(found:size() == 2 and #found == 2 and found[3] == nil)
-    #|    assert(obstacle_map:get(turn.via):size() == 3)
-    #|    local stops = obstacle_map:get(turn.from, turn.via, obstacle_type.stop)
-    #|    assert(stops:size() == 1 and stops[1].type == obstacle_type.stop)
-    #|    local missing = obstacle_map:get(turn.from, turn.to)
-    #|    assert(missing:size() == 0 and #missing == 0 and missing[1] == nil)
+    #|    if turn.from == 1 then
+    #|      assert(found:size() == 2 and #found == 2 and found[3] == nil)
+    #|      assert(obstacle_map:get(turn.via):size() == 3)
+    #|      local stops = obstacle_map:get(turn.from, turn.via, obstacle_type.stop)
+    #|      assert(stops:size() == 1 and stops[1].type == obstacle_type.stop)
+    #|      local missing = obstacle_map:get(turn.from, turn.to)
+    #|      assert(missing:size() == 0 and #missing == 0 and missing[1] == nil)
+    #|    else
+    #|      assert(turn.from == 9 and found:size() == 1)
+    #|    end
     #|    local duration = 0
     #|    for _, obstacle in pairs(found) do duration = duration + obstacle.duration end
     #|    for _, obstacle in ipairs(found) do duration = duration + obstacle.duration end
@@ -522,4 +529,16 @@ async test "a turn profile can count and iterate obstacle lookup results" {
   )
   environment.process_turn(turn)
   assert_eq(turn.duration, 10.0)
+  let repeated_turn = @profile_api.ExtractionTurn::from_edges(
+    9U,
+    2U,
+    3U,
+    edge,
+    edge,
+    [],
+    [],
+    false,
+  )
+  environment.process_turn(repeated_turn)
+  assert_eq(repeated_turn.duration, 14.0)
 }

@@ -461,6 +461,9 @@ priv struct EdgeWithTurnData {
 }
 
 ///|
+priv type EmitExpandedTurn = (EdgeWithTurnData, UInt32, UInt32, Bool) -> Unit raise
+
+///|
 priv struct TurnLocation {
   incoming : @model.IntersectionEdge
   outgoing : @model.IntersectionEdge
@@ -515,21 +518,17 @@ fn EdgeBasedGraphFactory::describe_turn(
   incoming : @model.IntersectionEdge,
   outgoing : @model.IntersectionEdge,
   connected_roads : @model.IntersectionView,
+  turn_position : Int32,
+  roads_on_right : Array[@profile_api.ExtractionTurnLeg],
+  roads_on_left : Array[@profile_api.ExtractionTurnLeg],
   geometries : ArrayView[@model.IntersectionEdgeGeometry],
-  warn : (@base.NodeID, Bool) -> Unit raise @base.Exception,
+  warn : (@base.NodeID, Bool) -> Unit,
 ) -> TurnLocation raise @base.Exception {
-  let turn_position = match @model.find_eid(connected_roads[:], outgoing.edge) {
-    Some(index) => index
-    None =>
-      raise @base.exception(
-        "allowed turn is missing from the intersection view",
-      )
-  }
   let angle = connected_roads[turn_position].angle
   let is_uturn = @model.getTurnDirection(angle) == @model.UTurn
   let graph = self.node_based_graph
-  let roads_on_right = []
-  let roads_on_left = []
+  roads_on_right.clear()
+  roads_on_left.clear()
   for index in 1..<connected_roads.length() {
     if index == turn_position {
       continue
@@ -607,6 +606,7 @@ fn EdgeBasedGraphFactory::generate_edge(
   to_id : @base.NodeID,
   turn : TurnLocation,
   geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  copy_roads : Bool,
 ) -> EdgeWithTurnData raise {
   let graph = self.node_based_graph
   let from = turn.incoming.node
@@ -632,42 +632,61 @@ fn EdgeBasedGraphFactory::generate_edge(
   let obstacles = @profile_api.ScriptingEnvironment::state(
       scripting_environment,
     ).obstacle_map
-  let extracted_turn = @profile_api.ExtractionTurn::new(
-    turn.angle,
-    turn.roads_on_right.length() +
+  let extracted_turn : @profile_api.ExtractionTurn = {
+    angle: 180.0 - turn.angle,
+    number_of_roads: turn.roads_on_right.length() +
     turn.roads_on_left.length() +
     (if turn.is_uturn { 1 } else { 2 }),
-    turn.is_uturn,
-    obstacles.any_for(from, via, type_filter=TrafficSignals),
-    source_annotation.is_left_hand_driving,
-    source.flags.restricted,
-    source_annotation.travel_mode,
-    source_class.is_motorway_class(),
-    source_class.is_link_class(),
-    source.flags.roundabout || source.flags.circular,
-    source_class.get_number_of_lanes().to_int(),
-    source.flags.highway_turn_classification.to_int(),
-    source.flags.access_turn_classification.to_int(),
-    (source_length / source.duration.value().to_double() * 36.0).to_int(),
-    source_class.get_priority(),
-    target.flags.restricted,
-    target_annotation.travel_mode,
-    target_class.is_motorway_class(),
-    target_class.is_link_class(),
-    target.flags.roundabout || target.flags.circular,
-    target_class.get_number_of_lanes().to_int(),
-    target.flags.highway_turn_classification.to_int(),
-    target.flags.access_turn_classification.to_int(),
-    (target_length / target.duration.value().to_double() * 36.0).to_int(),
-    target_class.get_priority(),
-    turn.source_road,
-    turn.target_road,
-    turn.roads_on_right,
-    turn.roads_on_left,
+    is_u_turn: turn.is_uturn,
+    has_traffic_light: obstacles.any_for(from, via, type_filter=TrafficSignals),
+    is_left_hand_driving: source_annotation.is_left_hand_driving,
+    source_restricted: source.flags.restricted,
+    source_mode: source_annotation.travel_mode,
+    source_is_motorway: source_class.is_motorway_class(),
+    source_is_link: source_class.is_link_class(),
+    source_is_roundabout: source.flags.roundabout || source.flags.circular,
+    source_number_of_lanes: source_class.get_number_of_lanes().to_int(),
+    source_highway_turn_classification: source.flags.highway_turn_classification.to_int(),
+    source_access_turn_classification: source.flags.access_turn_classification.to_int(),
+    source_speed: (source_length / source.duration.value().to_double() * 36.0).to_int(),
+    source_priority_class: source_class.get_priority(),
+    target_restricted: target.flags.restricted,
+    target_mode: target_annotation.travel_mode,
+    target_is_motorway: target_class.is_motorway_class(),
+    target_is_link: target_class.is_link_class(),
+    target_is_roundabout: target.flags.roundabout || target.flags.circular,
+    target_number_of_lanes: target_class.get_number_of_lanes().to_int(),
+    target_highway_turn_classification: target.flags.highway_turn_classification.to_int(),
+    target_access_turn_classification: target.flags.access_turn_classification.to_int(),
+    target_speed: (target_length / target.duration.value().to_double() * 36.0).to_int(),
+    target_priority_class: target_class.get_priority(),
     from,
     via,
-    turn.destination,
-  )
+    to: turn.destination,
+    // Via-way duplicates invoke the callback again with independent road data.
+    source_road: if copy_roads {
+      { ..turn.source_road, }
+    } else {
+      turn.source_road
+    },
+    target_road: if copy_roads {
+      { ..turn.target_road, }
+    } else {
+      turn.target_road
+    },
+    roads_on_the_right: if copy_roads {
+      turn.roads_on_right.map(road => { ..road, })
+    } else {
+      turn.roads_on_right
+    },
+    roads_on_the_left: if copy_roads {
+      turn.roads_on_left.map(road => { ..road, })
+    } else {
+      turn.roads_on_left
+    },
+    weight: 0.0,
+    duration: 0.0,
+  }
   scripting_environment.process_turn(extracted_turn)
   let weight = turn_penalty(extracted_turn.weight * weight_multiplier)
   let duration = turn_penalty(extracted_turn.duration * 10.0)
@@ -835,10 +854,95 @@ priv struct TurnExpansion {
 }
 
 ///|
-priv struct ExpansionChecksum {
-  checksum : @ds.ConnectivityChecksum
+priv struct ExpansionRangeResult {
   byte_count : Int64
   incoming_edges : Int32
+}
+
+///|
+priv struct ExpansionScratch {
+  incoming_edges : Array[@model.IntersectionEdge]
+  outgoing_edges : Array[@model.IntersectionEdge]
+  view_geometries : Array[@model.IntersectionEdgeGeometry]
+  connected_positions : Array[Int32]
+  roads_on_right : Array[@profile_api.ExtractionTurnLeg]
+  roads_on_left : Array[@profile_api.ExtractionTurnLeg]
+}
+
+///|
+fn ExpansionScratch::new() -> Self {
+  {
+    incoming_edges: [],
+    outgoing_edges: [],
+    view_geometries: [],
+    connected_positions: [],
+    roads_on_right: [],
+    roads_on_left: [],
+  }
+}
+
+///|
+fn fill_incoming_edges(
+  graph : @model.NodeBasedDynamicGraph,
+  intersection : @base.NodeID,
+  result : Array[@model.IntersectionEdge],
+) -> Unit {
+  result.clear()
+  for
+    outgoing in graph.begin_edges(intersection)..<graph.end_edges(intersection) {
+    let edge = outgoing.reinterpret_as_uint()
+    let from = @model.get_target(graph, edge)
+    let incoming = @model.find_edge(graph, from, intersection)
+    if incoming != @base.SPECIAL_EDGEID &&
+      !@model.get_edge_data(graph, incoming).reversed {
+      result.push({ node: from, edge: incoming, })
+    }
+  }
+  result.sort()
+}
+
+///|
+fn fill_outgoing_edges(
+  graph : @model.NodeBasedDynamicGraph,
+  intersection : @base.NodeID,
+  result : Array[@model.IntersectionEdge],
+) -> Unit {
+  result.clear()
+  for
+    outgoing in graph.begin_edges(intersection)..<graph.end_edges(intersection) {
+    result.push({ node: intersection, edge: outgoing.reinterpret_as_uint(), })
+  }
+  result.sort()
+}
+
+///|
+fn fill_view_geometries(
+  graph : @model.NodeBasedDynamicGraph,
+  intersection : @base.NodeID,
+  geometries : Array[@model.IntersectionEdgeGeometry],
+  result : Array[@model.IntersectionEdgeGeometry],
+) -> Unit {
+  // Build the same geometry list as get_connected_roads_for_edge_geometries.
+  result.clear()
+  result.append(geometries)
+  for geometry in geometries {
+    let remote = graph.get_target(geometry.eid)
+    result.push({
+      eid: graph.find_edge(remote, intersection),
+      initial_bearing: @geo.reverse(geometry.initial_bearing),
+      perceived_bearing: @geo.reverse(geometry.perceived_bearing),
+      segment_length: geometry.segment_length,
+    })
+  }
+  result.sort_by(compare_geometry_eid)
+}
+
+///|
+fn compare_geometry_eid(
+  lhs : @model.IntersectionEdgeGeometry,
+  rhs : @model.IntersectionEdgeGeometry,
+) -> Int32 {
+  lhs.eid.compare(rhs.eid)
 }
 
 ///|
@@ -847,24 +951,39 @@ fn EdgeBasedGraphFactory::expand_turn_range(
   expansion : TurnExpansion,
   first : Int32,
   end : Int32,
-  emit : (EdgeWithTurnData, @model.NodeBasedTurn, Bool) -> Unit raise,
-  warn : (@base.NodeID, Bool) -> Unit raise @base.Exception,
-) -> ExpansionChecksum raise {
+  scratch : ExpansionScratch,
+  checksum : @ds.ConnectivityChecksum,
+  immutable_turn_inputs : Bool,
+  emit : EmitExpandedTurn,
+  warn : (@base.NodeID, Bool) -> Unit,
+) -> ExpansionRangeResult raise {
   let graph = self.node_based_graph
-  let checksum = @ds.ConnectivityChecksum::new()
+  let {
+    incoming_edges,
+    outgoing_edges,
+    view_geometries,
+    connected_positions,
+    roads_on_right,
+    roads_on_left,
+  } = scratch
+  let coordinates = self.coordinates[:]
+  let has_duplicates = expansion.duplicate_start != expansion.ebn_count
+  let no_duplicates : Array[UInt64] = []
   let mut node_based_edge_count = 0
   let mut checksum_bytes = 0L
   for index in first..<end {
     let intersection = index.reinterpret_as_uint()
-    let incoming_edges = @intersection.get_incoming_edges(graph, intersection)
-    let outgoing_edges = @intersection.get_outgoing_edges(graph, intersection)
+    let first_outgoing = graph.begin_edges(intersection)
+    fill_incoming_edges(graph, intersection, incoming_edges)
+    fill_outgoing_edges(graph, intersection, outgoing_edges)
     let (geometries, merged) = @intersection.get_intersection_geometries(
       graph,
       self.compressed_edges,
-      self.coordinates[:],
+      coordinates,
       expansion.detector,
       intersection,
     )
+    let geometry_view = geometries[:]
     checksum.process_byte(incoming_edges.length().to_byte())
     checksum.process_byte(outgoing_edges.length().to_byte())
     node_based_edge_count += incoming_edges.length()
@@ -872,56 +991,114 @@ fn EdgeBasedGraphFactory::expand_turn_range(
       outgoing_edges.length().to_int64()
     // The next intersection (or the end of the chunk) pads the last byte.
     checksum_bytes += 2L + (turn_bits + 7L) / 8L
+    if immutable_turn_inputs && !incoming_edges.is_empty() {
+      fill_view_geometries(graph, intersection, geometries, view_geometries)
+    }
+    let outgoing_view = outgoing_edges[:]
+    let merged_view = merged[:]
+    connected_positions.resize(outgoing_edges.length(), -1)
+    let mut reuse_turn_permissions = immutable_turn_inputs
+    for outgoing in outgoing_edges {
+      let flags = graph.get_edge_data(outgoing.edge).flags
+      if flags.roundabout || flags.circular {
+        reuse_turn_permissions = false
+        break
+      }
+    }
     for incoming in incoming_edges {
       let source = self.nbe_to_ebn[incoming.edge.reinterpret_as_int()]
-      let connected = @intersection.get_connected_roads_for_edge_geometries(
-        graph,
-        self.node_data_container,
-        expansion.node_restriction_map,
-        expansion.obstacles,
-        expansion.turn_lanes,
-        incoming,
-        geometries[:],
-        merged[:],
-      )
-      let duplicates = expansion.way_restriction_map.duplicated_node_ids(
-        incoming.node,
-        intersection,
-      )
-      for outgoing in outgoing_edges {
-        let allowed = @intersection.is_turn_allowed(
+      let connected = if immutable_turn_inputs {
+        @intersection.convert_to_intersection_view(
           graph,
           self.node_data_container,
           expansion.node_restriction_map,
           expansion.obstacles,
-          geometries[:],
+          view_geometries[:],
           expansion.turn_lanes,
           incoming,
-          outgoing,
+          outgoing_view,
+          merged_view,
         )
+      } else {
+        @intersection.get_connected_roads_for_edge_geometries(
+          graph,
+          self.node_data_container,
+          expansion.node_restriction_map,
+          expansion.obstacles,
+          expansion.turn_lanes,
+          incoming,
+          geometry_view,
+          merged_view,
+        )
+      }
+      connected_positions.fill(-1)
+      // A U-turn can occur twice in the view. Keep its first position.
+      for i = connected.length() - 1; i >= 0; i = i - 1 {
+        let offset = connected[i].eid.reinterpret_as_int() - first_outgoing
+        if offset >= 0 && offset < connected_positions.length() {
+          connected_positions[offset] = i
+        }
+      }
+      let duplicates = if has_duplicates {
+        expansion.way_restriction_map.duplicated_node_ids(
+          incoming.node,
+          intersection,
+        )
+      } else {
+        no_duplicates
+      }
+      for offset, outgoing in outgoing_edges {
+        let position = connected_positions[offset]
+        // The view already checked every exit. Only roundabouts can depend
+        // on the difference between the original and view geometry lists.
+        let allowed = if reuse_turn_permissions && position >= 0 {
+          connected[position].entry_allowed
+        } else {
+          @intersection.is_turn_allowed(
+            graph,
+            self.node_data_container,
+            expansion.node_restriction_map,
+            expansion.obstacles,
+            geometry_view,
+            expansion.turn_lanes,
+            incoming,
+            outgoing,
+          )
+        }
         checksum.process_bit(allowed)
         if !allowed {
           continue
         }
+        guard position >= 0 else {
+          raise @base.exception(
+            "allowed turn is missing from the intersection view",
+          )
+        }
+        let turn_roads_on_right = if immutable_turn_inputs {
+          roads_on_right
+        } else {
+          []
+        }
+        let turn_roads_on_left = if immutable_turn_inputs {
+          roads_on_left
+        } else {
+          []
+        }
         let turn = self.describe_turn(
-          incoming,
-          outgoing,
-          connected,
-          geometries[:],
-          warn,
+          incoming, outgoing, connected, position, turn_roads_on_right, turn_roads_on_left,
+          geometry_view, warn,
         )
         let normal_target = self.nbe_to_ebn[outgoing.edge.reinterpret_as_int()]
-        let target = expansion.way_restriction_map.remap_if_restriction_start(
-          normal_target,
-          incoming.node,
-          intersection,
-          turn.destination,
-          expansion.ebn_count,
-        )
-        let node_turn : @model.NodeBasedTurn = {
-          from: incoming.node,
-          via: intersection,
-          to: turn.destination,
+        let target = if has_duplicates {
+          expansion.way_restriction_map.remap_if_restriction_start(
+            normal_target,
+            incoming.node,
+            intersection,
+            turn.destination,
+            expansion.ebn_count,
+          )
+        } else {
+          normal_target
         }
         emit(
           self.generate_edge(
@@ -930,9 +1107,11 @@ fn EdgeBasedGraphFactory::expand_turn_range(
             source,
             target,
             turn,
-            geometries[:],
+            geometry_view,
+            !duplicates.is_empty(),
           ),
-          node_turn,
+          incoming.node,
+          turn.destination,
           false,
         )
 
@@ -965,20 +1144,18 @@ fn EdgeBasedGraphFactory::expand_turn_range(
               from_id,
               via_target,
               turn,
-              geometries[:],
+              geometry_view,
+              true,
             ),
-            node_turn,
+            incoming.node,
+            turn.destination,
             true,
           )
         }
       }
     }
   }
-  {
-    checksum,
-    byte_count: checksum_bytes,
-    incoming_edges: node_based_edge_count,
-  }
+  { byte_count: checksum_bytes, incoming_edges: node_based_edge_count, }
 }
 
 ///|
@@ -989,20 +1166,21 @@ fn EdgeBasedGraphFactory::collect_turn(
   conditional_restriction_map : @restriction_graph.ConditionalRestrictionMap,
   unresolved_turns : @hashset.HashSet[@model.NodeBasedTurn],
   data : EdgeWithTurnData,
-  node_turn : @model.NodeBasedTurn,
+  from : UInt32,
+  to : UInt32,
   delayed : Bool,
 ) -> Unit raise {
   let source = data.edge.source
   let target = data.edge.target
-  let location = self.coordinates[node_turn.via.reinterpret_as_int()]
+  let via = data.index.via_id
+  let location = self.coordinates[via.reinterpret_as_int()]
   if delayed {
     turns.delayed.push(data)
     let duplicate = (source - expansion.duplicate_start).to_uint64()
-    if expansion.way_restriction_map.is_restricted(duplicate, node_turn.to) {
+    if expansion.way_restriction_map.is_restricted(duplicate, to) {
       for
         restriction in expansion.way_restriction_map.get_restrictions(
-          duplicate,
-          node_turn.to,
+          duplicate, to,
         ) {
         turns.add_conditional(source, target, location, restriction)
       }
@@ -1010,16 +1188,15 @@ fn EdgeBasedGraphFactory::collect_turn(
   } else {
     self.transfer_turn(turns, data)
     for
-      restriction in conditional_restriction_map.restrictions_to(
-        node_turn.from,
-        node_turn.via,
-        node_turn.to,
-      ) {
+      restriction in conditional_restriction_map.restrictions_to(from, via, to) {
       turns.add_conditional(source, target, location, restriction)
     }
   }
-  if unresolved_turns.contains(node_turn) {
-    append_to_group(turns.maneuver_turns, node_turn, (source, target))
+  if !unresolved_turns.is_empty() {
+    let node_turn : @model.NodeBasedTurn = { from, via, to, }
+    if unresolved_turns.contains(node_turn) {
+      append_to_group(turns.maneuver_turns, node_turn, (source, target))
+    }
   }
 }
 
@@ -1103,10 +1280,10 @@ fn EdgeBasedGraphFactory::generate_edge_expanded_edges(
     node_count,
     workers,
     progress,
-    (data, node_turn, delayed) => {
+    (data, from, to, delayed) => {
       self.collect_turn(
-        turns, expansion, conditional_restriction_map, unresolved_turns, data, node_turn,
-        delayed,
+        turns, expansion, conditional_restriction_map, unresolved_turns, data, from,
+        to, delayed,
       )
     },
   )

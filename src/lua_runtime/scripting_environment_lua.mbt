@@ -28,7 +28,12 @@ pub(all) struct LuaScriptingContext {
   mut last_location_point : @profile_api.PointT
   mut last_location_indexes : Array[Int32]
   priv mut objects : LuaObjects?
-  priv mut turn_binding : @lua.UserType[@profile_api.ExtractionTurn]?
+  priv mut turn_binding : @lua.UserType[@ref.Ref[@profile_api.ExtractionTurn]]?
+  priv mut turn_argument : @lua.Value?
+  priv mut turn_reference : @ref.Ref[@profile_api.ExtractionTurn]?
+  priv legacy_turn_arguments : Array[@lua.Value]
+  priv turn_arguments : Array[@lua.Value]
+  priv profile_turn_arguments : Array[@lua.Value]
   priv mut block_obstacles : Array[(Int64, @osm_ext.Obstacle)]?
   priv mut checked_car_profile : Bool
   priv owner_pid : Int32
@@ -63,6 +68,11 @@ pub fn LuaScriptingContext::new(
     last_location_indexes: [],
     objects: None,
     turn_binding: None,
+    turn_argument: None,
+    turn_reference: None,
+    legacy_turn_arguments: [Nil],
+    turn_arguments: [Nil],
+    profile_turn_arguments: [Nil, Nil],
     block_obstacles: None,
     checked_car_profile: false,
     owner_pid: @sys.shm_process_id(),
@@ -668,8 +678,9 @@ pub fn Sol2ScriptingEnvironment::process_turn(
   if ctx.api_version == 0 {
     if ctx.has_turn_penalty_function {
       if turn.number_of_roads > 2 {
+        ctx.legacy_turn_arguments[0] = Float(turn.angle)
         let penalty = ctx
-          .call(ctx.turn_function, [Float(turn.angle)])
+          .call(ctx.turn_function, ctx.legacy_turn_arguments)
           .get(0)
           .unwrap_or(Nil)
         let duration : Double = @lua.FromLua::from_lua(penalty) catch {
@@ -688,13 +699,33 @@ pub fn Sol2ScriptingEnvironment::process_turn(
     }
     turn.weight = turn.duration
   } else if ctx.has_turn_penalty_function && ctx.turn_binding is Some(binding) {
-    let value = binding.wrap(turn)
-    let args : Array[@lua.Value] = if ctx.api_version >= 2 {
-      [Table(ctx.profile_table), value]
-    } else {
-      [value]
+    let reference = match ctx.turn_reference {
+      Some(reference) => {
+        reference.val = turn
+        reference
+      }
+      None => {
+        let reference : @ref.Ref[@profile_api.ExtractionTurn] = { val: turn, }
+        ctx.turn_reference = Some(reference)
+        reference
+      }
     }
-    ignore(ctx.call(ctx.turn_function, args))
+    let value = match ctx.turn_argument {
+      Some(value) => value
+      None => {
+        let value = binding.wrap(reference)
+        ctx.turn_argument = Some(value)
+        value
+      }
+    }
+    if ctx.api_version >= 2 {
+      ctx.profile_turn_arguments[0] = Table(ctx.profile_table)
+      ctx.profile_turn_arguments[1] = value
+      ignore(ctx.call(ctx.turn_function, ctx.profile_turn_arguments))
+    } else {
+      ctx.turn_arguments[0] = value
+      ignore(ctx.call(ctx.turn_function, ctx.turn_arguments))
+    }
     if ctx.properties.fallback_to_duration {
       turn.weight = turn.duration
     } else if ctx.api_version >= 2 {

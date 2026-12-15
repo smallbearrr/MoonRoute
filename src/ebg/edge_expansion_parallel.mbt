@@ -33,7 +33,8 @@ const TURN_WARNING_SIZE : Int32 = 12
 fn export_turn(
   writer : @buffer.Buffer,
   data : EdgeWithTurnData,
-  turn : @model.NodeBasedTurn,
+  from : UInt32,
+  to : UInt32,
   delayed : Bool,
 ) -> Unit {
   writer.write_int_le(if delayed { 1 } else { 0 })
@@ -46,10 +47,10 @@ fn export_turn(
   writer.write_uint_le(data.index.to_id)
   writer.write_int16_le(data.weight.value())
   writer.write_int16_le(data.duration.value())
-  writer.write_uint_le(turn.from)
-  writer.write_uint_le(turn.to)
+  writer.write_uint_le(from)
+  writer.write_uint_le(to)
   // The turn index and the uncompressed turn share the intersection ID.
-  writer.write_uint_le(turn.via)
+  writer.write_uint_le(data.index.via_id)
 }
 
 ///|
@@ -154,7 +155,7 @@ fn plan_expansion_chunks(
 fn EdgeBasedGraphFactory::import_turns(
   self : Self,
   records : Bytes,
-  emit : (EdgeWithTurnData, @model.NodeBasedTurn, Bool) -> Unit raise,
+  emit : EmitExpandedTurn,
 ) -> Unit raise {
   for start = 0; start < records.length(); {
     let remaining = records.length() - start
@@ -211,11 +212,8 @@ fn EdgeBasedGraphFactory::import_turns(
           ),
         ),
       },
-      {
-        from: records.unsafe_read_uint32_le(start + 36),
-        via,
-        to: records.unsafe_read_uint32_le(start + 40),
-      },
+      records.unsafe_read_uint32_le(start + 36),
+      records.unsafe_read_uint32_le(start + 40),
       kind == 1U,
     )
     continue start + EXPANDED_TURN_SIZE
@@ -229,29 +227,45 @@ fn EdgeBasedGraphFactory::expand_turn_ranges(
   node_count : Int32,
   workers : UInt32,
   progress : @base.Percent,
-  emit : (EdgeWithTurnData, @model.NodeBasedTurn, Bool) -> Unit raise,
+  emit : EmitExpandedTurn,
 ) -> Int32 raise {
   let parent_pid = @sys.shm_process_id()
   let mut incoming_edges = 0
+  let scratch = ExpansionScratch::new()
+  let warn = (node, is_uturn) => self.log_uturn_warning(node, is_uturn)
+  let immutable_turn_inputs = expansion.scripting_environment.turn_processing_is_pure()
   fn do_sequential(first : Int32, last : Int32) -> Unit raise {
-    let result = self.expand_turn_range(expansion, first, last, emit, (
-      node,
-      is_uturn,
-    ) => self.log_uturn_warning(node, is_uturn))
+    let checksum = @ds.ConnectivityChecksum::new()
+    let result = self.expand_turn_range(
+      expansion, first, last, scratch, checksum, immutable_turn_inputs, emit, warn,
+    )
     incoming_edges += result.incoming_edges
-    self.connectivity_checksum = result.checksum.update_checksum(
+    self.connectivity_checksum = checksum.update_checksum(
       self.connectivity_checksum,
     )
   }
   guard node_count > 1 &&
     workers > 1U &&
     parent_pid > 0 &&
-    expansion.scripting_environment.turn_processing_is_pure() else {
+    immutable_turn_inputs else {
+    let checksum = @ds.ConnectivityChecksum::new()
     for first = 0; first < node_count; {
       let end = first + (node_count - first).min(INTERSECTIONS_PER_CHUNK)
-      do_sequential(first, end)
+      if immutable_turn_inputs {
+        let result = self.expand_turn_range(
+          expansion, first, end, scratch, checksum, true, emit, warn,
+        )
+        incoming_edges += result.incoming_edges
+      } else {
+        do_sequential(first, end)
+      }
       progress.print_addition((end - first).reinterpret_as_uint())
       continue end
+    }
+    if immutable_turn_inputs {
+      self.connectivity_checksum = checksum.update_checksum(
+        self.connectivity_checksum,
+      )
     }
     return incoming_edges
   }
@@ -352,15 +366,24 @@ fn EdgeBasedGraphFactory::write_expansion_batch(
       return
     }
     let writer = @buffer.Buffer()
+    let scratch = ExpansionScratch::new()
+    let emit : EmitExpandedTurn = (data, from, to, delayed) => {
+      export_turn(writer, data, from, to, delayed)
+    }
+    let warn = (node, is_uturn) => export_turn_warning(writer, node, is_uturn)
     for slot in start..<end.min(chunks.length()) {
       let chunk = chunks[slot]
       writer.reset()
+      let checksum = @ds.ConnectivityChecksum::new()
       let result = self.expand_turn_range(
         expansion,
         chunk.first,
         chunk.end,
-        (data, turn, delayed) => export_turn(writer, data, turn, delayed),
-        (node, is_uturn) => export_turn_warning(writer, node, is_uturn),
+        scratch,
+        checksum,
+        true,
+        emit,
+        warn,
       ) catch {
         _ => continue
       }
@@ -368,7 +391,7 @@ fn EdgeBasedGraphFactory::write_expansion_batch(
       shared.set_int(slot, result.incoming_edges, offset=4)
       shared.set_int(
         slot,
-        result.checksum.update_checksum(0U).reinterpret_as_int(),
+        checksum.update_checksum(0U).reinterpret_as_int(),
         offset=8,
       )
       shared.set_int64(slot, result.byte_count, offset=12)
