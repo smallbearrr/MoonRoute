@@ -9,3 +9,7 @@ import {
   "smallbearrr/moonroute/lib/sys",
   "moonbitlang/core/math",
 }
+
+options(
+  targets: { "recursive_bisection_workers_native_wbtest.mbt": [ "native" ] },
+)

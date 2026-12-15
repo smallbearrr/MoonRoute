@@ -1,31 +1,54 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/partitioner/inertial_flow.hpp, src/partitioner/inertial_flow.cpp
 
 ///|
+priv struct InertialFlowScratch {
+  projections : FixedArray[Double]
+  ids : Array[Int32]
+  sources : SourceSinkNodes
+  sinks : SourceSinkNodes
+  flow : DinicWorkspace
+}
+
+///|
+fn InertialFlowScratch::new(node_count : Int32) -> Self {
+  {
+    projections: FixedArray::make(node_count, 0.0),
+    ids: Array::makei(node_count, id => id),
+    sources: SourceSinkNodes::new(node_count),
+    sinks: SourceSinkNodes::new(node_count),
+    flow: DinicWorkspace::new(node_count),
+  }
+}
+
+///|
 fn inertial_flow_terminals(
   view : BisectionGraphView,
   ratio : Double,
   slope : Double,
+  scratch : InertialFlowScratch,
 ) -> (SourceSinkNodes, SourceSinkNodes) {
   let nodes = view.nodes()
   let node_count = nodes.length()
   let terminal_count = (ratio * node_count.to_double()).to_int()
   let latitude_weight = 1.0 - slope.abs()
-  let projections = FixedArray::makei(node_count, id => {
+  for id in 0..<node_count {
     let coordinate = nodes[id].value.coordinate
-    slope * coordinate.lon.0.to_double() +
-    latitude_weight * coordinate.lat.0.to_double()
+    scratch.projections[id] = slope * coordinate.lon.0.to_double() +
+      latitude_weight * coordinate.lat.0.to_double()
+    scratch.ids[id] = id
+  }
+  reorder_first_last(scratch.ids, terminal_count, (left, right) => {
+    scratch.projections[left] < scratch.projections[right]
   })
-  let ids = Array::makei(node_count, id => id)
-  reorder_first_last(ids, terminal_count, (left, right) => {
-    projections[left] < projections[right]
-  })
-  let sources = SourceSinkNodes::new(node_count)
-  let sinks = SourceSinkNodes::new(node_count)
+  let sources = scratch.sources
+  let sinks = scratch.sinks
+  sources.clear()
+  sinks.clear()
   for index in 0..<terminal_count {
-    sources.insert(ids[index].reinterpret_as_uint())
+    sources.insert(scratch.ids[index].reinterpret_as_uint())
   }
   for index in (node_count - terminal_count)..<node_count {
-    sinks.insert(ids[index].reinterpret_as_uint())
+    sinks.insert(scratch.ids[index].reinterpret_as_uint())
   }
   (sources, sinks)
 }
@@ -62,35 +85,24 @@ pub fn compute_inertial_flow_cut(
   }
   let mut parallel = false
   if shared is Some(output) {
-    try {
-      @sys.fork_join(num_slopes, output, workers=worker_count, (
-        start,
-        end,
-        output,
-      ) => {
-        for round in start..<end {
-          let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
-          let cut = inertial_cut_for_slope(view, source_sink_rate, slope)
-          output.set_int(round, cut.num_nodes_source)
-          output.set_int(round, cut.num_edges, offset=4)
-          for index, flag in cut.flags {
-            output.set_int(
-              round,
-              if flag {
-                1
-              } else {
-                0
-              },
-              offset=8 + index * 4,
-            )
-          }
+    parallel = @sys.spmd_run(worker_count, (worker, _barrier) => {
+      let start = num_slopes * worker / worker_count
+      let end = num_slopes * (worker + 1) / worker_count
+      let scratch = InertialFlowScratch::new(node_count)
+      for round in start..<end {
+        let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
+        let cut = inertial_cut_for_slope(view, source_sink_rate, slope, scratch)
+        output.set_int(round, cut.num_nodes_source)
+        output.set_int(round, cut.num_edges, offset=4)
+        for index, flag in cut.flags {
+          output.set_int(round, if flag { 1 } else { 0 }, offset=8 + index * 4)
         }
-      })
-      parallel = true
-    } catch {
-      _ => ()
+      }
+    }) catch {
+      _ => false
     }
   }
+  let sequential_scratch = InertialFlowScratch::new(node_count)
   for round in 0..<num_slopes {
     let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
     let cut = if parallel && shared is Some(output) {
@@ -103,10 +115,13 @@ pub fn compute_inertial_flow_cut(
         }
         { num_nodes_source, num_edges, flags, }
       } catch {
-        _ => inertial_cut_for_slope(view, source_sink_rate, slope)
+        _ =>
+          inertial_cut_for_slope(
+            view, source_sink_rate, slope, sequential_scratch,
+          )
       }
     } else {
-      inertial_cut_for_slope(view, source_sink_rate, slope)
+      inertial_cut_for_slope(view, source_sink_rate, slope, sequential_scratch)
     }
     let bigger_side = cut.num_nodes_source.max(
       node_count - cut.num_nodes_source,
@@ -141,7 +156,10 @@ fn inertial_cut_for_slope(
   view : BisectionGraphView,
   source_sink_rate : Double,
   slope : Double,
+  scratch : InertialFlowScratch,
 ) -> MinCut {
-  let (sources, sinks) = inertial_flow_terminals(view, source_sink_rate, slope)
-  DinicMaxFlow::new().call(view, sources, sinks)
+  let (sources, sinks) = inertial_flow_terminals(
+    view, source_sink_rate, slope, scratch,
+  )
+  dinic_call_with_workspace(view, sources, sinks, scratch.flow)
 }

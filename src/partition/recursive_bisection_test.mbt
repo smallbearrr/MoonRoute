@@ -62,7 +62,8 @@ test "unit_tests/partitioner/recursive_bisection.cpp::recursive_bisection/dividi
   )
   let result = bisection.bisection_ids()
 
-  for workers in [2, 8] {
+  let result_bytes = recursive_bisection_ids_bytes(result)
+  for workers in [1, 2, 8] {
     let parallel_graph = @partition.make_bisection_graph(
       coordinates,
       @partition.adapt_to_bisection_edge(edges),
@@ -76,7 +77,9 @@ test "unit_tests/partitioner/recursive_bisection.cpp::recursive_bisection/dividi
       1,
       workers~,
     )
-    assert_eq(parallel_bisection.bisection_ids().to_owned(), result.to_owned())
+    let parallel_ids = parallel_bisection.bisection_ids()
+    assert_eq(parallel_ids.to_owned(), result.to_owned())
+    assert_eq(recursive_bisection_ids_bytes(parallel_ids), result_bytes)
   }
 
   for cell in 0..<4 {
@@ -93,6 +96,19 @@ test "unit_tests/partitioner/recursive_bisection.cpp::recursive_bisection/dividi
       )
     }
   }
+}
+
+///|
+fn recursive_bisection_ids_bytes(
+  ids : ArrayView[@base.BisectionID],
+) -> Array[Byte] {
+  let bytes : Array[Byte] = []
+  for id in ids {
+    for shift in 0..<4 {
+      bytes.push(((id >> (shift * 8)) & 255U).to_byte())
+    }
+  }
+  bytes
 }
 
 ///|
