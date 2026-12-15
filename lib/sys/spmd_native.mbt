@@ -26,6 +26,19 @@ extern "c" fn spmd_barrier_aborted(storage : Int64) -> Bool = "moonroute_spmd_ab
 extern "c" fn spmd_kill_worker(pid : Int32) = "moonroute_spmd_kill_worker"
 
 ///|
+extern "c" fn spmd_cpu_time_microseconds_native() -> Int64 = "moonroute_spmd_cpu_time_microseconds"
+
+///|
+fn spmd_cpu_time_backend() -> Int64? {
+  let value = spmd_cpu_time_microseconds_native()
+  if value < 0L {
+    None
+  } else {
+    Some(value)
+  }
+}
+
+///|
 fn spmd_worker_count_backend(requested : Int32) -> Int32 {
   if requested > 1 && fork_join_can_fork() {
     requested

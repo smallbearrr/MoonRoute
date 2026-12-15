@@ -49,3 +49,10 @@ pub fn spmd_run(
 pub fn spmd_worker_count(requested : Int32) -> Int32 {
   spmd_worker_count_backend(requested)
 }
+
+///|
+/// Returns user and system CPU time used by this process and its completed
+/// child processes, when the native platform exposes that information.
+pub fn spmd_cpu_time_microseconds() -> Int64? {
+  spmd_cpu_time_backend()
+}

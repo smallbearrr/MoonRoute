@@ -99,33 +99,32 @@ fn contract_node(
 ) -> Unit {
   let first = graph.begin_edges(node)
   let end = graph.end_edges(node)
-  let slots = graph.slots
   for in_index in first..<end {
-    let source = slots.targets[in_index]
+    let incoming = graph.get_edge_data(in_index.reinterpret_as_uint())
+    let source = graph.get_target(in_index.reinterpret_as_uint())
     if source == node {
       continue
     }
     if simulation {
       stats.edges_deleted_count += 1
-      stats.original_edges_deleted_count += slots.original_edges[in_index].reinterpret_as_int()
+      stats.original_edges_deleted_count += incoming.original_edges.reinterpret_as_int()
     }
-    if (slots.flags[in_index] & BACKWARD_FLAG) == 0 {
+    if !incoming.backward {
       continue
     }
 
-    let source_weight = slots.weights[in_index]
+    let source_weight = incoming.weight.value()
     heap.clear()
     let mut target_count = 0
     let mut max_weight = 0
     for out_index in first..<end {
-      let target = slots.targets[out_index]
-      if (slots.flags[out_index] & FORWARD_FLAG) == 0 ||
-        target == node ||
-        heap.was_inserted(target) {
+      let outgoing = graph.get_edge_data(out_index.reinterpret_as_uint())
+      let target = graph.get_target(out_index.reinterpret_as_uint())
+      if !outgoing.forward || target == node || heap.was_inserted(target) {
         continue
       }
       heap.insert(target, @base.invalid_edge_weight, true)
-      max_weight = max_weight.max(source_weight + slots.weights[out_index])
+      max_weight = max_weight.max(source_weight + outgoing.weight.value())
       target_count += 1
     }
     search(
@@ -143,14 +142,14 @@ fn contract_node(
       node,
     )
     for out_index in first..<end {
-      let target = slots.targets[out_index]
-      if (slots.flags[out_index] & FORWARD_FLAG) == 0 || target == node {
+      let outgoing = graph.get_edge_data(out_index.reinterpret_as_uint())
+      let target = graph.get_target(out_index.reinterpret_as_uint())
+      if !outgoing.forward || target == node {
         continue
       }
-      let through = source_weight + slots.weights[out_index]
+      let through = source_weight + outgoing.weight.value()
       if through < heap.get_key(target).value() {
-        let original_edges = slots.original_edges[in_index] +
-          slots.original_edges[out_index]
+        let original_edges = incoming.original_edges + outgoing.original_edges
         if simulation {
           let multiplier = if target == source { 1 } else { 2 }
           stats.edges_added_count += multiplier
@@ -160,10 +159,10 @@ fn contract_node(
           let data = ContractorEdgeData::new(
             @base.to_alias(through),
             @base.to_alias(
-              slots.durations[in_index] + slots.durations[out_index],
+              incoming.duration.value() + outgoing.duration.value(),
             ),
             @base.to_alias(
-              slots.distances[in_index] + slots.distances[out_index],
+              incoming.distance.value() + outgoing.distance.value(),
             ),
             original_edges,
             node,
@@ -272,7 +271,8 @@ priv struct Contraction {
   graph : ContractorGraph
   node_data : ContractorNodeData
   remaining : Array[@base.NodeID]
-  graph_index : Int32
+  mut priorities_to_update : Array[@base.NodeID]
+  mut did_parallel_round : Bool
   heap : ContractorHeap
   target_core : Int32
   progress_log : @base.UnbufferedLog
@@ -289,7 +289,6 @@ fn Contraction::new(
   is_core : Array[Bool],
   is_contractible : Array[Bool],
   core_factor : Double,
-  graph_index~ : Int32 = 0,
 ) -> Contraction {
   let count = graph.get_number_of_nodes()
   let node_data = ContractorNodeData::{
@@ -317,7 +316,8 @@ fn Contraction::new(
     graph,
     node_data,
     remaining,
-    graph_index,
+    priorities_to_update: remaining.copy(),
+    did_parallel_round: false,
     heap: make_contractor_heap(),
     target_core,
     progress_log,
@@ -372,14 +372,11 @@ fn Contraction::compact_if_needed(
   }
 }
 
-// Each graph copy applies the collected shortcuts in the same order.
-
 ///|
 fn Contraction::apply_round(
   self : Contraction,
   independent : Array[@base.NodeID],
   inserted : Array[ContractorEdge],
-  report_progress~ : Bool = true,
 ) -> Unit raise @base.Exception {
   let { graph, node_data, remaining, target_core, .. } = self
   for node in independent {
@@ -414,6 +411,7 @@ fn Contraction::apply_round(
     if found >= 0 {
       if edge.data.weight.value() < slots.weights[found] {
         slots.store_data(found, edge.data)
+        graph.mark_node_dirty(edge.source)
         self.updated += 1
       } else {
         self.dropped += 1
@@ -424,9 +422,7 @@ fn Contraction::apply_round(
     }
   }
   self.contracted += independent.length().reinterpret_as_uint()
-  if report_progress {
-    self.progress.print_status(self.contracted)
-  }
+  self.progress.print_status(self.contracted)
 }
 
 ///|
@@ -462,7 +458,10 @@ fn Contraction::update_neighbours(
 }
 
 ///|
-fn Contraction::finish(self : Contraction, priority_time : Double) -> Unit {
+fn Contraction::finish(
+  self : Contraction,
+  priority_time : Double,
+) -> Unit raise @base.Exception {
   self.progress_log.flush()
   let renumber_timer = @bench.monotonic_clock_start()
   self.graph.compact()
@@ -485,7 +484,7 @@ fn run_contractions(
   contractions : Array[Contraction],
   workers : Int32,
   edge_list_compaction_threshold : UInt64,
-  after_replay~ : (Int32) -> Unit = _ => (),
+  after_worker_phase~ : (Int32) -> Unit raise = _ => (),
   on_worker_failure~ : () -> Unit = () => (),
 ) -> Unit raise @base.Exception {
   if workers <= 1 {
@@ -496,51 +495,48 @@ fn run_contractions(
   let count = contractions.fold(init=0, (largest, contraction) => {
     largest.max(contraction.remaining.length())
   })
-  let process_count = @sys.spmd_worker_count(workers.min(count))
+  let process_count = @sys.spmd_worker_count(
+    workers.min(count).min(SPMD_MAX_WORKERS),
+  )
   if process_count > 1 {
-    let capacity = (SPMD_HEADER_BYTES.to_int64() + count.to_int64() * 8L).max(
-      SPMD_SHARED_BYTES.to_int64(),
-    )
+    let capacity = (count.to_int64() * 4L).max(SPMD_SHARED_BYTES.to_int64())
     if capacity <= @int.MAX_VALUE.to_int64() {
       let shared = Some(@sys.ForkJoinBuffer::new(1, capacity.to_int())) catch {
         _ => None
       }
       if shared is Some(shared) {
         defer (shared.close() catch { _ => () })
-        let mut ran = false
-        let succeeded = @sys.spmd_run(process_count, (worker, barrier) => {
-          let context = SpmdContractionContext::{
-            barrier,
-            shared,
-            capacity: capacity.to_int(),
-            workers: process_count,
-            contractions,
-            failed: false,
-          }
-          if worker == 0 {
-            ran = true
-            run_contractions_inner(
-              contractions,
-              process_count,
-              edge_list_compaction_threshold,
-              Some(context),
-            )
-            if !context.failed {
-              ignore(spmd_stop(context))
+        let mut enabled = true
+        for contraction in contractions {
+          if enabled {
+            contraction.graph.enable_shared() catch {
+              _ => enabled = false
             }
-          } else {
-            spmd_contraction_worker_loop(worker, context, after_replay)
           }
-        }) catch {
-          @base.Exception(_) as error => raise error
-          error => raise @base.exception("SPMD contraction failed: \{error}")
         }
-        if !succeeded {
-          on_worker_failure()
+        if !enabled {
+          for contraction in contractions {
+            ignore(contraction.graph.disable_shared() catch { _ => () })
+          }
+          return run_contractions_sequential(
+            contractions, 1, edge_list_compaction_threshold,
+          )
         }
-        if ran {
-          return
+        defer (for contraction in contractions {
+          ignore(contraction.graph.disable_shared() catch { _ => () })
+        })
+        let context = SpmdContractionContext::{
+          shared,
+          capacity: capacity.to_int(),
+          workers: process_count,
+          failed: false,
+          after_worker_phase,
+          on_worker_failure,
         }
+        run_contractions_inner(
+          contractions, process_count, edge_list_compaction_threshold, context,
+        )
+        return
       }
     }
   }
@@ -583,6 +579,10 @@ fn run_contractions_sequential(
         continue
       }
       contraction.apply_round(independent, inserted)
+      if contraction.did_parallel_round {
+        contraction.graph.sync_shared()
+        contraction.graph.disable_shared()
+      }
       if contraction.remaining.length() > contraction.target_core {
         let nodes = contraction.update_neighbours(independent, workers)
         if !nodes.is_empty() {
@@ -605,17 +605,10 @@ fn run_contractions_inner(
   contractions : Array[Contraction],
   workers : Int32,
   edge_list_compaction_threshold : UInt64,
-  spmd_context : SpmdContractionContext?,
+  context : SpmdContractionContext,
 ) -> Unit raise @base.Exception {
   @base.Log::new(LogInfo).write("initializing node priorities...").flush()
   let priority_timer = @bench.monotonic_clock_start()
-  for contraction in contractions {
-    update_round_priorities(
-      { contraction, nodes: contraction.remaining, },
-      spmd_context,
-    )
-  }
-  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
   let active = []
   for contraction in contractions {
     contraction.report_plan()
@@ -626,42 +619,51 @@ fn run_contractions_inner(
   while !active.is_empty() {
     let next = []
     for contraction in active {
-      let compacted = contraction.graph.slot_count.to_uint64() >=
-        edge_list_compaction_threshold
       contraction.compact_if_needed(edge_list_compaction_threshold)
-      if spmd_context is Some(context) && !context.failed && compacted {
-        context.failed = !spmd_publish_compact(context, contraction.graph_index)
-      }
-      let (independent, inserted) = match spmd_context {
-        Some(context) if !context.failed =>
-          spmd_collect_round(context, contraction)
-        _ => contract_round_serial(contraction)
+      let (independent, inserted) = if context.failed {
+        update_priorities_serial({
+          contraction,
+          nodes: contraction.priorities_to_update,
+        })
+        contraction.priorities_to_update.clear()
+        contract_round_serial(contraction)
+      } else {
+        let (independent, inserted, succeeded) = spmd_contract_round(
+          context, contraction,
+        )
+        if !succeeded {
+          context.failed = true
+          (context.on_worker_failure)()
+        }
+        (independent, inserted)
       }
       if independent.is_empty() {
         continue
       }
-      if spmd_context is Some(context) && !context.failed {
-        spmd_apply_round(context, contraction, independent, inserted)
-      } else {
-        contraction.apply_round(independent, inserted)
+      contraction.apply_round(independent, inserted)
+      if contraction.did_parallel_round {
+        contraction.graph.disable_shared()
       }
       if contraction.remaining.length() > contraction.target_core {
-        let use_workers = match spmd_context {
-          Some(context) => !context.failed
-          None => false
-        }
         let nodes = contraction.update_neighbours(
           independent,
-          workers,
-          collect_only=use_workers,
+          if context.failed {
+            1
+          } else {
+            workers
+          },
+          collect_only=!context.failed,
         )
-        update_round_priorities({ contraction, nodes, }, spmd_context)
+        contraction.priorities_to_update = nodes
         next.push(contraction)
+      } else {
+        contraction.priorities_to_update.clear()
       }
     }
     active.clear()
     active.append(next)
   }
+  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
   for contraction in contractions {
     contraction.finish(priority_time)
   }

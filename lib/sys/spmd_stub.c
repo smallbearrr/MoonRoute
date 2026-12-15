@@ -6,6 +6,7 @@
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <sys/resource.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -23,6 +24,23 @@ struct spmd_barrier {
   _Atomic int32_t aborted;
   pid_t children[];
 };
+
+static int64_t usage_microseconds(struct rusage usage) {
+  return (int64_t)usage.ru_utime.tv_sec * 1000000 +
+         (int64_t)usage.ru_utime.tv_usec +
+         (int64_t)usage.ru_stime.tv_sec * 1000000 +
+         (int64_t)usage.ru_stime.tv_usec;
+}
+
+MOONBIT_FFI_EXPORT
+int64_t moonroute_spmd_cpu_time_microseconds(void) {
+  struct rusage self_usage;
+  struct rusage child_usage;
+  if (getrusage(RUSAGE_SELF, &self_usage) != 0 ||
+      getrusage(RUSAGE_CHILDREN, &child_usage) != 0)
+    return -1;
+  return usage_microseconds(self_usage) + usage_microseconds(child_usage);
+}
 
 static size_t barrier_size(int32_t participants) {
   return sizeof(struct spmd_barrier) + (size_t)(participants - 1) * sizeof(pid_t);

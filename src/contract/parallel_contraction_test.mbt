@@ -38,17 +38,36 @@ test "round contraction is identical with 1, 2, 8 and 32 workers" {
   let node_count = 32_768U
   let baseline = parallel_test_graph(node_count)
   let timer = @bench.monotonic_clock_start()
+  let baseline_cpu_start = @sys.spmd_cpu_time_microseconds()
   let expected_core = @contract.contract_graph(baseline, workers=1)
   let elapsed = @bench.monotonic_clock_end(timer) / 1000.0
+  let baseline_cpu = match baseline_cpu_start {
+    Some(start) => @sys.spmd_cpu_time_microseconds().map(end => end - start)
+    None => None
+  }
   println("contraction of \{node_count} nodes with 1 worker took \{elapsed} ms")
   for workers in [2, 8, 32] {
     let graph = parallel_test_graph(node_count)
     let timer = @bench.monotonic_clock_start()
+    let cpu_start = @sys.spmd_cpu_time_microseconds()
     let core = @contract.contract_graph(graph, workers~)
     let elapsed = @bench.monotonic_clock_end(timer) / 1000.0
+    let cpu_used = match cpu_start {
+      Some(start) => @sys.spmd_cpu_time_microseconds().map(end => end - start)
+      None => None
+    }
     println(
       "contraction of \{node_count} nodes with \{workers} workers took \{elapsed} ms",
     )
+    match (baseline_cpu, cpu_used) {
+      (Some(baseline_cpu), Some(cpu_used)) => {
+        println(
+          "CPU time with \{workers} requested workers was \{cpu_used} us vs \{baseline_cpu} us with one worker (\{(cpu_used.to_double() / baseline_cpu.to_double()) * 100.0}%)",
+        )
+        assert_true(cpu_used * 2L <= baseline_cpu * 3L)
+      }
+      _ => ()
+    }
     assert_true(core == expected_core)
     assert_eq(graph.get_number_of_edges(), baseline.get_number_of_edges())
     for node in 0U..<node_count {

@@ -122,6 +122,8 @@ pub fn signal_routing_worker(Int32, signal? : Int32, force? : Bool) -> Bool
 
 pub fn sleep_millis(Int32) -> Unit
 
+pub fn spmd_cpu_time_microseconds() -> Int64?
+
 pub fn spmd_run(Int32, (Int32, SpmdBarrier) -> Unit raise) -> Bool raise
 
 pub fn spmd_worker_count(Int32) -> Int32
