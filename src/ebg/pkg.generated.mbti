@@ -2,6 +2,7 @@
 package "smallbearrr/moonroute/src/ebg"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/hashset",
   "moonbitlang/core/ref",
   "smallbearrr/moonroute/src/base",

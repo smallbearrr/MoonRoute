@@ -2,6 +2,7 @@
 package "smallbearrr/moonroute/src/mld_data"
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/ref",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",

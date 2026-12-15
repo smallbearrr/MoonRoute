@@ -1,10 +1,15 @@
 import {
+  "moonbitlang/core/buffer",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/io",
   "moonbitlang/core/encoding/utf8",
 }
+
+import {
+  "moonbitlang/core/bench",
+} for "test"
 
 import {
   "smallbearrr/moonroute/lib/sys",

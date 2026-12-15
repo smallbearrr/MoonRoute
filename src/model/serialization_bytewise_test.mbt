@@ -1,6 +1,120 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/serialization.hpp
 
 ///|
+fn[T : @io.Bytewise] assert_buffer_encoding_roundtrip(value : T) -> Unit raise {
+  let buffer = @buffer.Buffer()
+  @io.Bytewise::encode(value, buffer, Some(T::byte_width()))
+  let encoded = buffer.to_bytes()
+  let previous = @io.Bytewise::to_bytes(value)
+  assert_eq(encoded, previous)
+  let decoded : T = @io.Bytewise::from_bytes(encoded[:])
+  assert_eq(@io.Bytewise::to_bytes(decoded), previous)
+}
+
+///|
+test "fixed records encode into a shared buffer with unchanged bytes" {
+  assert_buffer_encoding_roundtrip(@model.TurnInstruction::new(17, 6))
+  assert_buffer_encoding_roundtrip(@model.TurnBearing::TurnBearing(value=73.0))
+  assert_buffer_encoding_roundtrip(@model.AreaPolygonSegment::{
+    u: 1U,
+    v: 2U,
+    vertices_offset: 3U,
+    num_vertices: 4U,
+    rings_offset: 5U,
+    num_rings: 6U,
+    walking_speed: 7.5,
+  })
+  assert_buffer_encoding_roundtrip(@model.EdgeBasedNode::{
+    geometry_id: @base.GeometryID::new(0xffffffffU, false),
+    component_id: { id: 0xffffffffU, is_tiny: false, },
+    annotation_id: 0xffffffffU,
+    segregated: false,
+  })
+  let entry_class = @model.EntryClass::EntryClass()
+  ignore(entry_class.activate(3U))
+  ignore(entry_class.activate(63U))
+  assert_buffer_encoding_roundtrip(entry_class)
+  assert_buffer_encoding_roundtrip(@model.LaneTupleIdPair::{
+    first: { lanes_in_turn: 2, first_lane_from_the_right: 3, },
+    second: 0x4567,
+  })
+  assert_buffer_encoding_roundtrip(
+    @model.EdgeBasedEdge::with_values(
+      3U,
+      4U,
+      5U,
+      @base.to_alias(-6),
+      @base.to_alias(-8),
+      @base.to_alias(7.5F),
+      true,
+      false,
+    ),
+  )
+  assert_buffer_encoding_roundtrip(@model.StorageManeuverOverride::{
+    node_sequence_offset_begin: 1U,
+    node_sequence_offset_end: 2U,
+    start_node: 3U,
+    instruction_node: 4U,
+    override_type: 5,
+    direction: 6,
+  })
+  assert_buffer_encoding_roundtrip(
+    @model.QueryNode::new(
+      @geo.FixedLongitude(-7),
+      @geo.FixedLatitude(8),
+      @base.to_alias(9UL),
+    ),
+  )
+  assert_buffer_encoding_roundtrip(@model.NBGToEBG::{
+    u: 10U,
+    v: 11U,
+    forward_ebg_node: 12U,
+    backward_ebg_node: 13U,
+  })
+  assert_buffer_encoding_roundtrip(@model.CompressedNodeBasedGraphEdge::{
+    source: 14U,
+    target: 15U,
+  })
+  assert_buffer_encoding_roundtrip(
+    @model.NodeBasedEdge::with_values(
+      1U,
+      2U,
+      @base.to_alias(-3),
+      @base.to_alias(4),
+      @base.to_alias(5.5),
+      @base.GeometryID::new(6U, true),
+      7U,
+      @model.NodeBasedEdgeClassification::with_values(
+        true,
+        false,
+        true,
+        false,
+        true,
+        false,
+        true,
+        @model.RoadClassification::with_values(true, false, true, 9, 3),
+        10,
+        11,
+      ),
+    ),
+  )
+  assert_buffer_encoding_roundtrip(@model.NodeBasedEdgeAnnotation::{
+    string_view_id: 1U,
+    lane_description_id: 2,
+    classes: 3,
+    travel_mode: 4,
+    is_left_hand_driving: true,
+  })
+  let sources = @model.Datasources::new()
+  sources.set_source_name(2, "buffer")
+  assert_buffer_encoding_roundtrip(sources)
+  let properties = @model.ProfileProperties::new()
+  properties.set_weight_name("distance")
+  properties.set_class_name(0, "toll")
+  assert_buffer_encoding_roundtrip(properties)
+}
+
+///|
 test "ProfileProperties Bytewise layout and field round trip" {
   let properties : @model.ProfileProperties = {
     traffic_signal_penalty: 137,

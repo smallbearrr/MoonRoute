@@ -13,6 +13,18 @@ pub impl @io.Bytewise for TurnInstruction with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for TurnInstruction with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 1)
+  let type_bits = value.type_.to_int() & 0x1f
+  let modifier_bits = value.direction_modifier.to_int() << 5
+  target.write_byte((type_bits | modifier_bits).to_byte())
+}
+
+///|
 pub impl @io.Bytewise for TurnInstruction with fn from_bytes(bytes) {
   if bytes.length() != 1 {
     raise @base.exception("invalid turn instruction width")
@@ -32,6 +44,16 @@ pub impl @io.Bytewise for TurnBearing with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for TurnBearing with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 1)
+  target.write_byte(value.bearing)
+}
+
+///|
 pub impl @io.Bytewise for TurnBearing with fn from_bytes(bytes) {
   if bytes.length() != 1 {
     raise @base.exception("invalid turn bearing width")
@@ -47,6 +69,18 @@ fn[T : @io.Bytewise] write_serialized_array(
 ) -> Unit raise {
   writer.write_element_count64(name, values.length().to_uint64())
   writer.write_from(name, values)
+}
+
+///|
+fn check_serialized_width(
+  expected_width : Int32?,
+  actual_width : Int32,
+) -> Unit raise {
+  match expected_width {
+    Some(width) if width != actual_width =>
+      raise @base.exception("invalid serialized width")
+    _ => ()
+  }
 }
 
 ///|

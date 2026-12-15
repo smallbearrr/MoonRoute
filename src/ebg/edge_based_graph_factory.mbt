@@ -23,14 +23,27 @@ pub impl @io.Bytewise for TurnIndexBlock with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for TurnIndexBlock with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  if expected_width is Some(width) && width != 12 {
+    raise @base.exception("invalid serialized width")
+  }
+  target.write_uint_le(value.from_id)
+  target.write_uint_le(value.via_id)
+  target.write_uint_le(value.to_id)
+}
+
+///|
 pub impl @io.Bytewise for TurnIndexBlock with fn from_bytes(bytes) {
   if bytes.length() != 12 {
     raise @base.exception("invalid turn index block width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let from_id = reader.read_into()
-  let via_id = reader.read_into()
-  let to_id = reader.read_into()
+  let from_id = bytes.unsafe_read_uint32_le(0)
+  let via_id = bytes.unsafe_read_uint32_le(4)
+  let to_id = bytes.unsafe_read_uint32_le(8)
   { from_id, via_id, to_id, }
 }
 

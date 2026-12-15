@@ -30,6 +30,24 @@ pub impl @io.Bytewise for EdgeBasedNode with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for EdgeBasedNode with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 12)
+  let geometry = (value.geometry_id.id & 0x7fffffffU) |
+    (if value.geometry_id.forward { 1U << 31 } else { 0U })
+  let component = (value.component_id.id & 0x7fffffffU) |
+    (if value.component_id.is_tiny { 1U << 31 } else { 0U })
+  let annotation = (value.annotation_id & 0x7fffffffU) |
+    (if value.segregated { 1U << 31 } else { 0U })
+  target.write_uint_le(geometry)
+  target.write_uint_le(component)
+  target.write_uint_le(annotation)
+}
+
+///|
 pub impl @io.Bytewise for EdgeBasedNode with fn from_bytes(bytes) {
   if bytes.length() != 12 {
     raise @base.exception("invalid edge-based node width")
@@ -74,6 +92,24 @@ pub impl @io.Bytewise for Datasources with fn to_bytes(value) {
     bytes[1020 + offset] = byte
   }
   Bytes::from_array(bytes)
+}
+
+///|
+pub impl @io.Bytewise for Datasources with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 66048)
+  for id in 0..<255 {
+    target.write_uint_le(value.lengths[id])
+  }
+  for byte in value.names {
+    target.write_byte(byte)
+  }
+  target.write_byte(0)
+  target.write_byte(0)
+  target.write_byte(0)
 }
 
 ///|
@@ -151,6 +187,48 @@ pub impl @io.Bytewise for ProfileProperties with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for ProfileProperties with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 2112)
+  target.write_int_le(value.traffic_signal_penalty)
+  target.write_int_le(value.u_turn_penalty)
+  target.write_double_le(value.max_speed_for_map_matching)
+  target.write_double_le(value.max_collapse_distance)
+  target.write_byte(bool_to_byte(value.continue_straight_at_waypoint))
+  target.write_byte(bool_to_byte(value.use_turn_restrictions))
+  target.write_byte(bool_to_byte(value.left_hand_driving))
+  target.write_byte(bool_to_byte(value.fallback_to_duration))
+  write_profile_name_to_buffer(
+    target,
+    value.weight_name,
+    MAX_WEIGHT_NAME_LENGTH,
+  )
+  for index in 0..<7 {
+    write_profile_name_to_buffer(
+      target,
+      value.class_names[index],
+      MAX_CLASS_NAME_LENGTH,
+    )
+  }
+  for byte in value.excludable_classes {
+    target.write_byte(byte)
+  }
+  target.write_byte(0)
+  target.write_uint_le(value.weight_precision)
+  target.write_byte(bool_to_byte(value.force_split_edges))
+  target.write_byte(bool_to_byte(value.call_tagless_node_function))
+  target.write_byte(bool_to_byte(value.area_emit_visibility_graph))
+  for _ in 0..<5 {
+    target.write_byte(0)
+  }
+  target.write_double_le(value.area_walking_speed)
+  target.write_double_le(value.area_simplify_threshold)
+}
+
+///|
 pub impl @io.Bytewise for ProfileProperties with fn from_bytes(bytes) {
   if bytes.length() != 2112 {
     raise @base.exception("invalid profile properties width")
@@ -201,6 +279,19 @@ fn write_profile_name(
   let count = profile_name_end(encoded[:max_bytes.min(encoded.length())])
   for index in 0..<count {
     destination[offset + index] = encoded[index]
+  }
+}
+
+///|
+fn write_profile_name_to_buffer(
+  destination : @buffer.Buffer,
+  name : String,
+  max_bytes : Int32,
+) -> Unit {
+  let encoded = @utf8.encode(name)
+  let count = profile_name_end(encoded[:max_bytes.min(encoded.length())])
+  for index in 0..<(max_bytes + 1) {
+    destination.write_byte(if index < count { encoded[index] } else { 0 })
   }
 }
 
@@ -261,6 +352,21 @@ pub impl @io.Bytewise for NodeBasedEdgeAnnotation with fn to_bytes(value) {
   bytes[7] = (value.travel_mode & 15) |
     (bool_to_byte(value.is_left_hand_driving) << 4)
   Bytes::from_array(bytes)
+}
+
+///|
+pub impl @io.Bytewise for NodeBasedEdgeAnnotation with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 8)
+  target.write_uint_le(value.string_view_id)
+  target.write_uint16_le(value.lane_description_id)
+  target.write_byte(value.classes)
+  target.write_byte(
+    (value.travel_mode & 15) | (bool_to_byte(value.is_left_hand_driving) << 4),
+  )
 }
 
 ///|
