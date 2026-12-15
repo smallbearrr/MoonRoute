@@ -19,6 +19,15 @@ pub fn SourceSinkNodes::new(node_count : Int32) -> Self {
 }
 
 ///|
+fn SourceSinkNodes::clear(self : SourceSinkNodes) -> Unit {
+  for index in 0..<self.members.length() {
+    self.members[index] = false
+  }
+  self.ordered.clear()
+  self.invalid = false
+}
+
+///|
 pub fn SourceSinkNodes::insert(
   self : SourceSinkNodes,
   node : @base.NodeID,
@@ -80,6 +89,13 @@ fn FlowNeighbors::new(node_count : Int32) -> Self {
 }
 
 ///|
+fn FlowNeighbors::clear(self : FlowNeighbors) -> Unit {
+  for index in 0..<self.bits.length() {
+    self.bits[index] = 0UL
+  }
+}
+
+///|
 fn FlowNeighbors::contains(self : FlowNeighbors, node : @base.NodeID) -> Bool {
   let index = node.reinterpret_as_int()
   (self.bits[index / 64] & (1UL << (index % 64))) != 0UL
@@ -105,6 +121,30 @@ fn FlowNeighbors::remove(self : FlowNeighbors, node : @base.NodeID) -> Bool {
 
 ///|
 type FlowEdges = FixedArray[FlowNeighbors?]
+
+///|
+priv struct DinicWorkspace {
+  flow : FlowEdges
+  levels : LevelGraph
+  queue : Array[@base.NodeID]
+  border_sources : Array[@base.NodeID]
+  border_sinks : Array[@base.NodeID]
+  path : Array[@base.NodeID]
+  stack : Array[DinicSearchFrame]
+}
+
+///|
+fn DinicWorkspace::new(node_count : Int32) -> Self {
+  {
+    flow: FixedArray::make(node_count, None),
+    levels: FixedArray::make(node_count, INVALID_LEVEL),
+    queue: [],
+    border_sources: [],
+    border_sinks: [],
+    path: [],
+    stack: [],
+  }
+}
 
 ///|
 pub fn DinicMaxFlow::new() -> DinicMaxFlow {
@@ -137,15 +177,41 @@ pub fn DinicMaxFlow::call(
   source_nodes : SourceSinkNodes,
   sink_nodes : SourceSinkNodes,
 ) -> MinCut {
-  let border_sources = border_nodes(view, source_nodes)
-  let border_sinks = border_nodes(view, sink_nodes)
-  let flow : FlowEdges = FixedArray::make(view.number_of_nodes(), None)
+  dinic_call_with_workspace(
+    view,
+    source_nodes,
+    sink_nodes,
+    DinicWorkspace::new(view.number_of_nodes()),
+  )
+}
+
+///|
+fn dinic_call_with_workspace(
+  view : BisectionGraphView,
+  source_nodes : SourceSinkNodes,
+  sink_nodes : SourceSinkNodes,
+  workspace : DinicWorkspace,
+) -> MinCut {
+  for index in 0..<workspace.flow.length() {
+    match workspace.flow[index] {
+      Some(neighbors) => neighbors.clear()
+      None => ()
+    }
+  }
+  border_nodes(view, source_nodes, workspace.border_sources)
+  border_nodes(view, sink_nodes, workspace.border_sinks)
   let mut flow_value = 0
   for ;; {
     let levels = compute_level_graph(
-      view, border_sources, source_nodes, sink_nodes, flow,
+      view,
+      workspace.border_sources,
+      source_nodes,
+      sink_nodes,
+      workspace.flow,
+      workspace.levels,
+      workspace.queue,
     )
-    if !border_sinks.any(node => {
+    if !workspace.border_sinks.any(node => {
         levels[node.reinterpret_as_int()] != INVALID_LEVEL
       }) {
       // Interior source nodes may never have been visited by the search.
@@ -154,7 +220,15 @@ pub fn DinicMaxFlow::call(
       }
       return make_cut(levels, flow_value)
     }
-    flow_value += blocking_flow(flow, levels, view, source_nodes, border_sinks)
+    flow_value += blocking_flow(
+      workspace.flow,
+      levels,
+      view,
+      source_nodes,
+      workspace.border_sinks,
+      workspace.path,
+      workspace.stack,
+    )
   }
 }
 
@@ -162,17 +236,21 @@ pub fn DinicMaxFlow::call(
 fn border_nodes(
   view : BisectionGraphView,
   terminals : SourceSinkNodes,
-) -> Array[@base.NodeID] {
-  let border : Array[@base.NodeID] = []
+  border : Array[@base.NodeID],
+) -> Unit {
+  border.clear()
   for node in terminals.ordered {
-    for edge in view.edges(node) {
-      if !terminals.contains(edge.value.target) {
+    let first_edge = view.begin_edges(node)
+    let end_edge = view.end_edges(node)
+    for edge_id in first_edge..<end_edge {
+      if !terminals.contains(
+          view.edge(edge_id.reinterpret_as_uint()).value.target,
+        ) {
         border.push(node)
         break
       }
     }
   }
-  border
 }
 
 ///|
@@ -207,14 +285,18 @@ fn compute_level_graph(
   source_nodes : SourceSinkNodes,
   sink_nodes : SourceSinkNodes,
   flow : FlowEdges,
+  levels : LevelGraph,
+  queue : Array[@base.NodeID],
 ) -> LevelGraph {
-  let levels = FixedArray::make(view.number_of_nodes(), INVALID_LEVEL)
-  let queue : Array[@base.NodeID] = []
+  for index in 0..<levels.length() {
+    levels[index] = INVALID_LEVEL
+  }
+  queue.clear()
   for source in border_sources {
     levels[source.reinterpret_as_int()] = 0
     queue.push(source)
-    for edge in view.edges(source) {
-      let target = edge.value.target
+    for edge_id in view.begin_edges(source)..<view.end_edges(source) {
+      let target = view.edge(edge_id.reinterpret_as_uint()).value.target
       if source_nodes.contains(target) {
         levels[target.reinterpret_as_int()] = 0
       }
@@ -227,8 +309,8 @@ fn compute_level_graph(
       continue
     }
     let next_level = levels[node.reinterpret_as_int()] + 1
-    for edge in view.edges(node) {
-      let target = edge.value.target
+    for edge_id in view.begin_edges(node)..<view.end_edges(node) {
+      let target = view.edge(edge_id.reinterpret_as_uint()).value.target
       if !edge_has_flow(flow, node, target) &&
         levels[target.reinterpret_as_int()] > next_level {
         levels[target.reinterpret_as_int()] = next_level
@@ -246,6 +328,8 @@ fn blocking_flow(
   view : BisectionGraphView,
   source_nodes : SourceSinkNodes,
   border_sinks : Array[@base.NodeID],
+  path : Array[@base.NodeID],
+  stack : Array[DinicSearchFrame],
 ) -> Int32 {
   let mut flow_increase = 0
   for sink in border_sinks {
@@ -253,7 +337,7 @@ fn blocking_flow(
       continue
     }
     for ;; {
-      let path = get_augmenting_path(levels, sink, view, flow, source_nodes)
+      get_augmenting_path(levels, sink, view, flow, source_nodes, path, stack)
       if path.is_empty() {
         break
       }
@@ -282,8 +366,8 @@ fn blocking_flow(
 
 ///|
 priv struct DinicSearchFrame {
-  edges : ArrayView[EdgeT[BisectionEdge]]
   mut next_edge : Int32
+  end_edge : Int32
 }
 
 ///|
@@ -293,23 +377,28 @@ fn get_augmenting_path(
   view : BisectionGraphView,
   flow : FlowEdges,
   source_nodes : SourceSinkNodes,
-) -> Array[@base.NodeID] {
+  path : Array[@base.NodeID],
+  stack : Array[DinicSearchFrame],
+) -> Unit {
   // Search from the sink along descending levels. Keep a cursor per node
   // so backtracking resumes at the next edge in adjacency order.
-  let path = [sink]
-  let stack : Array[DinicSearchFrame] = [
-    { edges: view.edges(sink), next_edge: 0, },
-  ]
+  path.clear()
+  stack.clear()
+  path.push(sink)
+  stack.push({
+    next_edge: view.begin_edges(sink),
+    end_edge: view.end_edges(sink),
+  })
   while stack.last() is Some(frame) {
     let node = path[path.length() - 1]
-    if frame.next_edge == frame.edges.length() {
+    if frame.next_edge == frame.end_edge {
       levels[node.reinterpret_as_int()] = INVALID_LEVEL
       ignore(path.pop())
       ignore(stack.pop())
       continue
     }
 
-    let target = frame.edges[frame.next_edge].value.target
+    let target = view.edge(frame.next_edge.reinterpret_as_uint()).value.target
     frame.next_edge += 1
     if !edge_has_flow(flow, target, node) &&
       levels[target.reinterpret_as_int()] + 1 ==
@@ -317,10 +406,12 @@ fn get_augmenting_path(
       path.push(target)
       if source_nodes.contains(target) {
         path.rev_in_place()
-        return path
+        return
       }
-      stack.push({ edges: view.edges(target), next_edge: 0, })
+      stack.push({
+        next_edge: view.begin_edges(target),
+        end_edge: view.end_edges(target),
+      })
     }
   }
-  path
 }
