@@ -1,6 +1,22 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/customizer/cell_metric.hpp
 
 ///|
+test "cell data buffer encoding preserves its fixed archive bytes" {
+  let value = @mld_data.CellData::new()
+  value.value_offset = 0x0102030405060708UL
+  value.source_boundary_offset = 0x1112131415161718UL
+  value.destination_boundary_offset = 0x2122232425262728UL
+  value.num_source_nodes = 0x31323334U
+  value.num_destination_nodes = 0x41424344U
+  let buffer = @buffer.Buffer()
+  @io.Bytewise::encode(value, buffer, Some(32))
+  let bytes = buffer.to_bytes()
+  assert_eq(bytes, @io.Bytewise::to_bytes(value))
+  let decoded : @mld_data.CellData = @io.Bytewise::from_bytes(bytes[:])
+  assert_eq(@io.Bytewise::to_bytes(decoded), bytes)
+}
+
+///|
 test "owning cell metrics copy vectors at construction and replacement" {
   let weights = @base.Vector::new(data=[@base.to_alias(10)])
   let durations = @base.Vector::new(data=[@base.to_alias(11)])

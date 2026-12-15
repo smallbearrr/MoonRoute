@@ -52,6 +52,18 @@ pub impl @io.Bytewise for CellData with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for CellData with fn encode(value, target, expected_width) {
+  if expected_width is Some(width) && width != 32 {
+    raise @base.exception("invalid serialized width")
+  }
+  target.write_uint64_le(value.value_offset)
+  target.write_uint64_le(value.source_boundary_offset)
+  target.write_uint64_le(value.destination_boundary_offset)
+  target.write_uint_le(value.num_source_nodes)
+  target.write_uint_le(value.num_destination_nodes)
+}
+
+///|
 pub impl @io.Bytewise for CellData with fn from_bytes(bytes) {
   if bytes.length() != 32 {
     raise @base.exception("invalid cell data width")

@@ -19,19 +19,34 @@ pub impl @io.Bytewise for AreaPolygonSegment with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for AreaPolygonSegment with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 32)
+  target.write_uint_le(value.u)
+  target.write_uint_le(value.v)
+  target.write_uint_le(value.vertices_offset)
+  target.write_uint_le(value.num_vertices)
+  target.write_uint_le(value.rings_offset)
+  target.write_uint_le(value.num_rings)
+  target.write_double_le(value.walking_speed)
+}
+
+///|
 pub impl @io.Bytewise for AreaPolygonSegment with fn from_bytes(bytes) {
   if bytes.length() != 32 {
     raise @base.exception("invalid open area width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
   {
-    u: reader.read_into(),
-    v: reader.read_into(),
-    vertices_offset: reader.read_into(),
-    num_vertices: reader.read_into(),
-    rings_offset: reader.read_into(),
-    num_rings: reader.read_into(),
-    walking_speed: reader.read_into(),
+    u: bytes.unsafe_read_uint32_le(0),
+    v: bytes.unsafe_read_uint32_le(4),
+    vertices_offset: bytes.unsafe_read_uint32_le(8),
+    num_vertices: bytes.unsafe_read_uint32_le(12),
+    rings_offset: bytes.unsafe_read_uint32_le(16),
+    num_rings: bytes.unsafe_read_uint32_le(20),
+    walking_speed: bytes.unsafe_read_uint64_le(24).reinterpret_as_double(),
   }
 }
 
@@ -55,12 +70,25 @@ pub impl @io.Bytewise for FileCoordinate with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for FileCoordinate with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 8)
+  target.write_int_le(value.lon)
+  target.write_int_le(value.lat)
+}
+
+///|
 pub impl @io.Bytewise for FileCoordinate with fn from_bytes(bytes) {
   if bytes.length() != 8 {
     raise @base.exception("invalid coordinate width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  { lon: reader.read_into(), lat: reader.read_into(), }
+  {
+    lon: bytes.unsafe_read_uint32_le(0).reinterpret_as_int(),
+    lat: bytes.unsafe_read_uint32_le(4).reinterpret_as_int(),
+  }
 }
 
 ///|
@@ -262,11 +290,21 @@ pub impl @io.Bytewise for EntryClass with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for EntryClass with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 8)
+  target.write_uint64_le(value.enabled_entries_flags)
+}
+
+///|
 pub impl @io.Bytewise for EntryClass with fn from_bytes(bytes) {
   if bytes.length() != 8 {
     raise @base.exception("invalid entry class width")
   }
-  { enabled_entries_flags: @io.Bytewise::from_bytes(bytes), }
+  { enabled_entries_flags: bytes.unsafe_read_uint64_le(0), }
 }
 
 ///|
@@ -284,17 +322,25 @@ pub impl @io.Bytewise for LaneTupleIdPair with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for LaneTupleIdPair with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 4)
+  target.write_byte(value.first.lanes_in_turn)
+  target.write_byte(value.first.first_lane_from_the_right)
+  target.write_uint16_le(value.second)
+}
+
+///|
 pub impl @io.Bytewise for LaneTupleIdPair with fn from_bytes(bytes) {
   if bytes.length() != 4 {
     raise @base.exception("invalid lane tuple width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
   {
-    first: {
-      lanes_in_turn: reader.read_into(),
-      first_lane_from_the_right: reader.read_into(),
-    },
-    second: reader.read_into(),
+    first: { lanes_in_turn: bytes[0], first_lane_from_the_right: bytes[1], },
+    second: bytes.unsafe_read_uint16_le(2),
   }
 }
 
@@ -319,17 +365,38 @@ pub impl @io.Bytewise for EdgeBasedEdge with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for EdgeBasedEdge with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 24)
+  target.write_uint_le(value.source)
+  target.write_uint_le(value.target)
+  target.write_uint_le(value.data.turn_id)
+  target.write_int_le(value.data.weight.value())
+  target.write_float_le(value.data.distance.value())
+  let duration = value.data.duration.value().reinterpret_as_uint() & 0x3fffffffU
+  let flags = (if value.data.forward { 1U << 30 } else { 0U }) |
+    (if value.data.backward { 1U << 31 } else { 0U })
+  target.write_uint_le(duration | flags)
+}
+
+///|
 pub impl @io.Bytewise for EdgeBasedEdge with fn from_bytes(bytes) {
   if bytes.length() != 24 {
     raise @base.exception("invalid edge-based edge width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let source = reader.read_into()
-  let target = reader.read_into()
-  let turn_id = reader.read_into()
-  let weight = @base.to_alias(reader.read_into())
-  let distance = @base.to_alias(reader.read_into())
-  let packed = reader.read_into()
+  let source = bytes.unsafe_read_uint32_le(0)
+  let target = bytes.unsafe_read_uint32_le(4)
+  let turn_id = bytes.unsafe_read_uint32_le(8)
+  let weight = @base.to_alias(
+    bytes.unsafe_read_uint32_le(12).reinterpret_as_int(),
+  )
+  let distance = @base.to_alias(
+    Float::reinterpret_from_uint(bytes.unsafe_read_uint32_le(16)),
+  )
+  let packed = bytes.unsafe_read_uint32_le(20)
   let duration = @base.to_alias((packed & 0x3fffffffU).reinterpret_as_int())
   EdgeBasedEdge::with_data(
     source,
@@ -363,17 +430,31 @@ pub impl @io.Bytewise for StorageManeuverOverride with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for StorageManeuverOverride with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 24)
+  target.write_uint_le(value.node_sequence_offset_begin)
+  target.write_uint_le(value.node_sequence_offset_end)
+  target.write_uint_le(value.start_node)
+  target.write_uint_le(value.instruction_node)
+  target.write_int_le(value.override_type.to_int())
+  target.write_int_le(value.direction.to_int())
+}
+
+///|
 pub impl @io.Bytewise for StorageManeuverOverride with fn from_bytes(bytes) {
   if bytes.length() != 24 {
     raise @base.exception("invalid maneuver override width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let begin_offset : UInt32 = reader.read_into()
-  let end_offset : UInt32 = reader.read_into()
-  let start_node : UInt32 = reader.read_into()
-  let instruction_node : UInt32 = reader.read_into()
-  let override_type : Int32 = reader.read_into()
-  let direction : Int32 = reader.read_into()
+  let begin_offset = bytes.unsafe_read_uint32_le(0)
+  let end_offset = bytes.unsafe_read_uint32_le(4)
+  let start_node = bytes.unsafe_read_uint32_le(8)
+  let instruction_node = bytes.unsafe_read_uint32_le(12)
+  let override_type = bytes.unsafe_read_uint32_le(16).reinterpret_as_int()
+  let direction = bytes.unsafe_read_uint32_le(20).reinterpret_as_int()
   {
     node_sequence_offset_begin: begin_offset,
     node_sequence_offset_end: end_offset,
@@ -399,15 +480,26 @@ pub impl @io.Bytewise for QueryNode with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for QueryNode with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 16)
+  target.write_int_le(value.lon.0)
+  target.write_int_le(value.lat.0)
+  target.write_uint64_le(value.node_id.value())
+}
+
+///|
 pub impl @io.Bytewise for QueryNode with fn from_bytes(bytes) {
   if bytes.length() != 16 {
     raise @base.exception("invalid query node width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
   QueryNode::new(
-    @geo.FixedLongitude(reader.read_into()),
-    @geo.FixedLatitude(reader.read_into()),
-    @base.to_alias(reader.read_into()),
+    @geo.FixedLongitude(bytes.unsafe_read_uint32_le(0).reinterpret_as_int()),
+    @geo.FixedLatitude(bytes.unsafe_read_uint32_le(4).reinterpret_as_int()),
+    @base.to_alias(bytes.unsafe_read_uint64_le(8)),
   )
 }
 
@@ -427,15 +519,23 @@ pub impl @io.Bytewise for NBGToEBG with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for NBGToEBG with fn encode(value, target, expected_width) {
+  check_serialized_width(expected_width, 16)
+  target.write_uint_le(value.u)
+  target.write_uint_le(value.v)
+  target.write_uint_le(value.forward_ebg_node)
+  target.write_uint_le(value.backward_ebg_node)
+}
+
+///|
 pub impl @io.Bytewise for NBGToEBG with fn from_bytes(bytes) {
   if bytes.length() != 16 {
     raise @base.exception("invalid graph mapping width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let u : UInt32 = reader.read_into()
-  let v : UInt32 = reader.read_into()
-  let forward_ebg_node : UInt32 = reader.read_into()
-  let backward_ebg_node : UInt32 = reader.read_into()
+  let u = bytes.unsafe_read_uint32_le(0)
+  let v = bytes.unsafe_read_uint32_le(4)
+  let forward_ebg_node = bytes.unsafe_read_uint32_le(8)
+  let backward_ebg_node = bytes.unsafe_read_uint32_le(12)
   { u, v, forward_ebg_node, backward_ebg_node, }
 }
 
@@ -453,13 +553,23 @@ pub impl @io.Bytewise for CompressedNodeBasedGraphEdge with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for CompressedNodeBasedGraphEdge with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 8)
+  target.write_uint_le(value.source)
+  target.write_uint_le(value.target)
+}
+
+///|
 pub impl @io.Bytewise for CompressedNodeBasedGraphEdge with fn from_bytes(bytes) {
   if bytes.length() != 8 {
     raise @base.exception("invalid compressed graph edge width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let source : UInt32 = reader.read_into()
-  let target : UInt32 = reader.read_into()
+  let source = bytes.unsafe_read_uint32_le(0)
+  let target = bytes.unsafe_read_uint32_le(4)
   { source, target, }
 }
 
@@ -503,22 +613,64 @@ pub impl @io.Bytewise for NodeBasedEdge with fn to_bytes(value) {
 }
 
 ///|
+pub impl @io.Bytewise for NodeBasedEdge with fn encode(
+  value,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 32)
+  target.write_uint_le(value.source)
+  target.write_uint_le(value.target)
+  target.write_int_le(value.weight.value())
+  target.write_int_le(value.duration.value())
+  target.write_float_le(value.distance.value())
+  let geometry = value.geometry_id.id |
+    (if value.geometry_id.forward { 1U << 31 } else { 0U })
+  target.write_uint_le(geometry)
+  target.write_uint_le(value.annotation_data)
+  let flags = value.flags
+  let road = flags.road_classification
+  let edge_flags = (if flags.forward { 1U } else { 0U }) |
+    (if flags.backward { 1U << 1 } else { 0U }) |
+    (if flags.is_split { 1U << 2 } else { 0U }) |
+    (if flags.roundabout { 1U << 3 } else { 0U }) |
+    (if flags.circular { 1U << 4 } else { 0U }) |
+    (if flags.startpoint { 1U << 5 } else { 0U }) |
+    (if flags.restricted { 1U << 6 } else { 0U })
+  let road_flags = (if road.motorway_class { 1U } else { 0U }) |
+    (if road.link_class { 1U << 1 } else { 0U }) |
+    (if road.may_be_ignored { 1U << 2 } else { 0U }) |
+    ((road.road_priority_class.to_uint() & 31U) << 3)
+  let turns = (flags.highway_turn_classification.to_uint() & 15U) |
+    ((flags.access_turn_classification.to_uint() & 15U) << 4)
+  target.write_byte(edge_flags.to_byte())
+  target.write_byte(road_flags.to_byte())
+  target.write_byte(road.number_of_lanes)
+  target.write_byte(turns.to_byte())
+}
+
+///|
 pub impl @io.Bytewise for NodeBasedEdge with fn from_bytes(bytes) {
   if bytes.length() != 32 {
     raise @base.exception("invalid node-based edge width")
   }
-  let reader = @io.BufferReader::new(bytes.to_owned())
-  let source : UInt32 = reader.read_into()
-  let target : UInt32 = reader.read_into()
-  let weight = @base.to_alias(reader.read_into())
-  let duration = @base.to_alias(reader.read_into())
-  let distance = @base.to_alias(reader.read_into())
-  let geometry : UInt32 = reader.read_into()
-  let annotation_data : UInt32 = reader.read_into()
-  let edge_flags : Byte = reader.read_into()
-  let road_flags : Byte = reader.read_into()
-  let lanes : Byte = reader.read_into()
-  let turns : Byte = reader.read_into()
+  let source = bytes.unsafe_read_uint32_le(0)
+  let target = bytes.unsafe_read_uint32_le(4)
+  let weight = @base.to_alias(
+    bytes.unsafe_read_uint32_le(8).reinterpret_as_int(),
+  )
+  let duration = @base.to_alias(
+    bytes.unsafe_read_uint32_le(12).reinterpret_as_int(),
+  )
+  let distance = @base.to_alias(
+    Float::reinterpret_from_uint(bytes.unsafe_read_uint32_le(16)),
+  )
+  let geometry = bytes.unsafe_read_uint32_le(20)
+  let annotation_data = bytes.unsafe_read_uint32_le(24)
+  let edge_flags = bytes[28]
+  let road_flags = bytes[29]
+  let lanes = bytes[30]
+  let turns = bytes[31]
   let flags = NodeBasedEdgeClassification::with_values(
     (edge_flags & 1) != 0,
     (edge_flags & 2) != 0,
@@ -1077,6 +1229,20 @@ impl @io.Bytewise for RamIndexArchiveNode with fn byte_width() {
 ///|
 impl @io.Bytewise for RamIndexArchiveNode with fn to_bytes(node) {
   node.0.to_bytes()
+}
+
+///|
+impl @io.Bytewise for RamIndexArchiveNode with fn encode(
+  node,
+  target,
+  expected_width,
+) {
+  check_serialized_width(expected_width, 16)
+  let bounds = node.0.minimum_bounding_rectangle
+  target.write_int_le(bounds.min_lon.0)
+  target.write_int_le(bounds.max_lon.0)
+  target.write_int_le(bounds.min_lat.0)
+  target.write_int_le(bounds.max_lat.0)
 }
 
 ///|

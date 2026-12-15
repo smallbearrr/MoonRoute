@@ -1,6 +1,21 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/edge_based_graph_factory.hpp, src/extractor/edge_based_graph_factory.cpp
 
 ///|
+test "turn index block buffer encoding preserves its fixed bytes" {
+  let value : @ebg.TurnIndexBlock = {
+    from_id: 0x01020304U,
+    via_id: 0x11121314U,
+    to_id: 0x21222324U,
+  }
+  let buffer = @buffer.Buffer()
+  @io.Bytewise::encode(value, buffer, Some(12))
+  let bytes = buffer.to_bytes()
+  assert_eq(bytes, @io.Bytewise::to_bytes(value))
+  let decoded : @ebg.TurnIndexBlock = @io.Bytewise::from_bytes(bytes[:])
+  assert_eq(@io.Bytewise::to_bytes(decoded), bytes)
+}
+
+///|
 test "edge expansion keeps via-way turns and their archive indices aligned" {
   check_via_way_expansion() catch {
     @base.Exception(message) => fail(message)
