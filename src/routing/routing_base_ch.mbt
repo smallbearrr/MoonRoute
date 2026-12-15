@@ -9,7 +9,7 @@ pub const DISABLE_STALLING : Bool = false
 
 ///|
 fn is_ch_edge_in_direction(
-  data : @engine_datafacade.CHEdgeData,
+  data : @engine_datafacade.CHEdgeValue,
   direction : Bool,
 ) -> Bool {
   if direction == FORWARD_DIRECTION {
@@ -27,16 +27,36 @@ pub fn[Data] stall_at_node(
   heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
   direction~ : Bool,
 ) -> Bool {
-  for it = facade.get_adjacent_edge_range(heap_node.node).begin()
-      !it.is_end()
-      it = it.next() {
-    let edge = it.current().reinterpret_as_uint()
-    let data = facade.get_edge_data(edge)
+  stall_at_ch_node(
+    facade,
+    heap_node.node,
+    heap_node.weight.value(),
+    heap,
+    direction~,
+  )
+}
+
+///|
+fn[Data] stall_at_ch_node(
+  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  node : @base.NodeID,
+  weight : Int32,
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  direction~ : Bool,
+) -> Bool {
+  let span = facade.get_ch_edge_span(node)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = facade.get_edge_data_value(edge)
     if is_ch_edge_in_direction(data, !direction) {
       // CH search edges have positive weights.
       let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
-      if heap.get_heap_node_if_was_inserted(to) is Some(neighbor) &&
-        neighbor.weight + data.weight < heap_node.weight {
+      let slot = heap.index_if_was_inserted(to)
+      if slot != @ds.INVALID_HANDLE &&
+        heap.weight_at(slot).value() + data.weight < weight {
         return true
       }
     }
@@ -55,26 +75,42 @@ pub fn relax_outgoing_edges_ch(
   heap : @engine_types.QueryHeap,
   direction~ : Bool,
 ) -> Unit {
-  for it = facade.get_adjacent_edge_range(heap_node.node).begin()
-      !it.is_end()
-      it = it.next() {
-    let edge = it.current().reinterpret_as_uint()
-    let data = facade.get_edge_data(edge)
+  relax_ch_node(
+    facade,
+    heap_node.node,
+    heap_node.weight.value(),
+    heap,
+    direction~,
+  )
+}
+
+///|
+fn relax_ch_node(
+  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  node : @base.NodeID,
+  node_weight : Int32,
+  heap : @engine_types.QueryHeap,
+  direction~ : Bool,
+) -> Unit {
+  let span = facade.get_ch_edge_span(node)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = facade.get_edge_data_value(edge)
     if !is_ch_edge_in_direction(data, direction) {
       continue
     }
     let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
     // CH search edges have positive weights.
-    let weight = heap_node.weight + data.weight
-    match heap.get_heap_node_if_was_inserted(to) {
-      None =>
-        heap.insert(to, weight, @engine_types.HeapData::new(heap_node.node))
-      Some(neighbor) if weight < neighbor.weight => {
-        neighbor.data = @engine_types.HeapData::new(heap_node.node)
-        neighbor.weight = weight
-        heap.decrease_key_heap_node(neighbor)
-      }
-      Some(_) => ()
+    let weight = node_weight + data.weight
+    let slot = heap.index_if_was_inserted(to)
+    if slot == @ds.INVALID_HANDLE {
+      heap.insert(to, @base.to_alias(weight), @engine_types.HeapData::new(node))
+    } else if weight < heap.weight_at(slot).value() {
+      heap.set_data_at(slot, @engine_types.HeapData::new(node))
+      heap.decrease_key_at(slot, @base.to_alias(weight))
     }
   }
 }
@@ -92,31 +128,60 @@ pub fn routing_step_ch(
   direction~ : Bool,
   stalling~ : Bool = ENABLE_STALLING,
 ) -> (@base.NodeID, @base.EdgeWeight) {
-  let heap_node = heap.delete_min_get_heap_node()
-  let node = heap_node.node
-  let mut middle = middle
-  let mut upper_bound = upper_bound
-  if opposite_heap.get_heap_node_if_was_inserted(node) is Some(opposite) {
-    let weight = heap_node.weight + opposite.weight
-    if weight.value() >= 0 &&
-      weight <= upper_bound &&
-      !should_force_step(force_step_nodes, heap_node, opposite) {
-      middle = node
-      upper_bound = weight
+  let meeting : SearchMeeting = { node: middle, weight: upper_bound.value(), }
+  routing_step_ch_into(
+    facade,
+    heap,
+    opposite_heap,
+    meeting,
+    min_edge_offset.value(),
+    force_step_nodes,
+    direction~,
+    stalling~,
+  )
+  (meeting.node, @base.to_alias(meeting.weight))
+}
+
+///|
+fn routing_step_ch_into(
+  facade : &@engine_datafacade.CHAlgorithmDataFacade,
+  heap : @engine_types.QueryHeap,
+  opposite_heap : @engine_types.QueryHeap,
+  meeting : SearchMeeting,
+  min_edge_offset : Int32,
+  force_step_nodes : ArrayView[@base.NodeID],
+  direction~ : Bool,
+  stalling~ : Bool = ENABLE_STALLING,
+) -> Unit {
+  let slot = heap.delete_min_index()
+  let node = heap.node_at(slot)
+  let node_weight = heap.weight_at(slot).value()
+  let opposite = opposite_heap.index_if_was_inserted(node)
+  if opposite != @ds.INVALID_HANDLE {
+    let weight = node_weight + opposite_heap.weight_at(opposite).value()
+    if weight >= 0 &&
+      weight <= meeting.weight &&
+      !(heap.data_at(slot).parent == node &&
+      opposite_heap.data_at(opposite).parent == node &&
+      contains_force_step_node(force_step_nodes, node)) {
+      meeting.node = node
+      meeting.weight = weight
     } else {
       // A forced step on the same segment can still be satisfied by a loop.
-      for it = facade.get_adjacent_edge_range(node).begin()
-          !it.is_end()
-          it = it.next() {
-        let edge = it.current().reinterpret_as_uint()
-        let data = facade.get_edge_data(edge)
+      let span = facade.get_ch_edge_span(node)
+      for offset in span.first..<span.last {
+        if !span.accepts(offset) {
+          continue
+        }
+        let edge = offset.reinterpret_as_uint()
+        let data = facade.get_edge_data_value(edge)
         if is_ch_edge_in_direction(data, direction) &&
           @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) ==
           node {
           let loop_weight = weight + data.weight
-          if loop_weight.value() >= 0 && loop_weight < upper_bound {
-            middle = node
-            upper_bound = loop_weight
+          if loop_weight >= 0 && loop_weight < meeting.weight {
+            meeting.node = node
+            meeting.weight = loop_weight
           }
         }
       }
@@ -125,12 +190,12 @@ pub fn routing_step_ch(
 
   // The nonpositive offset keeps different starting offsets from pruning
   // a reachable path before the two searches have met.
-  if heap_node.weight + min_edge_offset > upper_bound {
+  if node_weight + min_edge_offset > meeting.weight {
     heap.delete_all()
-  } else if !stalling || !stall_at_node(facade, heap_node, heap, direction~) {
-    relax_outgoing_edges_ch(facade, heap_node, heap, direction~)
+  } else if !stalling ||
+    !stall_at_ch_node(facade, node, node_weight, heap, direction~) {
+    relax_ch_node(facade, node, node_weight, heap, direction~)
   }
-  (middle, upper_bound)
 }
 
 ///|
@@ -161,7 +226,7 @@ pub fn unpack_path_ch_with_callback(
   while stack.pop() is Some((from, to)) {
     let edge = find_ch_path_edge(facade, from, to)
     // A packed path references existing edges with finite weights.
-    let data = facade.get_edge_data(edge)
+    let data = facade.get_edge_data_value(edge)
     if data.shortcut {
       stack.push((data.turn_id, to))
       stack.push((from, data.turn_id))
@@ -199,7 +264,7 @@ pub fn[
       VisitEdge(from, to) => {
         let edge = find_ch_path_edge(facade, from, to)
         // A packed path references existing edges with finite weights.
-        let data = @engine_datafacade.CHAlgorithmDataFacade::get_edge_data(
+        let data = @engine_datafacade.CHAlgorithmDataFacade::get_edge_data_value(
           facade, edge,
         )
         if data.shortcut {
@@ -327,52 +392,50 @@ pub fn search_ch(
   }
 
   // Only the forward heap is seeded with negative offsets.
-  let min_edge_offset : @base.EdgeWeight = @base.to_alias(
-    forward_heap.min_key().value().min(0),
-  )
-  let mut middle = @base.SPECIAL_NODEID
-  let mut weight = weight_upper_bound
+  let min_edge_offset = forward_heap.min_key().value().min(0)
+  let meeting : SearchMeeting = {
+    node: @base.SPECIAL_NODEID,
+    weight: weight_upper_bound.value(),
+  }
   while !forward_heap.empty() || !reverse_heap.empty() {
     if !forward_heap.empty() {
-      let (node, bound) = routing_step_ch(
+      routing_step_ch_into(
         facade,
         forward_heap,
         reverse_heap,
-        middle,
-        weight,
+        meeting,
         min_edge_offset,
         force_step_nodes,
         direction=FORWARD_DIRECTION,
       )
-      middle = node
-      weight = bound
     }
     if !reverse_heap.empty() {
-      let (node, bound) = routing_step_ch(
+      routing_step_ch_into(
         facade,
         reverse_heap,
         forward_heap,
-        middle,
-        weight,
+        meeting,
         min_edge_offset,
         force_step_nodes,
         direction=REVERSE_DIRECTION,
       )
-      middle = node
-      weight = bound
     }
   }
 
-  @base.Log::new(@base.LogDebug)
-  .write(
-    "Search completed with middle node \{middle} at weight \{weight.value()}",
-  )
-  .flush()
+  let middle = meeting.node
+  let weight = meeting.weight
+  let policy = @base.get_instance()
+  if !policy.is_mute() && policy.level == @base.LogDebug {
+    @base.Log::new(@base.LogDebug)
+    .write("Search completed with middle node \{middle} at weight \{weight}")
+    .flush()
+  }
 
-  if weight_upper_bound <= weight || middle == @base.SPECIAL_NODEID {
+  if weight_upper_bound.value() <= weight || middle == @base.SPECIAL_NODEID {
     return @base.invalid_edge_weight
   }
-  if weight != forward_heap.get_key(middle) + reverse_heap.get_key(middle) {
+  if weight !=
+    forward_heap.get_key(middle).value() + reverse_heap.get_key(middle).value() {
     // A self-loop is represented by two copies of the meeting node.
     packed_leg.push(middle)
     packed_leg.push(middle)
@@ -381,7 +444,7 @@ pub fn search_ch(
       forward_heap, reverse_heap, middle, packed_leg,
     )
   }
-  weight
+  @base.to_alias(weight)
 }
 
 ///|
@@ -447,25 +510,31 @@ pub fn[
 }
 
 ///|
-fn[Metric : Compare] get_loop_metric_by(
+fn get_loop_metric_by(
   facade : &@engine_datafacade.CHAlgorithmDataFacade,
   node : @base.NodeID,
-  invalid : Metric,
-  metric_of : (@engine_datafacade.CHEdgeData) -> Metric,
-) -> (Metric, @base.EdgeDistance) {
+  duration : Bool,
+) -> (Int32, @base.EdgeDistance) {
+  let invalid = if duration {
+    @base.invalid_edge_duration.value()
+  } else {
+    @base.invalid_edge_weight.value()
+  }
   let mut metric = invalid
   let mut distance = @base.maximal_edge_distance
-  for it = facade.get_adjacent_edge_range(node).begin()
-      !it.is_end()
-      it = it.next() {
-    let edge = it.current().reinterpret_as_uint()
-    let data = facade.get_edge_data(edge)
+  let span = facade.get_ch_edge_span(node)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = facade.get_edge_data_value(edge)
     if data.forward != 0 &&
       @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) == node {
-      let value = metric_of(data)
+      let value = if duration { data.duration } else { data.weight }
       if value < metric {
         metric = value
-        distance = data.distance
+        distance = @base.to_alias(data.distance)
       }
     }
   }
@@ -478,9 +547,8 @@ pub fn get_loop_metric(
   facade : &@engine_datafacade.CHAlgorithmDataFacade,
   node : @base.NodeID,
 ) -> (@base.EdgeWeight, @base.EdgeDistance) {
-  get_loop_metric_by(facade, node, @base.invalid_edge_weight, data => {
-    data.weight
-  })
+  let (weight, distance) = get_loop_metric_by(facade, node, false)
+  (@base.to_alias(weight), distance)
 }
 
 ///|
@@ -489,7 +557,6 @@ pub fn get_loop_metric_duration(
   facade : &@engine_datafacade.CHAlgorithmDataFacade,
   node : @base.NodeID,
 ) -> (@base.EdgeDuration, @base.EdgeDistance) {
-  get_loop_metric_by(facade, node, @base.invalid_edge_duration, data => {
-    @base.to_alias(data.duration)
-  })
+  let (duration, distance) = get_loop_metric_by(facade, node, true)
+  (@base.to_alias(duration), distance)
 }

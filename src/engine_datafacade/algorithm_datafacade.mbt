@@ -19,6 +19,38 @@ pub using @ds {
 pub using @mld_data {type EdgeBasedGraphEdgeData as MLDEdgeData}
 
 ///|
+/// Scalar fields used by CH search and path unpacking.
+#valtype
+pub(all) struct CHEdgeValue {
+  turn_id : UInt32
+  shortcut : Bool
+  weight : Int32
+  duration : Int32
+  forward : UInt32
+  backward : UInt32
+  distance : Float
+}
+
+///|
+#valtype
+pub struct CHEdgeSpan {
+  first : Int32
+  last : Int32
+  priv bits : Bytes
+  priv predicate : ((Int32) -> Bool)?
+}
+
+///|
+pub fn CHEdgeSpan::accepts(self : Self, edge : Int32) -> Bool {
+  match self.predicate {
+    Some(accepts) => accepts(edge)
+    None =>
+      self.bits.is_empty() ||
+      (self.bits[edge / 8].to_int() & (1 << (edge % 8))) != 0
+  }
+}
+
+///|
 pub(open) trait AlgorithmDataFacade {
   fn get_number_of_nodes(Self) -> UInt32
   fn get_number_of_edges(Self) -> UInt32
@@ -29,7 +61,9 @@ pub(open) trait AlgorithmDataFacade {
 ///|
 pub(open) trait CHAlgorithmDataFacade: AlgorithmDataFacade {
   fn get_edge_data(Self, edge_based_edge_id : @base.EdgeID) -> CHEdgeData
+  fn get_edge_data_value(Self, @base.EdgeID) -> CHEdgeValue = _
   fn get_adjacent_edge_range(Self, edge_based_node_id : @base.NodeID) -> CHEdgeRange
+  fn get_ch_edge_span(Self, @base.NodeID) -> CHEdgeSpan = _
   fn find_edge(
     Self,
     edge_based_node_from : @base.NodeID,
@@ -54,6 +88,31 @@ pub(open) trait CHAlgorithmDataFacade: AlgorithmDataFacade {
 }
 
 ///|
+impl CHAlgorithmDataFacade with fn get_edge_data_value(self, edge) {
+  let data = self.get_edge_data(edge)
+  {
+    turn_id: data.turn_id,
+    shortcut: data.shortcut,
+    weight: data.weight.value(),
+    duration: data.duration,
+    forward: data.forward,
+    backward: data.backward,
+    distance: data.distance.value(),
+  }
+}
+
+///|
+impl CHAlgorithmDataFacade with fn get_ch_edge_span(self, node) {
+  let range = self.get_adjacent_edge_range(node)
+  {
+    first: range.first,
+    last: range.last,
+    bits: b"",
+    predicate: Some(range.accepts),
+  }
+}
+
+///|
 pub(open) trait MLDAlgorithmDataFacade: AlgorithmDataFacade {
   fn get_max_border_node_id(Self) -> @base.NodeID
   fn get_adjacent_edge_range(Self, edge_based_node_id : @base.NodeID) -> MLDEdgeRange
@@ -68,6 +127,7 @@ pub(open) trait MLDAlgorithmDataFacade: AlgorithmDataFacade {
   fn is_forward_edge(Self, edge_based_edge_id : @base.EdgeID) -> Bool
   fn is_backward_edge(Self, edge_based_edge_id : @base.EdgeID) -> Bool
   fn get_edge_data(Self, edge_based_edge_id : @base.EdgeID) -> MLDEdgeData
+  fn get_edge_turn_id(Self, @base.EdgeID) -> UInt32 = _
   fn get_multi_level_partition(Self) -> @mld_data.MultiLevelPartitionView
   fn get_cell_storage(Self) -> @mld_data.CellStorageView
   fn get_cell_metric(Self) -> @mld_data.CellMetricView
@@ -76,4 +136,9 @@ pub(open) trait MLDAlgorithmDataFacade: AlgorithmDataFacade {
     level : @base.LevelID,
     edge_based_node_id : @base.NodeID,
   ) -> MLDEdgeRange
+}
+
+///|
+impl MLDAlgorithmDataFacade with fn get_edge_turn_id(self, edge) {
+  self.get_edge_data(edge).base.turn_id
 }

@@ -22,6 +22,7 @@ pub(all) struct UnpackedPath {
 
 ///|
 /// Selects the search level from endpoints or fixes it within a parent cell.
+#valtype
 pub(all) enum MLDQuery {
   Endpoints(@engine_types.PhantomEndpoints)
   CandidatesToTarget(@engine_types.PhantomCandidatesToTarget)
@@ -130,14 +131,6 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_node_query_level(
       }
       level
     }
-  }
-}
-
-///|
-fn check_parent_cell_restriction(cell : @base.CellID, query : MLDQuery) -> Bool {
-  match query {
-    Restricted(_, parent) => cell == parent
-    _ => true
   }
 }
 
@@ -257,14 +250,13 @@ pub fn[Data] insert_or_update(
   weight : @base.EdgeWeight,
   data : Data,
 ) -> Unit {
-  match heap.get_heap_node_if_was_inserted(node) {
-    None => heap.insert(node, weight, data)
-    Some(entry) if !entry.was_removed() && weight < entry.weight => {
-      entry.data = data
-      entry.weight = weight
-      heap.decrease_key_heap_node(entry)
-    }
-    Some(_) => ()
+  let slot = heap.index_if_was_inserted(node)
+  if slot == @ds.INVALID_HANDLE {
+    heap.insert(node, weight, data)
+  } else if !heap.was_removed_at(slot) &&
+    weight.value() < heap.weight_at(slot).value() {
+    heap.set_data_at(slot, data)
+    heap.decrease_key_at(slot, weight)
   }
 }
 
@@ -333,6 +325,30 @@ pub fn[
   query : MLDQuery,
   direction~ : Bool,
 ) -> Unit {
+  relax_mld_node(
+    facade,
+    heap,
+    heap_node.node,
+    heap_node.weight.value(),
+    heap_node.data,
+    query,
+    direction~,
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Data : MLDHeapData,
+] relax_mld_node(
+  facade : Facade,
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  node : @base.NodeID,
+  weight : Int32,
+  data : Data,
+  query : MLDQuery,
+  direction~ : Bool,
+) -> Unit {
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
   )
@@ -342,44 +358,47 @@ pub fn[
   let metric = @engine_datafacade.MLDAlgorithmDataFacade::get_cell_metric(
     facade,
   )
-  let node = heap_node.node
   let level = get_node_query_level(facade, node, query)
-  let distance = MLDHeapData::distance(heap_node.data)
-  let zero_distance : @base.EdgeDistance = @base.to_alias(0.0)
+  let distance = MLDHeapData::distance(data)
 
-  if level >= 1 && !MLDHeapData::from_clique_arc(heap_node.data) {
+  if level >= 1 && !MLDHeapData::from_clique_arc(data) {
     let cell = cells.get_cell(metric, level, partition.get_cell(level, node))
-    let (boundary, weights) = if direction == FORWARD_DIRECTION {
-      (cell.get_destination_nodes(), cell.get_out_weight(node))
+    let boundary = if direction == FORWARD_DIRECTION {
+      cell.get_destination_nodes()
     } else {
-      (cell.get_source_nodes(), cell.get_in_weight(node))
+      cell.get_source_nodes()
+    }
+    let weights = if direction == FORWARD_DIRECTION {
+      cell.get_out_weight(node)
+    } else {
+      cell.get_in_weight(node)
     }
     let distances = match distance {
       None => None
-      Some(base) => {
-        let values = if direction == FORWARD_DIRECTION {
-          cell.get_out_distance(node)
-        } else {
-          cell.get_in_distance(node)
-        }
-        Some((base, values))
-      }
+      Some(_) =>
+        Some(
+          if direction == FORWARD_DIRECTION {
+            cell.get_out_distance(node)
+          } else {
+            cell.get_in_distance(node)
+          },
+        )
     }
     for i in 0..<weights.length() {
       let to = boundary[i]
-      let shortcut_weight = weights[i]
-      if shortcut_weight != @base.invalid_edge_weight && node != to {
-        let to_weight = heap_node.weight + shortcut_weight
-        let to_distance = match distances {
-          None => zero_distance
-          Some((base, values)) => base + values[i]
+      let shortcut_weight = weights[i].value()
+      if shortcut_weight != @base.invalid_edge_weight.value() && node != to {
+        let to_weight = weight + shortcut_weight
+        let slot = heap.index_if_was_inserted(to)
+        if !can_relax_mld(heap, slot, to_weight) {
+          continue
         }
-        insert_or_update(
-          heap,
-          to,
-          to_weight,
-          MLDHeapData::from_arc(node, true, to_distance),
-        )
+        let to_distance = if distance is Some(base) && distances is Some(values) {
+          base.value() + values[i].value()
+        } else {
+          0.0F
+        }
+        write_mld_arc(heap, slot, to, to_weight, node, true, to_distance)
       }
     }
   }
@@ -387,12 +406,8 @@ pub fn[
   let border = @engine_datafacade.MLDAlgorithmDataFacade::get_border_edge_range(
     facade, level, node,
   )
-  let end = border.end().value()
-  for it = border.begin(); it.value() != end; it = it.next() {
-    let edge = it.value().reinterpret_as_uint()
-    let edge_data = @engine_datafacade.MLDAlgorithmDataFacade::get_edge_data(
-      facade, edge,
-    )
+  for offset in border.first..<border.last {
+    let edge = offset.reinterpret_as_uint()
     let traversable = if direction == FORWARD_DIRECTION {
       @engine_datafacade.MLDAlgorithmDataFacade::is_forward_edge(facade, edge)
     } else {
@@ -402,40 +417,73 @@ pub fn[
       continue
     }
     let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
-    if @engine_datafacade.BaseDataFacade::exclude_node(facade, to) ||
-      !check_parent_cell_restriction(
-        partition.get_cell((level.to_int() + 1).to_byte(), to),
-        query,
-      ) {
+    if @engine_datafacade.BaseDataFacade::exclude_node(facade, to) {
+      continue
+    }
+    if query is Restricted(_, cell) &&
+      partition.get_cell((level.to_int() + 1).to_byte(), to) != cell {
       continue
     }
     let weighted_node = if direction == FORWARD_DIRECTION { node } else { to }
     let node_weight = @engine_datafacade.MLDAlgorithmDataFacade::get_node_weight(
       facade, weighted_node,
+    ).value()
+    let turn = @engine_datafacade.MLDAlgorithmDataFacade::get_edge_turn_id(
+      facade, edge,
     )
-    let turn_penalty : @base.EdgeWeight = @base.to_alias(
-      @engine_datafacade.BaseDataFacade::get_weight_penalty_for_edge_id(
-        facade,
-        edge_data.base.turn_id,
+    let turn_penalty = @engine_datafacade.BaseDataFacade::get_weight_penalty_for_edge_id(
+        facade, turn,
       )
       .value()
-      .to_int(),
-    )
-    let to_weight = heap_node.weight + node_weight + turn_penalty
+      .to_int()
+    let to_weight = weight + node_weight + turn_penalty
+    let slot = heap.index_if_was_inserted(to)
+    if !can_relax_mld(heap, slot, to_weight) {
+      continue
+    }
     let to_distance = match distance {
-      None => zero_distance
+      None => 0.0F
       Some(base) =>
-        base +
+        base.value() +
         @engine_datafacade.MLDAlgorithmDataFacade::get_node_distance(
           facade, weighted_node,
-        )
+        ).value()
     }
-    insert_or_update(
-      heap,
-      to,
-      to_weight,
-      MLDHeapData::from_arc(node, false, to_distance),
-    )
+    write_mld_arc(heap, slot, to, to_weight, node, false, to_distance)
+  }
+}
+
+///|
+fn[Data] can_relax_mld(
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  slot : Int32,
+  weight : Int32,
+) -> Bool {
+  slot == @ds.INVALID_HANDLE ||
+  (!heap.was_removed_at(slot) && weight < heap.weight_at(slot).value())
+}
+
+///|
+fn[Data : MLDHeapData] write_mld_arc(
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  slot : Int32,
+  to : @base.NodeID,
+  weight : Int32,
+  parent : @base.NodeID,
+  from_clique_arc : Bool,
+  distance : Float,
+) -> Unit {
+  let key = @base.to_alias(weight)
+  let data = MLDHeapData::from_arc(
+    parent,
+    from_clique_arc,
+    @base.to_alias(distance),
+  )
+  if slot == @ds.INVALID_HANDLE {
+    heap.insert(to, key, data)
+  } else {
+    heap.set_data_at(slot, data)
+    heap.decrease_key_at(slot, key)
   }
 }
 
@@ -454,20 +502,49 @@ pub fn[
   query : MLDQuery,
   direction~ : Bool,
 ) -> (@base.NodeID, @base.EdgeWeight) {
-  let entry = heap.delete_min_get_heap_node()
-  let mut meeting = middle
-  let mut bound = upper_bound
-  if opposite_heap.get_heap_node_if_was_inserted(entry.node) is Some(opposite) {
-    let weight = entry.weight + opposite.weight
-    if !should_force_step(force_step_nodes, entry, opposite) &&
-      weight.value() >= 0 &&
-      weight < bound {
-      meeting = entry.node
-      bound = weight
+  let meeting : SearchMeeting = { node: middle, weight: upper_bound.value(), }
+  routing_step_mld_into(
+    facade,
+    heap,
+    opposite_heap,
+    meeting,
+    force_step_nodes,
+    query,
+    direction~,
+  )
+  (meeting.node, @base.to_alias(meeting.weight))
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Data : MLDHeapData,
+] routing_step_mld_into(
+  facade : Facade,
+  heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  opposite_heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  meeting : SearchMeeting,
+  force_step_nodes : ArrayView[@base.NodeID],
+  query : MLDQuery,
+  direction~ : Bool,
+) -> Unit {
+  let slot = heap.delete_min_index()
+  let node = heap.node_at(slot)
+  let node_weight = heap.weight_at(slot).value()
+  let data = heap.data_at(slot)
+  let opposite = opposite_heap.index_if_was_inserted(node)
+  if opposite != @ds.INVALID_HANDLE {
+    let weight = node_weight + opposite_heap.weight_at(opposite).value()
+    if weight >= 0 &&
+      weight < meeting.weight &&
+      !(HeapParent::parent(data) == node &&
+      HeapParent::parent(opposite_heap.data_at(opposite)) == node &&
+      contains_force_step_node(force_step_nodes, node)) {
+      meeting.node = node
+      meeting.weight = weight
     }
   }
-  relax_outgoing_edges_mld(facade, heap, entry, query, direction~)
-  (meeting, bound)
+  relax_mld_node(facade, heap, node, node_weight, data, query, direction~)
 }
 
 ///|
@@ -485,52 +562,49 @@ pub fn[
   if forward_heap.empty() || reverse_heap.empty() {
     return None
   }
-  let mut middle = @base.SPECIAL_NODEID
-  let mut weight = weight_upper_bound
-  let mut forward_min = forward_heap.min_key()
-  let mut reverse_min = reverse_heap.min_key()
+  let upper_bound = weight_upper_bound.value()
+  let meeting : SearchMeeting = {
+    node: @base.SPECIAL_NODEID,
+    weight: upper_bound,
+  }
+  let mut forward_min = forward_heap.min_key().value()
+  let mut reverse_min = reverse_heap.min_key().value()
   // Keep the last minimum for a direction whose heap becomes empty.
   while (!forward_heap.empty() || !reverse_heap.empty()) &&
-        forward_min + reverse_min < weight {
+        forward_min + reverse_min < meeting.weight {
     if !forward_heap.empty() {
-      let (node, bound) = routing_step_mld(
+      routing_step_mld_into(
         facade,
         forward_heap,
         reverse_heap,
-        middle,
-        weight,
+        meeting,
         force_step_nodes,
         query,
         direction=FORWARD_DIRECTION,
       )
-      middle = node
-      weight = bound
       if !forward_heap.empty() {
-        forward_min = forward_heap.min_key()
+        forward_min = forward_heap.min_key().value()
       }
     }
     if !reverse_heap.empty() {
-      let (node, bound) = routing_step_mld(
+      routing_step_mld_into(
         facade,
         reverse_heap,
         forward_heap,
-        middle,
-        weight,
+        meeting,
         force_step_nodes,
         query,
         direction=REVERSE_DIRECTION,
       )
-      middle = node
-      weight = bound
       if !reverse_heap.empty() {
-        reverse_min = reverse_heap.min_key()
+        reverse_min = reverse_heap.min_key().value()
       }
     }
   }
-  if weight >= weight_upper_bound || middle == @base.SPECIAL_NODEID {
+  if meeting.weight >= upper_bound || meeting.node == @base.SPECIAL_NODEID {
     None
   } else {
-    Some((middle, weight))
+    Some((meeting.node, @base.to_alias(meeting.weight)))
   }
 }
 

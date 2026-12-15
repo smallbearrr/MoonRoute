@@ -1,120 +1,87 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/engine/routing_algorithms/many_to_many.hpp, src/engine/routing_algorithms/many_to_many_ch.cpp, src/engine/routing_algorithms/many_to_many_mld.cpp
 
 ///|
-priv struct TableBuckets {
-  nodes : Array[Int32]
-  columns : Array[Int32]
-  weights : Array[Int32]
-  durations : Array[Int32]
-  distances : Array[Float]
-  approaches : Array[Int32]
+#valtype
+priv struct TableBucket {
+  node : @base.NodeID
+  column : Int32
+  weight : Int32
+  duration : Int32
+  distance : Float
+  approach : Int32
 }
 
 ///|
-fn TableBuckets::new() -> TableBuckets {
-  {
-    nodes: [],
-    columns: [],
-    weights: [],
-    durations: [],
-    distances: [],
-    approaches: [],
-  }
+const TABLE_BUCKET_BATCH_SIZE = 256
+
+///|
+fn table_bucket_batch() -> FixedArray[TableBucket] {
+  FixedArray::make(TABLE_BUCKET_BATCH_SIZE, {
+    node: 0,
+    column: 0,
+    weight: 0,
+    duration: 0,
+    distance: 0.0F,
+    approach: 0,
+  })
 }
 
 ///|
-fn TableBuckets::push(
-  self : TableBuckets,
-  node : @base.NodeID,
-  column : Int32,
-  weight : Int32,
-  duration : Int32,
-  distance : Float,
-  approach : Int32,
+fn append_table_bucket_batch(
+  buckets : Array[TableBucket],
+  batch : FixedArray[TableBucket],
+  count : Int32,
 ) -> Unit {
-  self.nodes.push(node.reinterpret_as_int())
-  self.columns.push(column)
-  self.weights.push(weight)
-  self.durations.push(duration)
-  self.distances.push(distance)
-  self.approaches.push(approach)
+  let start = buckets.length()
+  let end = start + count
+  let capacity = buckets.capacity()
+  if end > capacity {
+    buckets.reserve_capacity(end.max(capacity + capacity / 2))
+  }
+  buckets.resize(end, batch[0])
+  for i in 0..<count {
+    buckets[start + i] = batch[i]
+  }
 }
 
 ///|
-priv struct IndexedTableBuckets {
-  offsets : FixedArray[Int32]
-  columns : FixedArray[Int32]
-  weights : FixedArray[Int32]
-  durations : FixedArray[Int32]
-  distances : FixedArray[Float]
-  approaches : FixedArray[Int32]
+fn table_bucket_order(
+  buckets : Array[TableBucket],
+  ch : Bool,
+) -> FixedArray[Int32] {
+  let order = FixedArray::makei(buckets.length(), i => i)
+  order.sort_by((left, right) => {
+    let a = buckets[left]
+    let b = buckets[right]
+    let by_node = a.node.compare(b.node)
+    if by_node != 0 {
+      by_node
+    } else if ch {
+      // CH previously sorted the same slot indices by (node, column)
+      // when repeated seeds yielded duplicate keys.
+      a.column.compare(b.column)
+    } else {
+      left.compare(right)
+    }
+  })
+  order
 }
 
 ///|
-fn TableBuckets::index(
-  self : TableBuckets,
-  node_count : Int32,
-  preserve_duplicate_order~ : Bool = false,
-) -> IndexedTableBuckets {
-  let count = self.nodes.length()
-  let offsets = FixedArray::make(node_count + 1, 0)
-  for node in self.nodes {
-    offsets[node + 1] += 1
-  }
-  for node in 0..<node_count {
-    offsets[node + 1] += offsets[node]
-  }
-  // Use the ends as scatter cursors. The backward pass preserves the
-  // ascending column order in which searches appended their buckets.
-  let order = FixedArray::make(count, -1)
-  let mut has_duplicate_keys = false
-  for source in count>..0 {
-    let node = self.nodes[source]
-    let target = offsets[node + 1] - 1
-    if preserve_duplicate_order && !has_duplicate_keys && target + 1 < count {
-      let next = order[target + 1]
-      has_duplicate_keys = next >= 0 &&
-        self.nodes[next] == node &&
-        self.columns[next] == self.columns[source]
+fn first_table_bucket(
+  buckets : Array[TableBucket],
+  order : FixedArray[Int32],
+  node : @base.NodeID,
+) -> Int32 {
+  for lo = 0, hi = order.length(); lo < hi; {
+    let mid = lo + (hi - lo) / 2
+    if buckets[order[mid]].node < node {
+      continue mid + 1, hi
     }
-    offsets[node + 1] = target
-    order[target] = source
+    continue lo, mid
+  } nobreak {
+    lo
   }
-  if has_duplicate_keys {
-    // Repeated seeds can settle the same node more than once in a column.
-    // Preserve the prior ordering of equal keys, which can decide CH distances.
-    for index in 0..<count {
-      order[index] = index
-    }
-    order.sort_by((left, right) => {
-      let by_node = self.nodes[left].compare(self.nodes[right])
-      if by_node == 0 {
-        self.columns[left].compare(self.columns[right])
-      } else {
-        by_node
-      }
-    })
-  }
-  let indexed : IndexedTableBuckets = {
-    offsets,
-    columns: FixedArray::make(count, 0),
-    weights: FixedArray::make(count, 0),
-    durations: FixedArray::make(count, 0),
-    distances: FixedArray::make(count, 0.0F),
-    approaches: FixedArray::make(count, 0),
-  }
-  for target, source in order {
-    indexed.columns[target] = self.columns[source]
-    indexed.weights[target] = self.weights[source]
-    indexed.durations[target] = self.durations[source]
-    indexed.distances[target] = self.distances[source]
-    indexed.approaches[target] = self.approaches[source]
-  }
-  for node in 0..<node_count {
-    offsets[node] = offsets[node + 1]
-  }
-  offsets[node_count] = count
-  indexed
 }
 
 ///|
@@ -215,45 +182,52 @@ fn ManyToManyTable::update_mld(
 ///|
 fn relax_many_to_many_ch(
   facade : &@engine_datafacade.CHAlgorithmDataFacade,
-  settled : @ds.HeapNode[
-    @base.NodeID,
-    @base.EdgeWeight,
-    @engine_types.ManyToManyHeapData,
-  ],
+  node : @base.NodeID,
+  node_weight : Int32,
+  settled : @engine_types.ManyToManyHeapData,
   heap : @engine_types.ManyToManyQueryHeap,
   direction~ : Bool,
 ) -> Unit {
-  if stall_at_node(facade, settled, heap, direction~) {
+  if stall_at_ch_node(facade, node, node_weight, heap, direction~) {
     return
   }
-  for it = facade.get_adjacent_edge_range(settled.node).begin()
-      !it.is_end()
-      it = it.next() {
-    let edge = it.current().reinterpret_as_uint()
-    let data = facade.get_edge_data(edge)
+  let span = facade.get_ch_edge_span(node)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = facade.get_edge_data_value(edge)
     if !is_ch_edge_in_direction(data, direction) {
       continue
     }
-    @base.assertion(data.weight.value() > 0, "Invalid edge weight")
+    @base.assertion(data.weight > 0, "Invalid edge weight")
     let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
-    let weight = settled.weight + data.weight
-    let duration = settled.data.duration + @base.to_alias(data.duration)
-    let distance = settled.data.distance + data.distance
-    let next = @engine_types.ManyToManyHeapData::new(
-      settled.node,
-      duration,
-      distance,
-      settled.data.approach,
-    )
-    match heap.get_heap_node_if_was_inserted(to) {
-      None => heap.insert(to, weight, next)
-      Some(entry) if weight < entry.weight ||
-        (weight == entry.weight && duration < entry.data.duration) => {
-        entry.weight = weight
-        entry.data = next
-        heap.decrease_key_heap_node(entry)
+    let weight = node_weight + data.weight
+    let duration = settled.duration.value() + data.duration
+    let slot = heap.index_if_was_inserted(to)
+    if slot != @ds.INVALID_HANDLE {
+      let previous_weight = heap.weight_at(slot).value()
+      if weight > previous_weight ||
+        (
+          weight == previous_weight &&
+          duration >= heap.data_at(slot).duration.value()
+        ) {
+        continue
       }
-      Some(_) => ()
+    }
+    let next = @engine_types.ManyToManyHeapData::new(
+      node,
+      @base.to_alias(duration),
+      @base.to_alias(settled.distance.value() + data.distance),
+      settled.approach,
+    )
+    let key = @base.to_alias(weight)
+    if slot == @ds.INVALID_HANDLE {
+      heap.insert(to, key, next)
+    } else {
+      heap.set_data_at(slot, next)
+      heap.decrease_key_at(slot, key)
     }
   }
 }
@@ -263,32 +237,28 @@ fn update_many_to_many_ch(
   facade : &@engine_datafacade.CHAlgorithmDataFacade,
   table : ManyToManyTable,
   index : Int32,
-  settled : @ds.HeapNode[
-    @base.NodeID,
-    @base.EdgeWeight,
-    @engine_types.ManyToManyHeapData,
-  ],
-  buckets : IndexedTableBuckets,
-  bucket : Int32,
+  node : @base.NodeID,
+  node_weight : Int32,
+  settled : @engine_types.ManyToManyHeapData,
+  bucket : TableBucket,
 ) -> Unit {
-  let weight = settled.weight.value() + buckets.weights[bucket]
-  let duration = settled.data.duration.value() + buckets.durations[bucket]
-  let distance = settled.data.distance.value() + buckets.distances[bucket]
-  let approach = settled.data.approach.value() + buckets.approaches[bucket]
+  let weight = node_weight + bucket.weight
+  let duration = settled.duration.value() + bucket.duration
+  let distance = settled.distance.value() + bucket.distance
+  let approach = settled.approach.value() + bucket.approach
   // The graph portion determines whether the endpoints require a loop.
   if weight - approach < 0 {
-    let (loop_weight, _) = get_loop_metric(facade, settled.node)
-    if loop_weight != @base.invalid_edge_weight {
-      let total_weight = weight + loop_weight.value()
+    let (loop_weight, _) = get_loop_metric_by(facade, node, false)
+    if loop_weight != @base.invalid_edge_weight.value() {
+      let total_weight = weight + loop_weight
       if total_weight - approach >= 0 {
-        let (loop_duration, loop_distance) = get_loop_metric_duration(
-          facade,
-          settled.node,
+        let (loop_duration, loop_distance) = get_loop_metric_by(
+          facade, node, true,
         )
         if total_weight < table.weights[index] {
           table.weights[index] = total_weight
         }
-        let total_duration = duration + loop_duration.value()
+        let total_duration = duration + loop_duration
         if total_duration < table.durations[index] {
           table.durations[index] = total_duration
         }
@@ -328,47 +298,78 @@ pub fn many_to_many_search_ch(
     calculate_distance,
     @base.maximal_edge_distance,
   )
-  let buckets = TableBuckets::new()
+  if source_indices.is_empty() || target_indices.is_empty() {
+    return table.result()
+  }
+  let buckets : Array[TableBucket] = []
+  let batch = table_bucket_batch()
+  engine_working_data.initialize_or_clear_many_to_many_thread_local_storage(
+    node_count,
+  )
+  let heap = engine_working_data.many_to_many_heap.unwrap()
   for column, target_index in target_indices {
-    engine_working_data.initialize_or_clear_many_to_many_thread_local_storage(
-      node_count,
-    )
-    let heap = engine_working_data.many_to_many_heap.unwrap()
+    heap.clear()
     insert_target_in_heap(heap, candidates_list[target_index])
     while !heap.empty() {
-      let settled = heap.delete_min_get_heap_node()
-      buckets.push(
-        settled.node,
-        column,
-        settled.weight.value(),
-        settled.data.duration.value(),
-        settled.data.distance.value(),
-        settled.data.approach.value(),
-      )
-      relax_many_to_many_ch(facade, settled, heap, direction=REVERSE_DIRECTION)
+      let mut count = 0
+      while count < batch.length() && !heap.empty() {
+        let slot = heap.delete_min_index()
+        let node = heap.node_at(slot)
+        let weight = heap.weight_at(slot).value()
+        let data = heap.data_at(slot)
+        batch[count] = {
+          node,
+          column,
+          weight,
+          duration: data.duration.value(),
+          distance: data.distance.value(),
+          approach: data.approach.value(),
+        }
+        count += 1
+        relax_many_to_many_ch(
+          facade,
+          node,
+          weight,
+          data,
+          heap,
+          direction=REVERSE_DIRECTION,
+        )
+      }
+      append_table_bucket_batch(buckets, batch, count)
     }
   }
-  let buckets = buckets.index(node_count, preserve_duplicate_order=true)
+  let order = table_bucket_order(buckets, true)
   for row, source_index in source_indices {
-    engine_working_data.initialize_or_clear_many_to_many_thread_local_storage(
-      node_count,
-    )
-    let heap = engine_working_data.many_to_many_heap.unwrap()
+    heap.clear()
     insert_source_in_heap(heap, candidates_list[source_index])
     while !heap.empty() {
-      let settled = heap.delete_min_get_heap_node()
-      let node = settled.node.reinterpret_as_int()
-      for bucket in buckets.offsets[node]..<buckets.offsets[node + 1] {
+      let slot = heap.delete_min_index()
+      let node = heap.node_at(slot)
+      let weight = heap.weight_at(slot).value()
+      let data = heap.data_at(slot)
+      for index in first_table_bucket(buckets, order, node)..<order.length() {
+        let bucket = buckets[order[index]]
+        if bucket.node != node {
+          break
+        }
         update_many_to_many_ch(
           facade,
           table,
-          row * width + buckets.columns[bucket],
-          settled,
-          buckets,
+          row * width + bucket.column,
+          node,
+          weight,
+          data,
           bucket,
         )
       }
-      relax_many_to_many_ch(facade, settled, heap, direction=FORWARD_DIRECTION)
+      relax_many_to_many_ch(
+        facade,
+        node,
+        weight,
+        data,
+        heap,
+        direction=FORWARD_DIRECTION,
+      )
     }
   }
   table.result()
@@ -439,11 +440,10 @@ fn[
   let border = @engine_datafacade.MLDAlgorithmDataFacade::get_border_edge_range(
     facade, level, node,
   )
-  let end = border.end().value()
   let duration = data.duration.value()
   let distance = data.distance.value()
-  for it = border.begin(); it.value() != end; it = it.next() {
-    let edge = it.value().reinterpret_as_uint()
+  for offset in border.first..<border.last {
+    let edge = offset.reinterpret_as_uint()
     let traversable = if direction == FORWARD_DIRECTION {
       @engine_datafacade.MLDAlgorithmDataFacade::is_forward_edge(facade, edge)
     } else {
@@ -456,9 +456,9 @@ fn[
     if @engine_datafacade.BaseDataFacade::exclude_node(facade, to) {
       continue
     }
-    let turn = @engine_datafacade.MLDAlgorithmDataFacade::get_edge_data(
-        facade, edge,
-      ).base.turn_id
+    let turn = @engine_datafacade.MLDAlgorithmDataFacade::get_edge_turn_id(
+      facade, edge,
+    )
     let weighted_node = if direction == FORWARD_DIRECTION { node } else { to }
     let node_weight = @engine_datafacade.MLDAlgorithmDataFacade::get_node_weight(
       facade, weighted_node,
@@ -527,21 +527,26 @@ fn[
       facade,
     )
     let cell = cells.get_cell(metric, level, partition.get_cell(level, node))
-    let (nodes, weights, durations, distances) = if direction ==
-      FORWARD_DIRECTION {
-      (
-        cell.get_destination_nodes(),
-        cell.get_out_weight(node),
-        cell.get_out_duration(node),
-        cell.get_out_distance(node),
-      )
+    let forward = direction == FORWARD_DIRECTION
+    let nodes = if forward {
+      cell.get_destination_nodes()
     } else {
-      (
-        cell.get_source_nodes(),
-        cell.get_in_weight(node),
-        cell.get_in_duration(node),
-        cell.get_in_distance(node),
-      )
+      cell.get_source_nodes()
+    }
+    let weights = if forward {
+      cell.get_out_weight(node)
+    } else {
+      cell.get_in_weight(node)
+    }
+    let durations = if forward {
+      cell.get_out_duration(node)
+    } else {
+      cell.get_in_duration(node)
+    }
+    let distances = if forward {
+      cell.get_out_distance(node)
+    } else {
+      cell.get_in_distance(node)
     }
     @base.assertion(
       weights.length() == durations.length() &&
@@ -782,14 +787,19 @@ fn[
     calculate_distance,
     @base.invalid_edge_distance,
   )
-  let buckets = TableBuckets::new()
+  if start_indices.is_empty() || end_indices.is_empty() {
+    return table.result()
+  }
+  let buckets : Array[TableBucket] = []
+  let batch = table_bucket_batch()
+  let heap = reset_mld_table_heap(engine_working_data, facade)
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
   )
   let maximal_level = (partition.get_number_of_levels().to_int() - 1).to_byte()
   for column, index in end_indices {
     let candidates = candidates_list[index]
-    let heap = reset_mld_table_heap(engine_working_data, facade)
+    heap.clear()
     if direction == FORWARD_DIRECTION {
       insert_target_in_heap(heap, candidates)
     } else {
@@ -797,39 +807,41 @@ fn[
     }
     let query = Candidates(candidates[:])
     while !heap.empty() {
-      let settled = heap.delete_min_index()
-      let node = heap.node_at(settled)
-      let weight = heap.weight_at(settled).value()
-      let data = heap.data_at(settled)
-      buckets.push(
-        node,
-        column,
-        weight,
-        data.duration.value(),
-        data.distance.value(),
-        data.approach.value(),
-      )
-      relax_many_to_many_mld(
-        facade,
-        heap,
-        node,
-        weight,
-        data,
-        query,
-        maximal_level,
-        direction=!direction,
-      )
+      let mut count = 0
+      while count < batch.length() && !heap.empty() {
+        let slot = heap.delete_min_index()
+        let node = heap.node_at(slot)
+        let weight = heap.weight_at(slot).value()
+        let data = heap.data_at(slot)
+        batch[count] = {
+          node,
+          column,
+          weight,
+          duration: data.duration.value(),
+          distance: data.distance.value(),
+          approach: data.approach.value(),
+        }
+        count += 1
+        relax_many_to_many_mld(
+          facade,
+          heap,
+          node,
+          weight,
+          data,
+          query,
+          maximal_level,
+          direction=!direction,
+        )
+      }
+      append_table_bucket_batch(buckets, batch, count)
     }
   }
-  let node_count = @engine_datafacade.AlgorithmDataFacade::get_number_of_nodes(
-    facade,
-  ).reinterpret_as_int()
-  let buckets = buckets.index(node_count)
+  let order = table_bucket_order(buckets, false)
   let start_count = start_indices.length()
   let end_count = end_indices.length()
   for row, index in start_indices {
     let candidates = candidates_list[index]
-    let heap = reset_mld_table_heap(engine_working_data, facade)
+    heap.clear()
     if direction == FORWARD_DIRECTION {
       insert_source_in_heap(heap, candidates)
     } else {
@@ -841,15 +853,17 @@ fn[
       let node = heap.node_at(settled)
       let weight = heap.weight_at(settled).value()
       let data = heap.data_at(settled)
-      let node_index = node.reinterpret_as_int()
       let approach = data.approach.value()
       let duration = data.duration.value()
       let distance = data.distance.value()
-      for
-        bucket in buckets.offsets[node_index]..<buckets.offsets[node_index + 1] {
-        let path_weight = weight + buckets.weights[bucket]
-        if path_weight - (approach + buckets.approaches[bucket]) >= 0 {
-          let column = buckets.columns[bucket]
+      for index in first_table_bucket(buckets, order, node)..<order.length() {
+        let bucket = buckets[order[index]]
+        if bucket.node != node {
+          break
+        }
+        let path_weight = weight + bucket.weight
+        if path_weight - (approach + bucket.approach) >= 0 {
+          let column = bucket.column
           let location = if direction == FORWARD_DIRECTION {
             row * end_count + column
           } else {
@@ -858,8 +872,8 @@ fn[
           table.update_mld(
             location,
             path_weight,
-            duration + buckets.durations[bucket],
-            distance + buckets.distances[bucket],
+            duration + bucket.duration,
+            distance + bucket.distance,
           )
         }
       }
