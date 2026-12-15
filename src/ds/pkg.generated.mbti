@@ -634,6 +634,15 @@ pub(all) struct QueryHeapIndexStorage[NodeID] {
   clear : () -> Unit
 }
 
+pub struct RTreeSearch[Data] {
+  // private fields
+}
+pub fn[Data] RTreeSearch::from_packed_file(ArrayView[TreeNode], ArrayView[UInt64], String, @base.VectorView[@geo.Coordinate], record_width~ : Int32, endpoints_offset~ : Int32, decode~ : (Bytes, Int32) -> Data, mask_directions~ : (Data, Bool, Bool) -> Data, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
+pub fn[Data] RTreeSearch::nearest(Self[Data], @geo.Coordinate, Int32) -> Array[CandidateSegment[Data]]
+pub fn[Data] RTreeSearch::nearest_with_filter(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?) -> Array[CandidateSegment[Data]] raise?
+pub fn[Data] RTreeSearch::search_in_box(Self[Data], @geo.RectangleInt2D) -> Array[Data]
+pub fn[Data] RTreeSearch::search_in_range(Self[Data], @geo.Coordinate, Double, (CandidateSegment[Data]) -> (Bool, Bool) raise?) -> Array[CandidateSegment[Data]] raise?
+
 pub struct RangeT {
   // private fields
 }
@@ -700,6 +709,7 @@ pub struct StaticRTree[Data] {
   level_starts : ArrayView[UInt64]
   branching_factor : Int32
   leaf_node_size : Int32
+  // private fields
 }
 pub fn[Data : RTreeEdgeData] StaticRTree::build_file(ArrayView[Data], @base.VectorView[@geo.Coordinate], String, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
 pub fn[Data : RTreeEdgeData] StaticRTree::from_file_parts(@base.VectorView[TreeNode], @base.VectorView[UInt64], String, @base.VectorView[@geo.Coordinate], (BytesView) -> Data raise, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise

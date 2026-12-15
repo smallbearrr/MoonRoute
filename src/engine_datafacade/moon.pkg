@@ -1,5 +1,6 @@
 import {
   "moonbitlang/core/double",
+  "moonbitlang/core/encoding/utf8",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/ch_data",
