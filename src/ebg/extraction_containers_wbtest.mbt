@@ -43,6 +43,9 @@ test "parallel edge slots select by weight, duration and unsigned name bytes" {
   ])
   extraction.name_char_data.append([0xff, 0x7f])
   extraction.name_offsets.append([1, 2])
+  let name_ranks = extraction.edge_name_ranks()
+  assert_true(name_ranks[6] < name_ranks[5])
+  assert_true(name_ranks[5] < name_ranks[0])
   let both = {
     ..base.result,
     source: 0,
@@ -97,6 +100,26 @@ test "parallel edge slots select by weight, duration and unsigned name bytes" {
       )
     }
   }
+}
+
+///|
+test "packed-key sorting keeps equal-key values in input order" {
+  let values : Array[(UInt32, UInt32, String)] = [
+    (9U, 4U, "first invalid"),
+    (2U, 8U, "second"),
+    (9U, 3U, "third invalid"),
+    (2U, 7U, "fourth"),
+  ]
+  sort_by_packed_key(values, (value, _) => {
+    let target = if value.0 == 9U { 0U } else { value.1 }
+    (value.0, target, 0)
+  })
+  assert_eq(values, [
+    (2U, 7U, "fourth"),
+    (2U, 8U, "second"),
+    (9U, 4U, "first invalid"),
+    (9U, 3U, "third invalid"),
+  ])
 }
 
 ///|
