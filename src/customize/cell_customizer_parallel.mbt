@@ -68,7 +68,27 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   } else {
     workers
   }
-  if workers <= 1U {
+  let node_count = graph.number_of_nodes()
+  let mut max_cells = 0
+  let mut max_entries = 0
+  for level in 1..<self.partition.get_number_of_levels().to_int() {
+    let level_id = level.to_byte()
+    let count = self.partition
+      .get_number_of_cells(level_id)
+      .reinterpret_as_int()
+    max_cells = max_cells.max(count)
+    let mut entries = 0
+    for id in 0..<count {
+      let cell = cells.get_unfilled_cell(level_id, id.reinterpret_as_uint())
+      entries += (cell.get_number_of_source_nodes().to_uint64() *
+      cell.get_number_of_destination_nodes().to_uint64()).to_int()
+    }
+    max_entries = max_entries.max(entries)
+  }
+  let worker_count = @sys.spmd_worker_count(
+    workers.min(max_cells.reinterpret_as_uint()).reinterpret_as_int(),
+  )
+  if worker_count <= 1 || max_entries == 0 {
     for filtered in filtered_metrics {
       self.customize_all_cells(
         graph,
@@ -79,32 +99,149 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
     }
     return
   }
-  // Each child inherits its own search state and reuses it for its cells.
-  let node_count = graph.number_of_nodes()
-  let heap : CellHeap[Int32] = @ds.QueryHeap::new(node_count)
-  let destination_stamps = DestinationStamps::new(node_count)
-  for level in 1..<self.partition.get_number_of_levels().to_int() {
-    let level_id = level.to_byte()
-    let count = self.partition
-      .get_number_of_cells(level_id)
-      .reinterpret_as_int()
-    if count <= 1 ||
-      !self.try_customize_level_in_parallel(
-        graph, heap, destination_stamps, cells, filtered_metrics, level_id, count,
-        workers,
-      ) {
-      for filtered in filtered_metrics {
-        self.customize_level(
-          graph,
-          heap,
-          destination_stamps,
-          cells,
-          filtered.allowed_nodes,
-          filtered.metric,
-          level_id,
-          count,
+  let blocks : Array[@sys.ForkJoinBuffer] = []
+  defer (for block in blocks {
+    block.close()
+  })
+  let entries_per_block = (2147483647 / CELL_RESULT_BYTES).to_int64()
+  let result_size = max_entries.to_int64() *
+    filtered_metrics.length().to_int64()
+  for start = 0L; start < result_size; {
+    let length = entries_per_block.min(result_size - start).to_int()
+    let block = @sys.ForkJoinBuffer::new(length, CELL_RESULT_BYTES) catch {
+      _ => {
+        self.customize_all_sequential(graph, cells, filtered_metrics)
+        return
+      }
+    }
+    blocks.push(block)
+    continue start + length.to_int64()
+  }
+  let results : CellResultBuffers = { blocks, entries_per_block, }
+  let okay = @sys.spmd_run(worker_count, (worker, barrier) => {
+    let heap : CellHeap[Int32] = @ds.QueryHeap::new(node_count)
+    let destination_stamps = DestinationStamps::new(node_count)
+    for level in 1..<self.partition.get_number_of_levels().to_int() {
+      let level_id = level.to_byte()
+      let count = self.partition
+        .get_number_of_cells(level_id)
+        .reinterpret_as_int()
+      let offsets = FixedArray::make(count, 0)
+      let mut entries_per_filter = 0
+      for id in 0..<count {
+        let cell = cells.get_unfilled_cell(level_id, id.reinterpret_as_uint())
+        offsets[id] = entries_per_filter
+        entries_per_filter += (cell.get_number_of_source_nodes().to_uint64() *
+        cell.get_number_of_destination_nodes().to_uint64()).to_int()
+      }
+      let first = count * worker / worker_count
+      let last = count * (worker + 1) / worker_count
+      for id in first..<last {
+        for filter, filtered in filtered_metrics {
+          let cell_start = filter.to_int64() * max_entries.to_int64() +
+            offsets[id].to_int64()
+          self.customize_rows(
+            graph,
+            heap,
+            destination_stamps,
+            cells,
+            filtered.allowed_nodes,
+            filtered.metric,
+            level_id,
+            id.reinterpret_as_uint(),
+            (cell, _, row) => {
+              let columns = cell.get_destination_nodes().length()
+              let row_start = cell_start + (row * columns).to_int64()
+              for column, destination in cell.get_destination_nodes() {
+                let (weight, duration, distance) = cell_values(
+                  heap, destination,
+                )
+                results.write(
+                  row_start + column.to_int64(),
+                  weight,
+                  duration,
+                  distance,
+                )
+              }
+            },
+          )
+        }
+      }
+      guard barrier.wait() else {
+        raise @base.exception(
+          "cell customization worker stopped before synchronization",
         )
       }
+      // Each process owns a copy-on-write metric view. Apply the shared rows
+      // in every process so higher-level searches observe completed lower levels.
+      for filter, filtered in filtered_metrics {
+        let filter_start = filter.to_int64() * max_entries.to_int64()
+        for id in 0..<count {
+          let cell = cells.get_cell(
+            filtered.metric,
+            level_id,
+            id.reinterpret_as_uint(),
+          )
+          let columns = cell
+            .get_number_of_destination_nodes()
+            .reinterpret_as_int()
+          let cell_start = filter_start + offsets[id].to_int64()
+          for row, source in cell.get_source_nodes() {
+            if !filtered.allowed_nodes[source.reinterpret_as_int()] {
+              continue
+            }
+            let weights = cell.get_out_weight(source)
+            let durations = cell.get_out_duration(source)
+            let distances = cell.get_out_distance(source)
+            let row_start = cell_start + (row * columns).to_int64()
+            for column in 0..<columns {
+              let (weight, duration, distance) = results.read(
+                row_start + column.to_int64(),
+              )
+              weights[column] = weight
+              durations[column] = duration
+              distances[column] = distance
+            }
+          }
+        }
+      }
+      guard barrier.wait() else {
+        raise @base.exception(
+          "cell customization worker stopped after synchronization",
+        )
+      }
+    }
+  })
+  if !okay {
+    self.customize_all_sequential(graph, cells, filtered_metrics)
+  }
+}
+
+///|
+fn[Graph : CellGraph] CellCustomizer::customize_all_sequential(
+  self : CellCustomizer,
+  graph : Graph,
+  cells : @mld_data.CellStorage,
+  filtered_metrics : ArrayView[FilteredCellMetric],
+) -> Unit {
+  let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
+  let stamps = DestinationStamps::new(graph.number_of_nodes())
+  for filtered in filtered_metrics {
+    for level in 1..<self.partition.get_number_of_levels().to_int() {
+      let level_id = level.to_byte()
+      let count = self.partition
+        .get_number_of_cells(level_id)
+        .reinterpret_as_int()
+      self.customize_level(
+        graph,
+        heap,
+        stamps,
+        cells,
+        filtered.allowed_nodes,
+        filtered.metric,
+        level_id,
+        count,
+      )
     }
   }
 }
