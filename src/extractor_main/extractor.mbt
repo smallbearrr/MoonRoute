@@ -790,6 +790,7 @@ fn extractor_process_guidance_turns(
     bearing_class_map,
     entry_class_map,
     checksum,
+    workers=self.config.workers().reinterpret_as_int(),
   )
 
   let bearing_classes = Array::make(
