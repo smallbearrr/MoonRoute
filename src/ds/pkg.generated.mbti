@@ -594,7 +594,7 @@ pub struct QueryHeap[NodeID, Weight, Data] {
   weights : Array[Weight]
   data : Array[Data]
   handles : Array[Int32]
-  heap : Array[Int32]
+  heap : Array[QueryHeapEntry[Weight]]
   indices : QueryHeapIndexStorage[NodeID]
 }
 pub fn[NodeID, Weight : Compare, Data] QueryHeap::check_invariants(Self[NodeID, Weight, Data]) -> Unit
@@ -628,6 +628,11 @@ pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_inserted(Self[NodeID, Weight, D
 pub fn[NodeID : Eq, Weight, Data] QueryHeap::was_removed(Self[NodeID, Weight, Data], NodeID) -> Bool
 pub fn[NodeID, Weight, Data] QueryHeap::was_removed_at(Self[NodeID, Weight, Data], Int32) -> Bool
 pub fn[NodeID, Weight, Data] QueryHeap::weight_at(Self[NodeID, Weight, Data], Int32) -> Weight
+
+pub(all) struct QueryHeapEntry[Weight] {
+  weight : Weight?
+  index : Int32
+}
 
 pub(all) struct QueryHeapIndexStorage[NodeID] {
   peek_index : (NodeID) -> Int32

@@ -31,6 +31,56 @@ test "equal weights retain insertion order" {
 }
 
 ///|
+test "random decreases preserve the original heap pop order" {
+  let count = 257
+  let mut random_state = 0x6d2b79f5U
+  let next_random = fn() {
+    random_state = random_state ^ (random_state << 13)
+    random_state = random_state ^ (random_state >> 17)
+    random_state = random_state ^ (random_state << 5)
+    random_state
+  }
+  let order = []
+  for node in 0..<count {
+    order.push(node)
+  }
+  for position in 0..<count {
+    let remaining = (count - position).reinterpret_as_uint()
+    let other = position + (next_random() % remaining).reinterpret_as_int()
+    let value = order[position]
+    order[position] = order[other]
+    order[other] = value
+  }
+  let weights = []
+  for _ in 0..<count {
+    weights.push((next_random() % 64U).reinterpret_as_int())
+  }
+  let heap : @ds.QueryHeap[Int32, Int32, Unit] = @ds.QueryHeap::new(count)
+  for slot in 0..<count {
+    heap.insert(order[slot], weights[slot], ())
+  }
+  for slot in 0..<count {
+    if next_random() % 3U == 0U {
+      let decreased = (next_random() % (weights[slot] + 1).reinterpret_as_uint()).reinterpret_as_int()
+      weights[slot] = decreased
+      heap.decrease_key_at(slot, decreased)
+    }
+  }
+  let expected = []
+  for slot in 0..<count {
+    expected.push(slot)
+  }
+  @base.std_sort(expected, (left, right) => {
+    weights[left] < weights[right] ||
+    (weights[left] == weights[right] && left < right)
+  })
+  for slot in expected {
+    assert_eq(heap.delete_min(), order[slot])
+  }
+  assert_true(heap.empty())
+}
+
+///|
 test "two-level storage is selectable and clears only the sparse slots" {
   let storage : @ds.TwoLevelStorage[UInt32] = @ds.TwoLevelStorage::new(100, 10)
   let heap : @ds.QueryHeap[UInt32, Int32, Unit] = @ds.QueryHeap::new_with_index_storage(
