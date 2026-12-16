@@ -121,6 +121,49 @@ fn State::index_operand(
 }
 
 ///|
+fn State::index_bytes_operand(
+  self : State,
+  object : Value,
+  key : Bytes,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
+) -> RuntimeValue raise LuaError {
+  let mut target = object
+  for _ in 0..<2000 {
+    if target is Table(table) {
+      let value = table.get_bytes_operand(key)
+      if !value.is_nil() {
+        return value
+      }
+    }
+    match self.metafield(target, b"__index") {
+      Nil => {
+        if target is Table(_) {
+          return nil_operand
+        }
+        let info = variable_info(origin, expression)
+        raise self.failure(
+          "attempt to index a \{target.type_name()} value\{info}",
+        )
+      }
+      Function(_) as getter =>
+        return self.invoke_first({
+          target: getter,
+          arguments: empty_call_values,
+          runtime_arguments: None,
+          inline_arguments: Some({
+            first: RuntimeValue::from_value(target),
+            second: RuntimeValue::from_value(Value::bytes(key)),
+          }),
+          site: HostCall,
+        })
+      next => target = next
+    }
+  }
+  raise self.failure("'__index' chain too long; possible loop")
+}
+
+///|
 pub fn State::set_index(
   self : State,
   object : Value,
@@ -158,6 +201,40 @@ fn State::set_index_operand(
       }
       Function(_) => {
         ignore(self.call(setter, [target, key, value.to_value()]))
+        return
+      }
+      next => target = next
+    }
+  }
+  raise self.failure("'__newindex' chain too long; possible loop")
+}
+
+///|
+fn State::set_index_bytes_operand(
+  self : State,
+  object : Value,
+  key : Bytes,
+  value : RuntimeValue,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
+) -> Unit raise LuaError {
+  let mut target = object
+  for _ in 0..<2000 {
+    let setter = self.metafield(target, b"__newindex")
+    if target is Table(table) &&
+      (setter is Nil || !table.get_bytes_operand(key).is_nil()) {
+      table.set_bytes_operand(key, value)
+      return
+    }
+    match setter {
+      Nil => {
+        let info = variable_info(origin, expression)
+        raise self.failure(
+          "attempt to index a \{target.type_name()} value\{info}",
+        )
+      }
+      Function(_) => {
+        ignore(self.call(setter, [target, Value::bytes(key), value.to_value()]))
         return
       }
       next => target = next

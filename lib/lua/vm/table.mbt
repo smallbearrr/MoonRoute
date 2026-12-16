@@ -260,6 +260,18 @@ fn Table::set_bytes(self : Table, key : Bytes, value : RuntimeValue) -> Unit {
 }
 
 ///|
+fn Table::set_bytes_operand(
+  self : Table,
+  key : Bytes,
+  value : RuntimeValue,
+) -> Unit raise LuaError {
+  if self.frozen_name is Some(name) {
+    raise LuaError(Value::str("\{name} is read-only"), "")
+  }
+  self.set_bytes(key, value)
+}
+
+///|
 pub fn Table::len(self : Table) -> Int64 {
   self.boundary
 }

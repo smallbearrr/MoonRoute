@@ -63,6 +63,7 @@ priv struct ScratchPool {
   free_values : FixedArray[Array[RuntimeValue]?]
   mut free_value_count : Int32
   slots_by_depth : Array[FixedArray[RuntimeValue]?]
+  destinations_by_depth : Array[Array[Destination]?]
   first_results : Array[@ref.Ref[RuntimeValue]]
 }
 
@@ -72,8 +73,35 @@ fn ScratchPool::new() -> ScratchPool {
     free_values: FixedArray::make(32, None),
     free_value_count: 0,
     slots_by_depth: [],
+    destinations_by_depth: [],
     first_results: [],
   }
+}
+
+///|
+fn State::take_destinations(self : State, depth : Int32) -> Array[Destination] {
+  let buffers = self.scratch.destinations_by_depth
+  while buffers.length() <= depth {
+    buffers.push(None)
+  }
+  match buffers[depth] {
+    Some(destinations) => {
+      buffers[depth] = None
+      destinations
+    }
+    None => []
+  }
+}
+
+///|
+fn State::recycle_destinations(
+  self : State,
+  depth : Int32,
+  destinations : Array[Destination],
+) -> Unit {
+  destinations.clear()
+  destinations.release_unused(placeholder=empty_destination)
+  self.scratch.destinations_by_depth[depth] = Some(destinations)
 }
 
 ///|
