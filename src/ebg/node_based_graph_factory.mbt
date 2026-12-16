@@ -21,6 +21,14 @@ pub fn NodeBasedGraphFactory::new(
   edge_list : ArrayView[@model.NodeBasedEdge],
   annotation_data : Array[@model.NodeBasedEdgeAnnotation],
 ) -> NodeBasedGraphFactory raise {
+  let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
+  let report_stage = (name : String, elapsed : Double) => {
+    if stage_timing {
+      @base.Log::new(@base.LogInfo)
+      .write("Stage timing: \{name} \{elapsed / 1000.0}ms")
+      .flush()
+    }
+  }
   let owned_osm_node_ids = @model.PackedOSMIDs::new()
   owned_osm_node_ids.swap(osm_node_ids)
   if edge_list.is_empty() {
@@ -29,16 +37,32 @@ pub fn NodeBasedGraphFactory::new(
       @base.source_ref("src/extractor/node_based_graph_factory.cpp", 38),
     )
   }
+  let graph_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let graph = @model.node_based_dynamic_graph_from_edges(
     coordinates.length().reinterpret_as_uint(),
     edge_list,
   )
+  if graph_start is Some(start) {
+    report_stage(
+      "Node-based graph construction",
+      @bench.monotonic_clock_end(start),
+    )
+  }
   let factory : NodeBasedGraphFactory = {
     graph,
     annotation_data,
     coordinates,
     osm_node_ids: owned_osm_node_ids,
     compressed_edge_container: @model.CompressedEdgeContainer::new(),
+  }
+  let compression_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
   }
   GraphCompressor::new().compress(
     scripting_environment,
@@ -49,8 +73,27 @@ pub fn NodeBasedGraphFactory::new(
     factory.annotation_data[:],
     factory.compressed_edge_container,
   )
+  if compression_start is Some(start) {
+    report_stage("Graph compression", @bench.monotonic_clock_end(start))
+  }
+  let geometry_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   factory.compress_geometry()
+  if geometry_start is Some(start) {
+    report_stage("Geometry compression", @bench.monotonic_clock_end(start))
+  }
+  let annotation_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   factory.compress_annotation_data()
+  if annotation_start is Some(start) {
+    report_stage("Annotation compression", @bench.monotonic_clock_end(start))
+  }
   factory
 }
 

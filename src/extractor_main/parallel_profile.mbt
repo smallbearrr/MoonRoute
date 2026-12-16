@@ -77,6 +77,7 @@ fn process_pbf_blocks(
   prepare : (@osmium.Buffer) -> Unit raise,
   process : (@profile_api.ScriptingResults) -> Unit raise,
   consume : (@profile_api.ScriptingResults) -> Unit raise,
+  profile_lua_microseconds : Ref[Double]?,
 ) -> Unit raise {
   // Bound the number of decoded buffers and shared result storage in flight.
   let batch_size = (workers.min(PBF_BATCH_BLOCKS) * 2U)
@@ -95,6 +96,7 @@ fn process_pbf_blocks(
       process,
       consume,
       () => read_pbf_batch(read, batch_size),
+      profile_lua_microseconds,
     )
     replayed += count
     continue next
@@ -117,10 +119,11 @@ fn process_pbf_batch(
   process : (@profile_api.ScriptingResults) -> Unit raise,
   consume : (@profile_api.ScriptingResults) -> Unit raise,
   read_next : () -> PbfBatch raise,
+  profile_lua_microseconds : Ref[Double]?,
 ) -> (Int32, PbfBatch) raise {
   let count = batch.jobs.length()
   let shared = if count > 1 && workers > 1U {
-    Some(@sys.ForkJoinBuffer::new(count, 4 + BLOCK_RESULT_CAPACITY)) catch {
+    Some(@sys.ForkJoinBuffer::new(count, 12 + BLOCK_RESULT_CAPACITY)) catch {
       _ => None
     }
   } else {
@@ -151,18 +154,30 @@ fn process_pbf_batch(
       // On fork failure the primitive retries in the parent. Let the normal
       // path do that work, preserving the parent's Lua state and diagnostics.
       if @sys.shm_process_id() != parent_pid {
+        let mut worker_lua_microseconds = 0.0
         for index in start..<end {
           let bytes = try {
             let block = batch.blocks[batch.jobs[index]]
+            let timer = if profile_lua_microseconds is Some(_) {
+              Some(@bench.monotonic_clock_start())
+            } else {
+              None
+            }
             let (ways, obstacles) = (profile.evaluate)(block)
+            if timer is Some(started) {
+              worker_lua_microseconds += @bench.monotonic_clock_end(started)
+            }
             encode_block_results(ways, obstacles, BLOCK_RESULT_CAPACITY)
           } catch {
             _ => None
           }
           if bytes is Some(bytes) {
-            shared.set_bytes(index, 4, bytes)
+            shared.set_bytes(index, 12, bytes)
             shared.set_int(index, bytes.length())
           }
+        }
+        if end > start && profile_lua_microseconds is Some(_) {
+          shared.set_double(start, worker_lua_microseconds, offset=4)
         }
       }
     },
@@ -172,6 +187,15 @@ fn process_pbf_batch(
   let next = Ok(read_next()) catch { error => Err(error) }
   handle.wait()
   let mut replayed = 0
+  let mut longest_worker_lua_microseconds = 0.0
+  for index in 0..<count {
+    longest_worker_lua_microseconds = longest_worker_lua_microseconds.max(
+      output.get_double(index, offset=4),
+    )
+  }
+  if profile_lua_microseconds is Some(total) {
+    total.val += longest_worker_lua_microseconds
+  }
   let mut slot = 0
   for index, block in batch.blocks {
     if batch.jobs.get(slot) != Some(index) {
@@ -186,7 +210,7 @@ fn process_pbf_batch(
       continue
     }
     let (ways, obstacles) = decode_block_results(
-      output.get_bytes(result_slot, 4, length),
+      output.get_bytes(result_slot, 12, length),
     )
     let results = @profile_api.ScriptingResults::new(osmium_buffer=block)
     let relations = @osmium.Buffer::new()

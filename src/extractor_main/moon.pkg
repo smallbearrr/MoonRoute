@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/bench",
   "moonbitlang/core/buffer",
   "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/area_core",
