@@ -65,8 +65,39 @@ pub fn Extractor::run_with_block_profile(
       stage_start = Some(@bench.monotonic_clock_start())
     }
   }
-  let parsed = self.parse_osm_data(scripting_environment, block_profile)
-  report_stage("PBF parsing, Lua, node locations, and extraction data")
+  let report_stage_elapsed = (name : String, elapsed_microseconds : Double) => {
+    if stage_timing {
+      @base.Log::new(@base.LogInfo)
+      .write("Stage timing: \{name} \{elapsed_microseconds / 1000.0}ms")
+      .flush()
+    }
+  }
+  let parsed = self.parse_osm_data(
+    scripting_environment, block_profile, stage_timing,
+  )
+  report_stage_elapsed("PBF reading", parsed.stage_times.pbf_read_microseconds)
+  report_stage_elapsed("Lua evaluation", parsed.stage_times.lua_microseconds)
+  report_stage_elapsed(
+    "Node location updates",
+    parsed.stage_times.node_location_microseconds,
+  )
+  report_stage_elapsed(
+    "Extraction callbacks",
+    parsed.stage_times.extraction_microseconds,
+  )
+  report_stage_elapsed(
+    "Extraction data preparation",
+    parsed.stage_times.preparation_microseconds,
+  )
+  report_stage_elapsed(
+    "Relation and area processing",
+    parsed.stage_times.relation_area_microseconds,
+  )
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   if self.config.dump_nbg_graph {
     let writer = @io.TarFileWriter::new(
       self.config.get_path(".osrm.nbg"),
@@ -78,6 +109,11 @@ pub fn Extractor::run_with_block_profile(
   }
   parsed.used_nodes.clear()
   parsed.used_nodes.shrink_to_fit()
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   @base.Log::new(@base.LogInfo)
   .write("Generating edge-expanded graph representation")
   .flush()
@@ -93,6 +129,7 @@ pub fn Extractor::run_with_block_profile(
   )
   parsed.edge_list.clear()
   parsed.edge_list.shrink_to_fit()
+  report_stage("node-based graph construction and compression")
   let names = @model.read_names(self.config.get_path(".osrm.names"))
   let segregated_edges = @guidance_analysis.find_segregated_nodes(
     node_factory, names,
@@ -111,7 +148,7 @@ pub fn Extractor::run_with_block_profile(
       self.config.workers().reinterpret_as_int(),
     )[:],
   )
-  report_stage("node-based graph construction, compression, and output")
+  report_stage("node-based graph output")
   let compressed_edges = node_factory.get_compressed_edges()
   let node_data = @model.EdgeBasedNodeDataContainer::from_arrays(
     [],
@@ -263,6 +300,7 @@ fn ExtractorInput::is_pbf(self : Self) -> Bool raise {
 
 ///|
 priv struct ParsedOSMData {
+  stage_times : ExtractorStageTimes
   turn_lane_map : @model.LaneDescriptionMap
   turn_restrictions : Array[@model.TurnRestriction]
   unresolved_maneuver_overrides : Array[@model.UnresolvedManeuverOverride]
@@ -275,10 +313,21 @@ priv struct ParsedOSMData {
 }
 
 ///|
+priv struct ExtractorStageTimes {
+  pbf_read_microseconds : Double
+  lua_microseconds : Double
+  node_location_microseconds : Double
+  extraction_microseconds : Double
+  preparation_microseconds : Double
+  relation_area_microseconds : Double
+}
+
+///|
 fn Extractor::parse_osm_data(
   self : Extractor,
   scripting_environment : &@profile_api.ScriptingEnvironment,
   block_profile : () -> BlockProfile? raise,
+  stage_timing : Bool,
 ) -> ParsedOSMData raise {
   let profile_properties = @profile_api.ScriptingEnvironment::get_profile_properties(
     scripting_environment,
@@ -322,7 +371,13 @@ fn Extractor::parse_osm_data(
   let state = @profile_api.ScriptingEnvironment::state(scripting_environment)
   let area_manager = state.area_manager
   let workers = self.config.workers()
+  let mut relation_area_microseconds = 0.0
   if !relation_types.is_empty() || area_manager.is_enabled() {
+    let relation_start = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     let relation_filter = @osmium.TagsFilter::new(false)
     for relation_type in relation_types {
       relation_filter.add_rule(
@@ -350,6 +405,9 @@ fn Extractor::parse_osm_data(
         }
       },
     )
+    if relation_start is Some(start) {
+      relation_area_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
 
   let data_input = ExtractorInput::new(self.config.input_path)
@@ -382,20 +440,62 @@ fn Extractor::parse_osm_data(
   let mut node_count = 0
   let mut way_count = 0
   let mut restriction_count = 0
+  let mut pbf_read_microseconds = 0.0
+  let mut lua_microseconds = 0.0
+  let mut node_location_microseconds = 0.0
+  let mut extraction_microseconds = 0.0
+  let profile_lua_microseconds = if stage_timing {
+    Some(Ref(0.0))
+  } else {
+    None
+  }
+  let read_pbf_block = () => {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
+    let result = reader.read()
+    if timer is Some(start) {
+      pbf_read_microseconds += @bench.monotonic_clock_end(start)
+    }
+    result
+  }
   fn prepare_block(buffer : @osmium.Buffer) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     @profile_api.ScriptingEnvironment::observe_nodes_for_driving_side(
       scripting_environment, buffer,
     )
     if cache_locations {
       @osmium.apply(buffer, location_handler)
     }
+    if timer is Some(start) {
+      node_location_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   fn process_block(results : @profile_api.ScriptingResults) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     @profile_api.ScriptingEnvironment::process_elements(
       scripting_environment, results, restriction_parser, maneuver_override_parser,
     )
+    if timer is Some(start) {
+      lua_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   fn consume_block(results : @profile_api.ScriptingResults) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     for (input_node, output_node) in results.resulting_nodes {
       callbacks.process_node(input_node, output_node)
       node_count += 1
@@ -411,19 +511,20 @@ fn Extractor::parse_osm_data(
     for maneuver_override in results.resulting_maneuver_overrides {
       callbacks.process_maneuver_override(maneuver_override)
     }
+    if timer is Some(start) {
+      extraction_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   if parallel_profile is Some(profile) {
     process_pbf_blocks(
-      () => reader.read(),
-      workers,
-      profile,
-      state,
-      prepare_block,
-      process_block,
-      consume_block,
+      read_pbf_block, workers, profile, state, prepare_block, process_block, consume_block,
+      profile_lua_microseconds,
     )
+    if profile_lua_microseconds is Some(elapsed) {
+      lua_microseconds += elapsed.val
+    }
   } else {
-    while reader.read() is Some(buffer) {
+    while read_pbf_block() is Some(buffer) {
       prepare_block(buffer)
       let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
       process_block(results)
@@ -432,6 +533,11 @@ fn Extractor::parse_osm_data(
   }
 
   if area_manager.number_of_ways + area_manager.number_of_relations > 0 {
+    let area_start = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     area_manager.prepare_for_lookup()
     let area_input = ExtractorInput::new(self.config.input_path)
     defer (area_input.reader.close() catch { _ => () })
@@ -493,6 +599,9 @@ fn Extractor::parse_osm_data(
     }
     mesher.collector().finalize()
     self.write_open_areas(mesher.collector().polygons())
+    if area_start is Some(start) {
+      relation_area_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
 
   if !cache_locations &&
@@ -517,10 +626,19 @@ fn Extractor::parse_osm_data(
       @base.source_ref("src/extractor/extractor.cpp", 786),
     )
   }
+  let preparation_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   extraction.prepare_data(
     scripting_environment,
     self.config.get_path(".osrm.names"),
   )
+  let preparation_microseconds = match preparation_start {
+    Some(start) => @bench.monotonic_clock_end(start)
+    None => 0.0
+  }
   let class_names = @profile_api.ScriptingEnvironment::get_class_names(
     scripting_environment,
   )
@@ -542,6 +660,14 @@ fn Extractor::parse_osm_data(
     osm_node_ids.push_back(node.node_id)
   }
   {
+    stage_times: {
+      pbf_read_microseconds,
+      lua_microseconds,
+      node_location_microseconds,
+      extraction_microseconds,
+      preparation_microseconds,
+      relation_area_microseconds,
+    },
     turn_lane_map: lane_description_map,
     turn_restrictions: extraction.turn_restrictions,
     unresolved_maneuver_overrides: extraction.internal_maneuver_overrides,
