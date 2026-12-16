@@ -62,6 +62,8 @@ priv enum CallSite {
 priv struct ScratchPool {
   free_values : FixedArray[Array[RuntimeValue]?]
   mut free_value_count : Int32
+  free_destinations : FixedArray[Array[Destination]?]
+  mut free_destination_count : Int32
   slots_by_depth : Array[FixedArray[RuntimeValue]?]
   first_results : Array[@ref.Ref[RuntimeValue]]
 }
@@ -71,6 +73,8 @@ fn ScratchPool::new() -> ScratchPool {
   {
     free_values: FixedArray::make(32, None),
     free_value_count: 0,
+    free_destinations: FixedArray::make(32, None),
+    free_destination_count: 0,
     slots_by_depth: [],
     first_results: [],
   }

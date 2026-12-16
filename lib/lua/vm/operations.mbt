@@ -78,6 +78,26 @@ fn State::index_named(
 }
 
 ///|
+fn State::index_bytes_operand(
+  self : State,
+  object : Value,
+  key : Bytes,
+  origin? : LuaClosure,
+  expression? : @syntax.Expr,
+) -> RuntimeValue raise LuaError {
+  if object is Table(table) {
+    let value = table.get_bytes_operand(key)
+    if !value.is_nil() {
+      return value
+    }
+    if table.get_metatable() is None {
+      return nil_operand
+    }
+  }
+  self.index_operand(object, String(key), origin?, expression?)
+}
+
+///|
 fn State::index_operand(
   self : State,
   object : Value,

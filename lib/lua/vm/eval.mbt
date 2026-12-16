@@ -400,15 +400,15 @@ fn State::execute_stmt(
         self.assign(frame, target, value)
         return Continue
       }
-      let targets = []
-      let mut at = 0
-      while at < variables.length() {
-        let expression = variables[at]
-        targets.push(self.destination(frame, expression))
-        at += 1
-      }
+      let targets = self.take_destinations()
       let values = self.take_values()
       try {
+        let mut at = 0
+        while at < variables.length() {
+          let expression = variables[at]
+          targets.push(self.destination(frame, expression))
+          at += 1
+        }
         self.eval_runtime_list(frame, expressions, values)
         self.set_line(line)
         for at = targets.length() - 1; at >= 0; at = at - 1 {
@@ -416,10 +416,12 @@ fn State::execute_stmt(
         }
       } catch {
         error => {
+          self.recycle_destinations(targets)
           self.recycle_values(values)
           raise error
         }
       }
+      self.recycle_destinations(targets)
       self.recycle_values(values)
       Continue
     }
@@ -567,6 +569,36 @@ fn State::execute_stmt(
       self.recycle_values(results)
       exit_flow
     }
+  }
+}
+
+///|
+fn State::take_destinations(self : State) -> Array[Destination] {
+  let pool = self.scratch
+  if pool.free_destination_count == 0 {
+    return []
+  }
+  pool.free_destination_count -= 1
+  let at = pool.free_destination_count
+  let targets = pool.free_destinations[at]
+  pool.free_destinations[at] = None
+  match targets {
+    Some(targets) => targets
+    None => []
+  }
+}
+
+///|
+fn State::recycle_destinations(
+  self : State,
+  targets : Array[Destination],
+) -> Unit {
+  let pool = self.scratch
+  if targets.capacity() <= 64 &&
+    pool.free_destination_count < pool.free_destinations.length() {
+    targets.clear()
+    pool.free_destinations[pool.free_destination_count] = Some(targets)
+    pool.free_destination_count += 1
   }
 }
 
@@ -874,12 +906,14 @@ fn State::prepare_call(
       let target = if receiver is String(_) && self.string_metatable is None {
         Nil
       } else {
-        self.index_named(
+        self
+        .index_bytes_operand(
           receiver,
-          Value::bytes(key),
+          key,
           origin=frame.closure,
           expression=object,
         )
+        .to_value()
       }
       self.prepare_arguments(
         frame,
@@ -1007,11 +1041,13 @@ fn State::eval_one(
           frame.closure.upvalues[slot].value.to_value()
         @syntax.VariableRef::Global(_, key) => {
           self.set_line(line)
-          self.index_named(
+          self
+          .index_bytes_operand(
             frame.closure.environment.value.to_value(),
-            Value::bytes(key),
+            key,
             origin=frame.closure,
           )
+          .to_value()
         }
       }
     @syntax.Expr::Vararg(_) =>
@@ -1084,6 +1120,17 @@ fn State::eval_one(
     }
     @syntax.Expr::Index(object, key, line) => {
       let target = self.eval_one(frame, object)
+      if key is @syntax.Expr::String(bytes, _) {
+        self.set_line(line)
+        return self
+          .index_bytes_operand(
+            target,
+            bytes,
+            origin=frame.closure,
+            expression=object,
+          )
+          .to_value()
+      }
       let index = self.eval_one(frame, key)
       self.set_line(line)
       self.index_named(target, index, origin=frame.closure, expression=object)
@@ -1141,14 +1188,23 @@ fn State::eval_operand(
       frame.closure.upvalues[slot].value
     @syntax.Expr::Var(@syntax.VariableRef::Global(_, key), line) => {
       self.set_line(line)
-      self.index_operand(
+      self.index_bytes_operand(
         frame.closure.environment.value.to_value(),
-        Value::bytes(key),
+        key,
         origin=frame.closure,
       )
     }
     @syntax.Expr::Index(object, key, line) => {
       let target = self.eval_one(frame, object)
+      if key is @syntax.Expr::String(bytes, _) {
+        self.set_line(line)
+        return self.index_bytes_operand(
+          target,
+          bytes,
+          origin=frame.closure,
+          expression=object,
+        )
+      }
       let index = self.eval_one(frame, key)
       self.set_line(line)
       self.index_operand(target, index, origin=frame.closure, expression=object)
