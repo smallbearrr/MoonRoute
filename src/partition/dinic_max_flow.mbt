@@ -20,8 +20,8 @@ pub fn SourceSinkNodes::new(node_count : Int32) -> Self {
 
 ///|
 fn SourceSinkNodes::clear(self : SourceSinkNodes) -> Unit {
-  for index in 0..<self.members.length() {
-    self.members[index] = false
+  for node in self.ordered {
+    self.members[node.reinterpret_as_int()] = false
   }
   self.ordered.clear()
   self.invalid = false

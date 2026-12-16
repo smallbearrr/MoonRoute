@@ -37,9 +37,7 @@ fn inertial_flow_terminals(
       latitude_weight * coordinate.lat.0.to_double()
     scratch.ids[id] = id
   }
-  reorder_first_last(scratch.ids, terminal_count, (left, right) => {
-    scratch.projections[left] < scratch.projections[right]
-  })
+  inertial_reorder_first_last(scratch.ids, scratch.projections, terminal_count)
   let sources = scratch.sources
   let sinks = scratch.sinks
   sources.clear()
@@ -51,6 +49,65 @@ fn inertial_flow_terminals(
     sinks.insert(scratch.ids[index].reinterpret_as_uint())
   }
   (sources, sinks)
+}
+
+///|
+/// Partitions projected node IDs without boxing sort keys or calling a
+/// comparator closure for each comparison. The three-way partition and pivot
+/// choice match reorder_first_last so equal projections retain its behavior.
+fn inertial_reorder_first_last(
+  ids : Array[Int32],
+  projections : FixedArray[Double],
+  count : Int32,
+) -> Unit {
+  let length = ids.length()
+  if count == 0 || length < 2 {
+    return
+  }
+  inertial_select_nth(ids, projections, 0, length, count - 1)
+  inertial_select_nth(ids, projections, count, length, length - count)
+}
+
+///|
+fn inertial_select_nth(
+  ids : Array[Int32],
+  projections : FixedArray[Double],
+  start : Int32,
+  end : Int32,
+  target : Int32,
+) -> Unit {
+  let mut lower = start
+  let mut upper = end
+  while lower < upper {
+    let pivot = projections[ids[lower + (upper - lower) / 2]]
+    let mut less_end = lower
+    let mut scan = lower
+    let mut greater_start = upper
+    while scan < greater_start {
+      let value = projections[ids[scan]]
+      if value < pivot {
+        let displaced = ids[less_end]
+        ids[less_end] = ids[scan]
+        ids[scan] = displaced
+        less_end += 1
+        scan += 1
+      } else if pivot < value {
+        greater_start -= 1
+        let displaced = ids[greater_start]
+        ids[greater_start] = ids[scan]
+        ids[scan] = displaced
+      } else {
+        scan += 1
+      }
+    }
+    if target < less_end {
+      upper = less_end
+    } else if target >= greater_start {
+      lower = greater_start
+    } else {
+      return
+    }
+  }
 }
 
 ///|
@@ -70,7 +127,7 @@ pub fn compute_inertial_flow_cut(
   // The initial edge count represents the maximum unsigned size.
   let mut best_score = 0xFFFFFFFFFFFFFFFFUL.to_double()
   let worker_count = workers.unwrap_or(1).min(num_slopes)
-  let stride = 8 + node_count * 4
+  let stride = 8
   let shared = if worker_count > 1 && num_slopes > 1 {
     Some(
       @sys.ForkJoinBuffer::new(num_slopes, stride) catch {
@@ -94,54 +151,46 @@ pub fn compute_inertial_flow_cut(
         let cut = inertial_cut_for_slope(view, source_sink_rate, slope, scratch)
         output.set_int(round, cut.num_nodes_source)
         output.set_int(round, cut.num_edges, offset=4)
-        for index, flag in cut.flags {
-          output.set_int(round, if flag { 1 } else { 0 }, offset=8 + index * 4)
-        }
       }
     }) catch {
       _ => false
     }
   }
   let sequential_scratch = InertialFlowScratch::new(node_count)
+  let mut best_round = 0
   for round in 0..<num_slopes {
-    let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
     let cut = if parallel && shared is Some(output) {
-      try {
-        let num_nodes_source = output.get_int(round)
-        let num_edges = output.get_int(round, offset=4)
-        let flags = Array::make(node_count, false)
-        for index in 0..<node_count {
-          flags[index] = output.get_int(round, offset=8 + index * 4) != 0
-        }
-        { num_nodes_source, num_edges, flags, }
+      {
+        num_nodes_source: output.get_int(round),
+        num_edges: output.get_int(round, offset=4),
+        flags: [],
       } catch {
-        _ =>
-          inertial_cut_for_slope(
-            view, source_sink_rate, slope, sequential_scratch,
-          )
+        _ => { num_nodes_source: 0, num_edges: -1, flags: [], }
       }
     } else {
+      let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
       inertial_cut_for_slope(view, source_sink_rate, slope, sequential_scratch)
     }
-    let bigger_side = cut.num_nodes_source.max(
-      node_count - cut.num_nodes_source,
+    let (score, retained_score) = inertial_cut_score(
+      cut, node_count, perfect_balance, allowed_balance,
     )
-    let cut_balance = if bigger_side.to_double() > allowed_balance {
-      bigger_side.to_double() / allowed_balance
-    } else {
-      1.0
-    }
-    let edges = cut.num_edges.to_double()
-    if edges * cut_balance < best_score ||
+    if score < best_score ||
       (
         cut.num_edges == best.num_edges &&
         (perfect_balance - cut.num_nodes_source).abs() <
         (perfect_balance - best.num_nodes_source).abs()
       ) {
       // The retained balance weight is integral. The candidate uses its full weight.
-      best_score = edges * cut_balance.to_int().to_double()
+      best_score = retained_score
       best = cut
+      best_round = round
     }
+  }
+  if parallel {
+    let slope = -1.0 + best_round.to_double() * (2.0 / num_slopes.to_double())
+    best = inertial_cut_for_slope(
+      view, source_sink_rate, slope, sequential_scratch,
+    )
   }
   if shared is Some(output) {
     output.close() catch {
@@ -149,6 +198,23 @@ pub fn compute_inertial_flow_cut(
     }
   }
   best
+}
+
+///|
+fn inertial_cut_score(
+  cut : MinCut,
+  node_count : Int32,
+  _perfect_balance : Int32,
+  allowed_balance : Double,
+) -> (Double, Double) {
+  let bigger_side = cut.num_nodes_source.max(node_count - cut.num_nodes_source)
+  let cut_balance = if bigger_side.to_double() > allowed_balance {
+    bigger_side.to_double() / allowed_balance
+  } else {
+    1.0
+  }
+  let edges = cut.num_edges.to_double()
+  (edges * cut_balance, edges * cut_balance.to_int().to_double())
 }
 
 ///|

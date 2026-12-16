@@ -74,7 +74,7 @@ fn prepare_bisection_frontier(
   workers : Int32,
   frontier : Array[BisectionTask],
 ) -> Unit {
-  let target_frontier_size = workers.max(1)
+  let target_frontier_size = workers.max(1) * 4
   let pending : Array[BisectionTask] = []
   let maximum_depth = 32
   let component_cut = compute_inertial_flow_cut(
