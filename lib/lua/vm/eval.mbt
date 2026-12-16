@@ -45,10 +45,15 @@ priv struct Frame {
 }
 
 ///|
+#valtype
 priv enum Destination {
   Variable(@syntax.VariableRef)
   Field(Value, Value, @syntax.Expr?)
+  FieldBytes(Value, Bytes, @syntax.Expr?)
 }
+
+///|
+let empty_destination : Destination = Variable(@syntax.VariableRef::Local(0))
 
 ///|
 fn Frame::bind_slot(self : Frame, slot : Int32, value : RuntimeValue) -> Unit {
@@ -311,6 +316,8 @@ fn State::destination(
     @syntax.Expr::Var(@syntax.VariableRef::Global(_, key), _) =>
       Field(frame.closure.environment.value.to_value(), Value::bytes(key), None)
     @syntax.Expr::Var(variable, _) => Variable(variable)
+    @syntax.Expr::Index(object, @syntax.Expr::String(key, _), _) =>
+      FieldBytes(self.eval_one(frame, object), key, Some(object))
     @syntax.Expr::Index(object, key, _) =>
       Field(
         self.eval_one(frame, object),
@@ -333,13 +340,21 @@ fn State::assign(
     Variable(@syntax.VariableRef::Upvalue(slot)) =>
       frame.closure.upvalues[slot].value = value
     Variable(@syntax.VariableRef::Global(_, key)) =>
-      self.set_index_operand(
+      self.set_index_bytes_operand(
         frame.closure.environment.value.to_value(),
-        Value::bytes(key),
+        key,
         value,
       )
     Field(object, key, expression) =>
       self.set_index_operand(
+        object,
+        key,
+        value,
+        origin=frame.closure,
+        expression?,
+      )
+    FieldBytes(object, key, expression) =>
+      self.set_index_bytes_operand(
         object,
         key,
         value,
@@ -400,7 +415,9 @@ fn State::execute_stmt(
         self.assign(frame, target, value)
         return Continue
       }
-      let targets = []
+      let depth = self.calls.length() - 1
+      let targets = self.take_destinations(depth)
+      defer self.recycle_destinations(depth, targets)
       let mut at = 0
       while at < variables.length() {
         let expression = variables[at]
@@ -874,12 +891,14 @@ fn State::prepare_call(
       let target = if receiver is String(_) && self.string_metatable is None {
         Nil
       } else {
-        self.index_named(
+        self
+        .index_bytes_operand(
           receiver,
-          Value::bytes(key),
+          key,
           origin=frame.closure,
           expression=object,
         )
+        .to_value()
       }
       self.prepare_arguments(
         frame,
@@ -1007,11 +1026,13 @@ fn State::eval_one(
           frame.closure.upvalues[slot].value.to_value()
         @syntax.VariableRef::Global(_, key) => {
           self.set_line(line)
-          self.index_named(
+          self
+          .index_bytes_operand(
             frame.closure.environment.value.to_value(),
-            Value::bytes(key),
+            key,
             origin=frame.closure,
           )
+          .to_value()
         }
       }
     @syntax.Expr::Vararg(_) =>
@@ -1141,9 +1162,9 @@ fn State::eval_operand(
       frame.closure.upvalues[slot].value
     @syntax.Expr::Var(@syntax.VariableRef::Global(_, key), line) => {
       self.set_line(line)
-      self.index_operand(
+      self.index_bytes_operand(
         frame.closure.environment.value.to_value(),
-        Value::bytes(key),
+        key,
         origin=frame.closure,
       )
     }
