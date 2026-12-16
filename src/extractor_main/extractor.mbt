@@ -50,7 +50,54 @@ pub fn Extractor::run_with_block_profile(
   block_profile : () -> BlockProfile? raise,
 ) -> Int32 raise {
   @base.get_instance().unmute()
-  let parsed = self.parse_osm_data(scripting_environment, block_profile)
+  let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
+  let mut stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
+  let report_stage = (name : String) => {
+    if stage_start is Some(start) {
+      let elapsed = @bench.monotonic_clock_end(start)
+      @base.Log::new(@base.LogInfo)
+      .write("Stage timing: \{name} \{elapsed / 1000.0}ms")
+      .flush()
+      stage_start = Some(@bench.monotonic_clock_start())
+    }
+  }
+  let report_stage_elapsed = (name : String, elapsed_microseconds : Double) => {
+    if stage_timing {
+      @base.Log::new(@base.LogInfo)
+      .write("Stage timing: \{name} \{elapsed_microseconds / 1000.0}ms")
+      .flush()
+    }
+  }
+  let parsed = self.parse_osm_data(
+    scripting_environment, block_profile, stage_timing,
+  )
+  report_stage_elapsed("PBF reading", parsed.stage_times.pbf_read_microseconds)
+  report_stage_elapsed("Lua evaluation", parsed.stage_times.lua_microseconds)
+  report_stage_elapsed(
+    "Node location updates",
+    parsed.stage_times.node_location_microseconds,
+  )
+  report_stage_elapsed(
+    "Extraction callbacks",
+    parsed.stage_times.extraction_microseconds,
+  )
+  report_stage_elapsed(
+    "Extraction data preparation",
+    parsed.stage_times.preparation_microseconds,
+  )
+  report_stage_elapsed(
+    "Relation and area processing",
+    parsed.stage_times.relation_area_microseconds,
+  )
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   if self.config.dump_nbg_graph {
     let writer = @io.TarFileWriter::new(
       self.config.get_path(".osrm.nbg"),
@@ -59,6 +106,14 @@ pub fn Extractor::run_with_block_profile(
     writer.write_from("/extractor/nodes", parsed.used_nodes[:])
     writer.write_from("/extractor/edges", parsed.used_edges[:])
     writer.finish()
+  }
+  report_stage("Raw node-based graph output")
+  parsed.used_nodes.clear()
+  parsed.used_nodes.shrink_to_fit()
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
   }
   @base.Log::new(@base.LogInfo)
   .write("Generating edge-expanded graph representation")
@@ -73,6 +128,8 @@ pub fn Extractor::run_with_block_profile(
     parsed.edge_list[:],
     parsed.annotation_data,
   )
+  parsed.edge_list.clear()
+  parsed.edge_list.shrink_to_fit()
   let names = @model.read_names(self.config.get_path(".osrm.names"))
   let segregated_edges = @guidance_analysis.find_segregated_nodes(
     node_factory, names,
@@ -86,8 +143,12 @@ pub fn Extractor::run_with_block_profile(
   let graph = node_factory.get_graph()
   @model.write_compressed_node_based_graph(
     self.config.get_path(".osrm.cnbg"),
-    extractor_compressed_node_edges(graph)[:],
+    extractor_compressed_node_edges(
+      graph,
+      self.config.workers().reinterpret_as_int(),
+    )[:],
   )
+  report_stage("Node-based graph output")
   let compressed_edges = node_factory.get_compressed_edges()
   let node_data = @model.EdgeBasedNodeDataContainer::from_arrays(
     [],
@@ -127,6 +188,7 @@ pub fn Extractor::run_with_block_profile(
     maneuver_overrides[:],
     workers=self.config.workers(),
   )
+  report_stage("edge expansion")
 
   let number_of_edge_based_nodes = edge_factory.get_number_of_edge_based_nodes()
   let edge_based_edges : @ds.DeallocatingVector[@model.EdgeBasedEdge] = @ds.DeallocatingVector::new_with_element_size(
@@ -154,6 +216,7 @@ pub fn Extractor::run_with_block_profile(
     names,
     parsed.turn_lane_map,
   )
+  report_stage("Turn annotation and turn-data output")
   @model.write_segment_data_file(
     self.config.get_path(".osrm.geometry"),
     compressed_edges.to_segment_data(),
@@ -164,6 +227,7 @@ pub fn Extractor::run_with_block_profile(
     node_durations.val.map(duration => duration.value())[:],
     node_distances.val.map(distance => distance.value())[:],
   )
+  report_stage("Geometry and edge-based node weight output")
 
   let component_labeled_data = extractor_find_components(
     self.config.small_component_size,
@@ -174,6 +238,7 @@ pub fn Extractor::run_with_block_profile(
   )
   let tree = extractor_build_rtree(self, edge_based_segments.val, coordinates)
   ignore(tree)
+  report_stage("Component labeling and spatial index")
   @model.write_node_data(
     self.config.get_path(".osrm.ebg_nodes"),
     component_labeled_data,
@@ -192,6 +257,7 @@ pub fn Extractor::run_with_block_profile(
     edge_array[:],
     edge_connectivity_checksum,
   )
+  report_stage("Edge-based graph output")
   0
 }
 
@@ -236,6 +302,7 @@ fn ExtractorInput::is_pbf(self : Self) -> Bool raise {
 
 ///|
 priv struct ParsedOSMData {
+  stage_times : ExtractorStageTimes
   turn_lane_map : @model.LaneDescriptionMap
   turn_restrictions : Array[@model.TurnRestriction]
   unresolved_maneuver_overrides : Array[@model.UnresolvedManeuverOverride]
@@ -248,10 +315,21 @@ priv struct ParsedOSMData {
 }
 
 ///|
+priv struct ExtractorStageTimes {
+  pbf_read_microseconds : Double
+  lua_microseconds : Double
+  node_location_microseconds : Double
+  extraction_microseconds : Double
+  preparation_microseconds : Double
+  relation_area_microseconds : Double
+}
+
+///|
 fn Extractor::parse_osm_data(
   self : Extractor,
   scripting_environment : &@profile_api.ScriptingEnvironment,
   block_profile : () -> BlockProfile? raise,
+  stage_timing : Bool,
 ) -> ParsedOSMData raise {
   let profile_properties = @profile_api.ScriptingEnvironment::get_profile_properties(
     scripting_environment,
@@ -295,7 +373,13 @@ fn Extractor::parse_osm_data(
   let state = @profile_api.ScriptingEnvironment::state(scripting_environment)
   let area_manager = state.area_manager
   let workers = self.config.workers()
+  let mut relation_area_microseconds = 0.0
   if !relation_types.is_empty() || area_manager.is_enabled() {
+    let relation_start = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     let relation_filter = @osmium.TagsFilter::new(false)
     for relation_type in relation_types {
       relation_filter.add_rule(
@@ -323,6 +407,9 @@ fn Extractor::parse_osm_data(
         }
       },
     )
+    if relation_start is Some(start) {
+      relation_area_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
 
   let data_input = ExtractorInput::new(self.config.input_path)
@@ -355,20 +442,62 @@ fn Extractor::parse_osm_data(
   let mut node_count = 0
   let mut way_count = 0
   let mut restriction_count = 0
+  let mut pbf_read_microseconds = 0.0
+  let mut lua_microseconds = 0.0
+  let mut node_location_microseconds = 0.0
+  let mut extraction_microseconds = 0.0
+  let profile_lua_microseconds = if stage_timing {
+    Some(Ref(0.0))
+  } else {
+    None
+  }
+  let read_pbf_block = () => {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
+    let result = reader.read()
+    if timer is Some(start) {
+      pbf_read_microseconds += @bench.monotonic_clock_end(start)
+    }
+    result
+  }
   fn prepare_block(buffer : @osmium.Buffer) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     @profile_api.ScriptingEnvironment::observe_nodes_for_driving_side(
       scripting_environment, buffer,
     )
     if cache_locations {
       @osmium.apply(buffer, location_handler)
     }
+    if timer is Some(start) {
+      node_location_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   fn process_block(results : @profile_api.ScriptingResults) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     @profile_api.ScriptingEnvironment::process_elements(
       scripting_environment, results, restriction_parser, maneuver_override_parser,
     )
+    if timer is Some(start) {
+      lua_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   fn consume_block(results : @profile_api.ScriptingResults) -> Unit raise {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     for (input_node, output_node) in results.resulting_nodes {
       callbacks.process_node(input_node, output_node)
       node_count += 1
@@ -384,19 +513,20 @@ fn Extractor::parse_osm_data(
     for maneuver_override in results.resulting_maneuver_overrides {
       callbacks.process_maneuver_override(maneuver_override)
     }
+    if timer is Some(start) {
+      extraction_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
   if parallel_profile is Some(profile) {
     process_pbf_blocks(
-      () => reader.read(),
-      workers,
-      profile,
-      state,
-      prepare_block,
-      process_block,
-      consume_block,
+      read_pbf_block, workers, profile, state, prepare_block, process_block, consume_block,
+      profile_lua_microseconds,
     )
+    if profile_lua_microseconds is Some(elapsed) {
+      lua_microseconds += elapsed.val
+    }
   } else {
-    while reader.read() is Some(buffer) {
+    while read_pbf_block() is Some(buffer) {
       prepare_block(buffer)
       let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
       process_block(results)
@@ -405,6 +535,11 @@ fn Extractor::parse_osm_data(
   }
 
   if area_manager.number_of_ways + area_manager.number_of_relations > 0 {
+    let area_start = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     area_manager.prepare_for_lookup()
     let area_input = ExtractorInput::new(self.config.input_path)
     defer (area_input.reader.close() catch { _ => () })
@@ -466,6 +601,9 @@ fn Extractor::parse_osm_data(
     }
     mesher.collector().finalize()
     self.write_open_areas(mesher.collector().polygons())
+    if area_start is Some(start) {
+      relation_area_microseconds += @bench.monotonic_clock_end(start)
+    }
   }
 
   if !cache_locations &&
@@ -490,10 +628,19 @@ fn Extractor::parse_osm_data(
       @base.source_ref("src/extractor/extractor.cpp", 786),
     )
   }
+  let preparation_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   extraction.prepare_data(
     scripting_environment,
     self.config.get_path(".osrm.names"),
   )
+  let preparation_microseconds = match preparation_start {
+    Some(start) => @bench.monotonic_clock_end(start)
+    None => 0.0
+  }
   let class_names = @profile_api.ScriptingEnvironment::get_class_names(
     scripting_environment,
   )
@@ -515,6 +662,14 @@ fn Extractor::parse_osm_data(
     osm_node_ids.push_back(node.node_id)
   }
   {
+    stage_times: {
+      pbf_read_microseconds,
+      lua_microseconds,
+      node_location_microseconds,
+      extraction_microseconds,
+      preparation_microseconds,
+      relation_area_microseconds,
+    },
     turn_lane_map: lane_description_map,
     turn_restrictions: extraction.turn_restrictions,
     unresolved_maneuver_overrides: extraction.internal_maneuver_overrides,
@@ -730,15 +885,53 @@ fn assign_excludable_classes(
 ///|
 fn extractor_compressed_node_edges(
   graph : @model.NodeBasedDynamicGraph,
-) -> Array[@model.CompressedNodeBasedGraphEdge] {
-  let edges : Array[@model.CompressedNodeBasedGraphEdge] = []
+  workers : Int32,
+) -> Array[@model.CompressedNodeBasedGraphEdge] raise {
+  let number_of_nodes = @model.get_number_of_nodes(graph)
+  if workers <= 1 || number_of_nodes < 50_000 {
+    let edges : Array[@model.CompressedNodeBasedGraphEdge] = []
+    for node in 0..<number_of_nodes {
+      let source = node.reinterpret_as_uint()
+      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
+        edges.push({
+          source,
+          target: @model.get_target(graph, edge_id.reinterpret_as_uint()),
+        })
+      }
+    }
+    return edges
+  }
+  let offsets = Array::make(number_of_nodes + 1, 0)
   for node in 0..<@model.get_number_of_nodes(graph) {
-    let source = node.reinterpret_as_uint()
-    for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
-      edges.push({
-        source,
-        target: @model.get_target(graph, edge_id.reinterpret_as_uint()),
-      })
+    let range = @model.get_adjacent_edge_range(
+      graph,
+      node.reinterpret_as_uint(),
+    )
+    offsets[node + 1] = offsets[node] + range.size()
+  }
+  let edge_count = offsets[number_of_nodes]
+  let output = @sys.ForkJoinBuffer::new(edge_count.max(number_of_nodes), 8)
+  defer output.close()
+  @sys.fork_join(number_of_nodes, output, workers~, (start, end, shared) => {
+    for node in start..<end {
+      let source = node.reinterpret_as_uint()
+      let mut output_index = offsets[node]
+      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
+        shared.set_int(output_index, source.reinterpret_as_int())
+        let target = @model.get_target(graph, edge_id.reinterpret_as_uint())
+        shared.set_int(output_index, target.reinterpret_as_int(), offset=4)
+        output_index += 1
+      }
+    }
+  })
+  let edges : Array[@model.CompressedNodeBasedGraphEdge] = Array::make(
+    edge_count,
+    { source: 0U, target: 0U, },
+  )
+  for index in 0..<edge_count {
+    edges[index] = {
+      source: output.get_int(index).reinterpret_as_uint(),
+      target: output.get_int(index, offset=4).reinterpret_as_uint(),
     }
   }
   edges

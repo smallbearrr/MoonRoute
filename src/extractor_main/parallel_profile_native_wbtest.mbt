@@ -45,6 +45,7 @@ test "PBF batches evaluate contiguous blocks in children and replay in input ord
         next_read.set_int(0, 1)
         { blocks: [], jobs: [], }
       },
+      None,
     )
     assert_eq(replayed, 8)
     assert_eq(seen, [0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L])

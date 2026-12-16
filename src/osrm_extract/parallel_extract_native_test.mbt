@@ -2,6 +2,8 @@
 
 ///|
 async test "PBF extraction writes identical files with one, two and four workers" {
+  @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", Some("1"))
+  defer @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", None)
   let dir = "src/osrm_extract/testdata/.parallel-\{@sys.shm_process_id()}"
   @fs.mkdir(dir)
   defer @fs.remove(dir, recursive=true)
@@ -20,6 +22,7 @@ async test "PBF extraction writes identical files with one, two and four workers
       (1, original_profile, "1"),
       (2, original_profile, "2"),
       (4, original_profile, "4"),
+      (8, original_profile, "8"),
       (4, renamed_profile, "renamed"),
     ] {
     let output_dir = dir + "/" + name
@@ -43,6 +46,28 @@ async test "PBF extraction writes identical files with one, two and four workers
       stdout=Collect,
       stderr=Collect,
     )
+    if workers == 1 || workers == 8 {
+      let output = result.stdout_text() + result.stderr_text()
+      for line in output.split("\n") {
+        if line.contains("Stage timing:") {
+          println(line)
+        }
+      }
+      for
+        stage in [
+          "PBF reading", "Lua evaluation", "Node location updates", "Extraction callbacks",
+          "Extraction data preparation", "Relation and area processing", "Raw node-based graph output",
+          "Node-based graph construction", "Graph compression", "Geometry compression",
+          "Annotation compression", "Node-based graph output", "edge expansion",
+          "Turn annotation and turn-data output", "Geometry and edge-based node weight output",
+          "Component labeling and spatial index", "Edge-based graph output",
+        ] {
+        assert_true(
+          output.contains("Stage timing: " + stage),
+          msg="workers={workers} missing stage timing for {stage}",
+        )
+      }
+    }
     assert_eq(result.exit_code, 0, msg=result.stderr_text())
     let used_child_results = result
       .stdout_text()
