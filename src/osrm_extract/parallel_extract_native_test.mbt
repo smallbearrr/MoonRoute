@@ -20,6 +20,7 @@ async test "PBF extraction writes identical files with one, two and four workers
       (1, original_profile, "1"),
       (2, original_profile, "2"),
       (4, original_profile, "4"),
+      (8, original_profile, "8"),
       (4, renamed_profile, "renamed"),
     ] {
     let output_dir = dir + "/" + name

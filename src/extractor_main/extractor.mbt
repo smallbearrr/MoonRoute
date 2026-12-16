@@ -50,7 +50,23 @@ pub fn Extractor::run_with_block_profile(
   block_profile : () -> BlockProfile? raise,
 ) -> Int32 raise {
   @base.get_instance().unmute()
+  let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
+  let mut stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
+  let report_stage = (name : String) => {
+    if stage_start is Some(start) {
+      let elapsed = @bench.monotonic_clock_end(start)
+      @base.Log::new(@base.LogInfo)
+      .write("Stage timing: \{name} \{elapsed / 1000.0}ms")
+      .flush()
+      stage_start = Some(@bench.monotonic_clock_start())
+    }
+  }
   let parsed = self.parse_osm_data(scripting_environment, block_profile)
+  report_stage("PBF parsing, Lua, node locations, and extraction data")
   if self.config.dump_nbg_graph {
     let writer = @io.TarFileWriter::new(
       self.config.get_path(".osrm.nbg"),
@@ -60,6 +76,8 @@ pub fn Extractor::run_with_block_profile(
     writer.write_from("/extractor/edges", parsed.used_edges[:])
     writer.finish()
   }
+  parsed.used_nodes.clear()
+  parsed.used_nodes.shrink_to_fit()
   @base.Log::new(@base.LogInfo)
   .write("Generating edge-expanded graph representation")
   .flush()
@@ -73,6 +91,8 @@ pub fn Extractor::run_with_block_profile(
     parsed.edge_list[:],
     parsed.annotation_data,
   )
+  parsed.edge_list.clear()
+  parsed.edge_list.shrink_to_fit()
   let names = @model.read_names(self.config.get_path(".osrm.names"))
   let segregated_edges = @guidance_analysis.find_segregated_nodes(
     node_factory, names,
@@ -86,8 +106,12 @@ pub fn Extractor::run_with_block_profile(
   let graph = node_factory.get_graph()
   @model.write_compressed_node_based_graph(
     self.config.get_path(".osrm.cnbg"),
-    extractor_compressed_node_edges(graph)[:],
+    extractor_compressed_node_edges(
+      graph,
+      self.config.workers().reinterpret_as_int(),
+    )[:],
   )
+  report_stage("node-based graph construction, compression, and output")
   let compressed_edges = node_factory.get_compressed_edges()
   let node_data = @model.EdgeBasedNodeDataContainer::from_arrays(
     [],
@@ -127,6 +151,7 @@ pub fn Extractor::run_with_block_profile(
     maneuver_overrides[:],
     workers=self.config.workers(),
   )
+  report_stage("edge expansion")
 
   let number_of_edge_based_nodes = edge_factory.get_number_of_edge_based_nodes()
   let edge_based_edges : @ds.DeallocatingVector[@model.EdgeBasedEdge] = @ds.DeallocatingVector::new_with_element_size(
@@ -154,6 +179,7 @@ pub fn Extractor::run_with_block_profile(
     names,
     parsed.turn_lane_map,
   )
+  report_stage("turn annotation")
   @model.write_segment_data_file(
     self.config.get_path(".osrm.geometry"),
     compressed_edges.to_segment_data(),
@@ -192,6 +218,7 @@ pub fn Extractor::run_with_block_profile(
     edge_array[:],
     edge_connectivity_checksum,
   )
+  report_stage("remaining output and component processing")
   0
 }
 
@@ -730,15 +757,53 @@ fn assign_excludable_classes(
 ///|
 fn extractor_compressed_node_edges(
   graph : @model.NodeBasedDynamicGraph,
-) -> Array[@model.CompressedNodeBasedGraphEdge] {
-  let edges : Array[@model.CompressedNodeBasedGraphEdge] = []
+  workers : Int32,
+) -> Array[@model.CompressedNodeBasedGraphEdge] raise {
+  let number_of_nodes = @model.get_number_of_nodes(graph)
+  if workers <= 1 || number_of_nodes < 50_000 {
+    let edges : Array[@model.CompressedNodeBasedGraphEdge] = []
+    for node in 0..<number_of_nodes {
+      let source = node.reinterpret_as_uint()
+      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
+        edges.push({
+          source,
+          target: @model.get_target(graph, edge_id.reinterpret_as_uint()),
+        })
+      }
+    }
+    return edges
+  }
+  let offsets = Array::make(number_of_nodes + 1, 0)
   for node in 0..<@model.get_number_of_nodes(graph) {
-    let source = node.reinterpret_as_uint()
-    for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
-      edges.push({
-        source,
-        target: @model.get_target(graph, edge_id.reinterpret_as_uint()),
-      })
+    let range = @model.get_adjacent_edge_range(
+      graph,
+      node.reinterpret_as_uint(),
+    )
+    offsets[node + 1] = offsets[node] + range.size()
+  }
+  let edge_count = offsets[number_of_nodes]
+  let output = @sys.ForkJoinBuffer::new(edge_count.max(number_of_nodes), 8)
+  defer output.close()
+  @sys.fork_join(number_of_nodes, output, workers~, (start, end, shared) => {
+    for node in start..<end {
+      let source = node.reinterpret_as_uint()
+      let mut output_index = offsets[node]
+      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
+        shared.set_int(output_index, source.reinterpret_as_int())
+        let target = @model.get_target(graph, edge_id.reinterpret_as_uint())
+        shared.set_int(output_index, target.reinterpret_as_int(), offset=4)
+        output_index += 1
+      }
+    }
+  })
+  let edges : Array[@model.CompressedNodeBasedGraphEdge] = Array::make(
+    edge_count,
+    { source: 0U, target: 0U, },
+  )
+  for index in 0..<edge_count {
+    edges[index] = {
+      source: output.get_int(index).reinterpret_as_uint(),
+      target: output.get_int(index, offset=4).reinterpret_as_uint(),
     }
   }
   edges
