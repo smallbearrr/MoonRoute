@@ -537,15 +537,9 @@ fn contract_filtered_cores(
   if filters.is_empty() {
     return
   }
-  let new_contraction = (index : Int32, filter : Array[Bool]) => {
+  let new_contraction = (filter : Array[Bool]) => {
     let graph = shared_core.filter(node => filter[node.reinterpret_as_int()])
-    Contraction::new(
-      graph,
-      is_shared_core.copy(),
-      is_shared_core,
-      1.0,
-      graph_index=index,
-    )
+    Contraction::new(graph, is_shared_core.copy(), is_shared_core, 1.0)
   }
   if workers <= 1 ||
     is_shared_core.fold(init=0, (count, is_core) => {
@@ -553,7 +547,7 @@ fn contract_filtered_cores(
     }) <
     MIN_PARALLEL_FILTER_NODES {
     for filter in filters {
-      let contraction = new_contraction(0, filter)
+      let contraction = new_contraction(filter)
       run_contractions(
         [contraction],
         workers,
@@ -564,8 +558,7 @@ fn contract_filtered_cores(
     }
     return
   }
-  // Reuse one worker group for all filters and merge in filter order.
-  let contractions = filters.mapi(new_contraction)
+  let contractions = filters.map(new_contraction)
   run_contractions(
     contractions,
     workers,

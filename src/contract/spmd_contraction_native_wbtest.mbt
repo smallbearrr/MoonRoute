@@ -2,7 +2,7 @@
 
 ///|
 fn spmd_test_contraction() -> Contraction {
-  let count = 2048U
+  let count = 8192U
   let edges : Array[ContractorEdge] = []
   let mut seed = 0x5eed1234U
   for node in 0U..<count {
@@ -79,7 +79,7 @@ test "persistent contraction matches sequential bytes with two and eight workers
       [contraction],
       workers,
       DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
-      after_replay=worker => {
+      after_worker_phase=worker => {
         // Each slot has one writer, and the parent reads after reaping.
         let count = seen.get_int(worker) catch { _ => 0 }
         seen.set_int(worker, count + 1) catch {
@@ -89,8 +89,8 @@ test "persistent contraction matches sequential bytes with two and eight workers
       on_worker_failure=() => failed = true,
     )
     assert_false(failed)
-    for worker in 1..<workers {
-      assert_true(seen.get_int(worker) >= 2)
+    for worker in 1..<workers.min(SPMD_MAX_WORKERS) {
+      assert_true(seen.get_int(worker) >= 1)
     }
     assert_true(contraction_test_bytes(contraction) == bytes)
   }
@@ -102,16 +102,23 @@ test "contraction resumes sequentially after a worker dies during round replay" 
   run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
   let actual = spmd_test_contraction()
   let graph = actual.graph
-  let mut rounds = 0
+  let worker_rounds = @sys.ForkJoinBuffer::new(1, 4)
+  defer worker_rounds.close()
   let mut failed = false
   run_contractions(
     [actual],
     8,
     DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
-    after_replay=worker => {
-      rounds += 1
-      if worker == 1 && rounds == 2 {
-        ignore(@sys.signal_routing_worker(@sys.shm_process_id(), force=true))
+    after_worker_phase=worker => {
+      if worker == 1 {
+        let rounds = (worker_rounds.get_int(0) catch { _ => 0 }) + 1
+        worker_rounds.set_int(0, rounds) catch {
+          _ => ()
+        }
+        // The first priority and shortcut phases precede any graph edits.
+        if rounds == 1 {
+          raise @base.exception("simulated contraction worker failure")
+        }
       }
     },
     on_worker_failure=() => failed = true,

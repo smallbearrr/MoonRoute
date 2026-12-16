@@ -1,6 +1,11 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+fn spmd_cpu_time_backend() -> Int64? {
+  None
+}
+
+///|
 fn spmd_barrier_wait(_storage : Int64) -> Bool {
   false
 }
