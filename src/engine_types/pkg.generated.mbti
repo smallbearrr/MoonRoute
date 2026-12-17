@@ -376,6 +376,7 @@ pub(open) trait GeospatialRTree {
   fn search_in_box(Self, @geo.RectangleInt2D) -> Array[&GeospatialEdgeData]
   fn search_in_range(Self, @geo.Coordinate, Double, (&GeospatialCandidateSegment) -> (Bool, Bool)) -> Array[&GeospatialCandidateSegment]
   fn nearest(Self, @geo.Coordinate, (&GeospatialCandidateSegment) -> (Bool, Bool), (Int32, &GeospatialCandidateSegment) -> Bool) -> Array[&GeospatialCandidateSegment]
+  fn nearest_visit(Self, @geo.Coordinate, (&GeospatialCandidateSegment) -> (Bool, Bool), (Int32, &GeospatialCandidateSegment) -> Bool, (&GeospatialCandidateSegment) -> Unit) -> Unit
 }
 
 pub trait IsRoutingAlgorithm {

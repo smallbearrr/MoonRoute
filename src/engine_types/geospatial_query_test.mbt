@@ -143,6 +143,27 @@ pub impl GeospatialRTree for QueryTestRTree with fn nearest(
 }
 
 ///|
+pub impl GeospatialRTree for QueryTestRTree with fn nearest_visit(
+  self,
+  _coordinate,
+  filter,
+  terminate,
+  visit,
+) {
+  let mut num_results = 0
+  for candidate in self.candidates {
+    if terminate(num_results, candidate) {
+      break
+    }
+    let validity = filter(candidate)
+    if validity.0 || validity.1 {
+      visit(candidate)
+      num_results += 1
+    }
+  }
+}
+
+///|
 struct QueryTestFacade {
   excluded : UInt32?
   coordinates : ArrayView[@geo.Coordinate]
@@ -201,6 +222,22 @@ impl GeospatialRTree for QueryTestStaticTree with fn nearest(
     (count, candidate) => terminate(count, query_test_candidate(candidate)),
   )
   .map(query_test_candidate)
+}
+
+///|
+impl GeospatialRTree for QueryTestStaticTree with fn nearest_visit(
+  self,
+  input,
+  filter,
+  terminate,
+  visit,
+) {
+  self.0.nearest_with_filter_visit(
+    input,
+    candidate => filter(query_test_candidate(candidate)),
+    (count, candidate) => terminate(count, query_test_candidate(candidate)),
+    candidate => visit(query_test_candidate(candidate)),
+  )
 }
 
 ///|
