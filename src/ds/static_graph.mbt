@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/static_graph.hpp
 
 ///|
+#valtype
 pub(all) struct NodeArrayEntry {
   first_edge : EdgeIterator
 }

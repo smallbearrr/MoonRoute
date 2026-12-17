@@ -9,6 +9,7 @@ pub(all) struct ManeuverOverride {
 }
 
 ///|
+#valtype
 pub(all) struct StorageManeuverOverride {
   node_sequence_offset_begin : UInt32
   node_sequence_offset_end : UInt32
@@ -19,6 +20,7 @@ pub(all) struct StorageManeuverOverride {
 }
 
 ///|
+#valtype
 pub(all) struct NodeBasedTurn {
   from : @base.NodeID
   via : @base.NodeID

@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/guidance/turn_lane_data.hpp, src/guidance/turn_lane_data.cpp
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub(all) struct TurnLaneData {
   tag : Mask

@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/node_based_edge.hpp
 
 ///|
+#valtype
 pub(all) struct NodeBasedEdgeClassification {
   forward : Bool
   backward : Bool
@@ -85,6 +86,7 @@ pub impl Eq for NodeBasedEdgeClassification with fn equal(self, other) {
 }
 
 ///|
+#valtype
 pub(all) struct NodeBasedEdgeAnnotation {
   string_view_id : UInt32
   lane_description_id : UInt16
@@ -125,6 +127,7 @@ pub fn NodeBasedEdgeAnnotation::less(
 }
 
 ///|
+#valtype
 pub(all) struct NodeBasedEdge {
   source : UInt32
   target : UInt32
@@ -190,6 +193,7 @@ pub fn NodeBasedEdge::less(self : NodeBasedEdge, other : NodeBasedEdge) -> Bool 
 }
 
 ///|
+#valtype
 pub(all) struct NodeBasedEdgeWithOSM {
   source : UInt32
   target : UInt32

@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/intersection/intersection_edge.hpp
 
 ///|
+#valtype
 #derive(Eq, Compare, Debug)
 pub(all) struct IntersectionEdge {
   node : UInt32
@@ -11,6 +12,7 @@ pub(all) struct IntersectionEdge {
 pub type IntersectionEdges = Array[IntersectionEdge]
 
 ///|
+#valtype
 #derive(Eq, Compare, Debug)
 pub(all) struct IntersectionEdgeGeometry {
   eid : UInt32
