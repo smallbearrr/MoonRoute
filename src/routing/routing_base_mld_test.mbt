@@ -192,8 +192,9 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
     _ => 1,
   )
   engine.unpacking_cache = Some(cache)
-  let forward : @engine_types.MLDQueryHeap = @ds.QueryHeap::new(6)
-  let reverse : @engine_types.MLDQueryHeap = @ds.QueryHeap::new(6)
+  engine.initialize_or_clear_first_thread_local_storage(6, 3)
+  let forward = engine.forward_heap_1.unwrap()
+  let reverse = engine.reverse_heap_1.unwrap()
   for cache_hit in [false, true] {
     forward.clear()
     reverse.clear()
@@ -224,6 +225,73 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
     }
     assert_eq(cached.nodes, [1U, 2U, 3U])
   }
+  let map_forward : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
+    0,
+  )
+  let map_reverse : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
+    0,
+  )
+  let map_forward_heap : @engine_types.MLDQueryHeap = @ds.QueryHeap::new_with_index_storage({
+      peek_index: node => map_forward.peek_index(node),
+      set: (node, index) => map_forward.set(node, index),
+      clear: () => map_forward.clear(),
+    },
+  )
+  let map_reverse_heap : @engine_types.MLDQueryHeap = @ds.QueryHeap::new_with_index_storage({
+      peek_index: node => map_reverse.peek_index(node),
+      set: (node, index) => map_reverse.set(node, index),
+      clear: () => map_reverse.clear(),
+    },
+  )
+  @routing.insert_nodes_in_heaps(map_forward_heap, map_reverse_heap, endpoints)
+  let map_route = @routing.search_mld(
+    @engine_types.MLDSearchEngineData::new(),
+    facade,
+    map_forward_heap,
+    map_reverse_heap,
+    [],
+    @base.invalid_edge_weight,
+    Endpoints(endpoints),
+  )
+  assert_eq(map_route.weight.value(), 49)
+  assert_eq(map_route.nodes, [0U, 1U, 2U, 3U, 4U, 5U])
+  assert_eq(map_route.edges, [0U, 1U, 4U, 6U, 7U])
+  engine.unpacking_cache = None
+  let route_samples : Array[Double] = []
+  let mut route_fingerprint = 0UL
+  for _ in 0..<5 {
+    let start = @bench.monotonic_clock_start()
+    let mut fingerprint = 14695981039346656037UL
+    for _ in 0..<512 {
+      forward.clear()
+      reverse.clear()
+      @routing.insert_nodes_in_heaps(forward, reverse, endpoints)
+      let route = @routing.search_mld(
+        engine,
+        facade,
+        forward,
+        reverse,
+        [],
+        @base.invalid_edge_weight,
+        Endpoints(endpoints),
+      )
+      fingerprint = (fingerprint ^ route.weight.value().to_uint64()) *
+        1099511628211UL
+      for node in route.nodes {
+        fingerprint = (fingerprint ^ node.to_uint64()) * 1099511628211UL
+      }
+    }
+    route_samples.push(@bench.monotonic_clock_end(start) / 512.0)
+    if route_fingerprint == 0UL {
+      route_fingerprint = fingerprint
+    } else {
+      assert_eq(fingerprint, route_fingerprint)
+    }
+  }
+  route_samples.sort()
+  println(
+    "MLD fixture route median: \{route_samples[2]} us/request; fingerprint \{route_fingerprint}",
+  )
   assert_eq(
     @routing.get_network_distance_mld(
       engine, facade, forward, reverse, source, target,

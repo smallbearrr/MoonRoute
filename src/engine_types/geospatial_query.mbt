@@ -33,6 +33,13 @@ pub(open) trait GeospatialRTree {
     filter : (&GeospatialCandidateSegment) -> (Bool, Bool),
     terminate : (Int32, &GeospatialCandidateSegment) -> Bool,
   ) -> Array[&GeospatialCandidateSegment]
+  fn nearest_visit(
+    Self,
+    input_coordinate : @geo.Coordinate,
+    filter : (&GeospatialCandidateSegment) -> (Bool, Bool),
+    terminate : (Int32, &GeospatialCandidateSegment) -> Bool,
+    visit : (&GeospatialCandidateSegment) -> Unit,
+  ) -> Unit
 }
 
 ///|
@@ -119,7 +126,8 @@ pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQue
   bearing_with_range : @geo.Bearing?,
   use_all_edges : Bool?,
 ) -> Array[PhantomNodeWithDistance] {
-  let results = self.rtree.nearest(
+  let results : Array[PhantomNodeWithDistance] = []
+  self.rtree.nearest_visit(
     input_coordinate,
     fn(segment) {
       geospatial_pair_and(
@@ -141,8 +149,11 @@ pub fn[RTree : GeospatialRTree, DataFacade : GeospatialDataFacade] GeospatialQue
         }
       }
     },
+    segment => {
+      results.push(self.make_phantom_node(input_coordinate, segment.data()))
+    },
   )
-  self.make_phantom_nodes(input_coordinate, results)
+  results
 }
 
 ///|

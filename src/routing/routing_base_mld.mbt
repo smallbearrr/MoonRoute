@@ -37,30 +37,78 @@ pub(all) enum MLDQuery {
 }
 
 ///|
-fn get_endpoint_query_level(
+fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_endpoint_query_level(
+  facade : Facade,
+  node : @base.NodeID,
   source : @engine_types.PhantomNode,
   target : @engine_types.PhantomNode,
-  level : (@base.SegmentID, @base.SegmentID) -> @base.LevelID,
 ) -> @base.LevelID {
-  level(source.forward_segment_id, target.forward_segment_id)
-  .min(level(source.forward_segment_id, target.reverse_segment_id))
-  .min(level(source.reverse_segment_id, target.forward_segment_id))
-  .min(level(source.reverse_segment_id, target.reverse_segment_id))
+  let partition = facade.get_multi_level_partition()
+  let mut level = @base.INVALID_LEVEL_ID
+  if source.forward_segment_id.enabled && target.forward_segment_id.enabled {
+    level = level.min(
+      partition.get_query_level(
+        source.forward_segment_id.id,
+        target.forward_segment_id.id,
+        node,
+      ),
+    )
+  }
+  if source.forward_segment_id.enabled && target.reverse_segment_id.enabled {
+    level = level.min(
+      partition.get_query_level(
+        source.forward_segment_id.id,
+        target.reverse_segment_id.id,
+        node,
+      ),
+    )
+  }
+  if source.reverse_segment_id.enabled && target.forward_segment_id.enabled {
+    level = level.min(
+      partition.get_query_level(
+        source.reverse_segment_id.id,
+        target.forward_segment_id.id,
+        node,
+      ),
+    )
+  }
+  if source.reverse_segment_id.enabled && target.reverse_segment_id.enabled {
+    level = level.min(
+      partition.get_query_level(
+        source.reverse_segment_id.id,
+        target.reverse_segment_id.id,
+        node,
+      ),
+    )
+  }
+  level
 }
 
 ///|
-fn lowest_different_level(
+fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] lowest_different_level(
+  facade : Facade,
+  node : @base.NodeID,
   phantoms : ArrayView[@engine_types.PhantomNode],
-  highest_different_level : (@base.NodeID) -> @base.LevelID,
   stop_at_zero~ : Bool,
 ) -> @base.LevelID {
+  let partition = facade.get_multi_level_partition()
   let mut level = @base.INVALID_LEVEL_ID
   for phantom in phantoms {
     if phantom.forward_segment_id.enabled {
-      level = level.min(highest_different_level(phantom.forward_segment_id.id))
+      level = level.min(
+        partition.get_highest_different_level(
+          phantom.forward_segment_id.id,
+          node,
+        ),
+      )
     }
     if phantom.reverse_segment_id.enabled {
-      level = level.min(highest_different_level(phantom.reverse_segment_id.id))
+      level = level.min(
+        partition.get_highest_different_level(
+          phantom.reverse_segment_id.id,
+          node,
+        ),
+      )
     }
     if stop_at_zero && level == 0 {
       break
@@ -75,59 +123,51 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_node_query_level(
   node : @base.NodeID,
   query : MLDQuery,
 ) -> @base.LevelID {
-  let partition = facade.get_multi_level_partition()
-  let highest_different_level = segment => {
-    partition.get_highest_different_level(segment, node)
-  }
-  let endpoint_level = fn(source : @base.SegmentID, target : @base.SegmentID) {
-    if source.enabled && target.enabled {
-      partition.get_query_level(source.id, target.id, node)
-    } else {
-      @base.INVALID_LEVEL_ID
-    }
-  }
   match query {
     Endpoints({ source_phantom, target_phantom, }) =>
-      get_endpoint_query_level(source_phantom, target_phantom, endpoint_level)
+      get_endpoint_query_level(facade, node, source_phantom, target_phantom)
     CandidatesToTarget({ source_phantoms, target_phantom, }) => {
       let mut level = @base.INVALID_LEVEL_ID
       for source in source_phantoms {
         level = level.min(
-          get_endpoint_query_level(source, target_phantom, endpoint_level),
+          get_endpoint_query_level(facade, node, source, target_phantom),
         )
       }
       level
     }
     EndpointCandidates({ source_phantoms, target_phantoms, }) =>
       lowest_different_level(
+        facade,
+        node,
         source_phantoms[:],
-        highest_different_level,
         stop_at_zero=true,
       ).min(
         lowest_different_level(
+          facade,
+          node,
           target_phantoms[:],
-          highest_different_level,
           stop_at_zero=true,
         ),
       )
     Restricted(level, _) => level
     Candidates(candidates) =>
-      lowest_different_level(
-        candidates,
-        highest_different_level,
+      lowest_different_level(facade, node, candidates, stop_at_zero=false)
+    IndexedCandidates(candidates, index, indices) => {
+      let mut level = lowest_different_level(
+        facade,
+        node,
+        candidates[index][:],
         stop_at_zero=false,
       )
-    IndexedCandidates(candidates, index, indices) => {
-      let candidate_level = index => {
-        lowest_different_level(
-          candidates[index][:],
-          highest_different_level,
-          stop_at_zero=false,
-        )
-      }
-      let mut level = candidate_level(index)
       for other in indices {
-        level = level.min(candidate_level(other))
+        level = level.min(
+          lowest_different_level(
+            facade,
+            node,
+            candidates[other][:],
+            stop_at_zero=false,
+          ),
+        )
       }
       level
     }

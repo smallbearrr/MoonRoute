@@ -468,6 +468,43 @@ pub impl @engine_types.GeospatialRTree for FacadeQueryRTree with fn nearest(
 }
 
 ///|
+pub impl @engine_types.GeospatialRTree for FacadeQueryRTree with fn nearest_visit(
+  self,
+  input_coordinate,
+  filter,
+  terminate,
+  visit,
+) {
+  self.tree.nearest_with_filter_visit(
+    input_coordinate,
+    candidate => {
+      let edge_ref : &@engine_types.GeospatialEdgeData = candidate.data
+      let wrapped : &@engine_types.GeospatialCandidateSegment = FacadeQueryCandidate::{
+        edge: edge_ref,
+        coordinate: candidate.fixed_projected_coordinate,
+      }
+      filter(wrapped)
+    },
+    (count, candidate) => {
+      let edge_ref : &@engine_types.GeospatialEdgeData = candidate.data
+      let wrapped : &@engine_types.GeospatialCandidateSegment = FacadeQueryCandidate::{
+        edge: edge_ref,
+        coordinate: candidate.fixed_projected_coordinate,
+      }
+      terminate(count, wrapped)
+    },
+    candidate => {
+      let edge_ref : &@engine_types.GeospatialEdgeData = candidate.data
+      let wrapped : &@engine_types.GeospatialCandidateSegment = FacadeQueryCandidate::{
+        edge: edge_ref,
+        coordinate: candidate.fixed_projected_coordinate,
+      }
+      visit(wrapped)
+    },
+  )
+}
+
+///|
 struct FacadeQueryDataFacade {
   coordinates : ArrayView[@geo.Coordinate]
 }

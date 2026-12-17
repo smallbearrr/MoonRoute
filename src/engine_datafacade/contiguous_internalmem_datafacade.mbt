@@ -883,6 +883,22 @@ impl @engine_types.GeospatialRTree for FacadeSearchTree with fn nearest(
 }
 
 ///|
+impl @engine_types.GeospatialRTree for FacadeSearchTree with fn nearest_visit(
+  self,
+  input_coordinate,
+  filter,
+  terminate,
+  visit,
+) {
+  self.0.nearest_with_filter_visit(
+    input_coordinate,
+    candidate => filter(FacadeSearchCandidate(candidate)),
+    (count, candidate) => terminate(count, FacadeSearchCandidate(candidate)),
+    candidate => visit(FacadeSearchCandidate(candidate)),
+  )
+}
+
+///|
 impl @engine_types.GeospatialDataFacade for ContiguousInternalMemoryDataFacadeBase with fn get_geometry_index(
   self,
   node,

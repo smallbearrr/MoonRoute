@@ -47,6 +47,7 @@ pub(all) struct CandidateSegment[Data] {
 }
 
 ///|
+#valtype
 pub(all) struct TreeIndex {
   level : Int32
   offset : Int32
@@ -80,6 +81,8 @@ pub struct RTreeSearch[Data] {
   priv level_starts : ArrayView[UInt64]
   priv branching_factor : Int32
   priv leaf_node_size : Int32
+  priv nearest_queue : RTreeQueue
+  priv mut nearest_query_active : Bool
 }
 
 ///|
@@ -193,6 +196,8 @@ fn[Data : RTreeEdgeData] StaticRTree::with_leaves(
     level_starts,
     branching_factor,
     leaf_node_size,
+    nearest_queue: RTreeQueue::new(),
+    nearest_query_active: false,
   }
   {
     coordinates,
@@ -589,6 +594,8 @@ pub fn[Data] RTreeSearch::from_packed_file(
     level_starts,
     branching_factor,
     leaf_node_size,
+    nearest_queue: RTreeQueue::new(),
+    nearest_query_active: false,
   }
 }
 
@@ -864,25 +871,90 @@ pub fn[Data] RTreeSearch::search_in_range(
 }
 
 ///|
+#valtype
 priv enum RTreeQueueEntry {
   Node(TreeIndex)
   Segment(Int32, ProjectedRTreePoint)
 }
 
 ///|
+#valtype
 priv struct RTreeQueueItem {
   distance : UInt64
   entry : RTreeQueueEntry
 }
 
 ///|
-impl Eq for RTreeQueueItem with fn equal(self, other) {
-  self.distance == other.distance
+priv struct RTreeQueue {
+  values : Array[RTreeQueueItem]
 }
 
 ///|
-impl Compare for RTreeQueueItem with fn compare(self, other) {
-  other.distance.compare(self.distance)
+fn RTreeQueue::new() -> RTreeQueue {
+  { values: [], }
+}
+
+///|
+fn RTreeQueue::empty(self : RTreeQueue) -> Bool {
+  self.values.is_empty()
+}
+
+///|
+fn RTreeQueue::top(self : RTreeQueue) -> RTreeQueueItem {
+  self.values[0]
+}
+
+///|
+fn RTreeQueue::emplace(self : RTreeQueue, item : RTreeQueueItem) -> Unit {
+  self.values.push(item)
+  let mut index = self.values.length() - 1
+  while index > 0 {
+    let parent = (index - 1) / 2
+    if self.values[parent].distance > self.values[index].distance {
+      let parent_item = self.values[parent]
+      self.values[parent] = self.values[index]
+      self.values[index] = parent_item
+      index = parent
+    } else {
+      break
+    }
+  }
+}
+
+///|
+fn RTreeQueue::pop(self : RTreeQueue) -> Unit {
+  guard self.values.pop() is Some(last) else { return }
+  let length = self.values.length()
+  if length == 0 {
+    return
+  }
+  let mut hole = 0
+  while hole < length / 2 {
+    let left = 2 * hole + 1
+    let right = left + 1
+    let child = if right < length &&
+      self.values[right].distance <= self.values[left].distance {
+      right
+    } else {
+      left
+    }
+    self.values[hole] = self.values[child]
+    hole = child
+  }
+  while hole > 0 {
+    let parent = (hole - 1) / 2
+    if self.values[parent].distance <= last.distance {
+      break
+    }
+    self.values[hole] = self.values[parent]
+    hole = parent
+  }
+  self.values[hole] = last
+}
+
+///|
+fn RTreeQueue::clear(self : RTreeQueue) -> Unit {
+  self.values.clear()
 }
 
 ///|
@@ -916,21 +988,77 @@ pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(
 }
 
 ///|
+pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter_visit(
+  self : StaticRTree[Data],
+  query : @geo.Coordinate,
+  filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
+  terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
+  visit : (CandidateSegment[Data]) -> Unit raise?,
+) -> Unit raise? {
+  self.search.nearest_with_filter_visit(query, filter, terminate, visit)
+}
+
+///|
 pub fn[Data] RTreeSearch::nearest_with_filter(
   self : RTreeSearch[Data],
   query : @geo.Coordinate,
   filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
   terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
 ) -> Array[CandidateSegment[Data]] raise? {
+  let results : Array[CandidateSegment[Data]] = []
+  self.nearest_with_filter_visit(query, filter, terminate, candidate => {
+    results.push(candidate)
+  })
+  results
+}
+
+///|
+pub fn[Data] RTreeSearch::nearest_with_filter_visit(
+  self : RTreeSearch[Data],
+  query : @geo.Coordinate,
+  filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
+  terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
+  visit : (CandidateSegment[Data]) -> Unit raise?,
+) -> Unit raise? {
+  self.nearest_with_filter_visit_with_policy(
+    query,
+    filter,
+    terminate,
+    visit,
+    reuse_queue=true,
+  )
+}
+
+///|
+fn[Data] RTreeSearch::nearest_with_filter_visit_with_policy(
+  self : RTreeSearch[Data],
+  query : @geo.Coordinate,
+  filter : (CandidateSegment[Data]) -> (Bool, Bool) raise?,
+  terminate : (Int32, CandidateSegment[Data]) -> Bool raise?,
+  visit : (CandidateSegment[Data]) -> Unit raise?,
+  reuse_queue~ : Bool,
+) -> Unit raise? {
   if self.search_tree.is_empty() {
-    return []
+    return
   }
-  let results = []
+  let reentrant = self.nearest_query_active
+  let previous_active = self.nearest_query_active
+  self.nearest_query_active = true
+  defer {
+    self.nearest_query_active = previous_active
+  }
+  let mut result_count = 0
   let projected = project_rtree_coordinate(query)
   let fixed = @geo.Coordinate::from_float_coordinate(projected)
-  let queue : BinaryHeap[RTreeQueueItem] = BinaryHeap::new()
+  let queue = if reentrant || !reuse_queue {
+    RTreeQueue::new()
+  } else {
+    self.nearest_queue.clear()
+    self.nearest_queue
+  }
   queue.emplace({ distance: 0UL, entry: Node({ level: 0, offset: 0, }), })
-  while queue.top() is Some(item) {
+  while !queue.empty() {
+    let item = queue.top()
     queue.pop()
     match item.entry {
       Node(index) => {
@@ -960,20 +1088,20 @@ pub fn[Data] RTreeSearch::nearest_with_filter(
           fixed_projected_coordinate: nearest.to_coordinate(),
           data,
         }
-        if terminate(results.length(), candidate) {
+        if terminate(result_count, candidate) {
           break
         }
         let (forward, reverse) = filter(candidate)
         if forward || reverse {
-          results.push({
+          visit({
             ..candidate,
             data: (self.mask_directions)(data, forward, reverse),
           })
+          result_count += 1
         }
       }
     }
   }
-  results
 }
 
 ///|

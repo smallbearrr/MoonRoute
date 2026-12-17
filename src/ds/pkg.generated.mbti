@@ -646,6 +646,7 @@ pub struct RTreeSearch[Data] {
 pub fn[Data] RTreeSearch::from_packed_file(ArrayView[TreeNode], ArrayView[UInt64], String, @base.VectorView[@geo.Coordinate], record_width~ : Int32, endpoints_offset~ : Int32, decode~ : (Bytes, Int32) -> Data, mask_directions~ : (Data, Bool, Bool) -> Data, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
 pub fn[Data] RTreeSearch::nearest(Self[Data], @geo.Coordinate, Int32) -> Array[CandidateSegment[Data]]
 pub fn[Data] RTreeSearch::nearest_with_filter(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?) -> Array[CandidateSegment[Data]] raise?
+pub fn[Data] RTreeSearch::nearest_with_filter_visit(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?, (CandidateSegment[Data]) -> Unit raise?) -> Unit raise?
 pub fn[Data] RTreeSearch::search_in_box(Self[Data], @geo.RectangleInt2D) -> Array[Data]
 pub fn[Data] RTreeSearch::search_in_range(Self[Data], @geo.Coordinate, Double, (CandidateSegment[Data]) -> (Bool, Bool) raise?) -> Array[CandidateSegment[Data]] raise?
 
@@ -722,6 +723,7 @@ pub fn[Data : RTreeEdgeData] StaticRTree::from_file_parts(@base.VectorView[TreeN
 pub fn[Data] StaticRTree::leaf_node_size(Self[Data]) -> Int32
 pub fn[Data : RTreeEdgeData] StaticRTree::nearest(Self[Data], @geo.Coordinate, Int32) -> Array[CandidateSegment[Data]]
 pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?) -> Array[CandidateSegment[Data]] raise?
+pub fn[Data : RTreeEdgeData] StaticRTree::nearest_with_filter_visit(Self[Data], @geo.Coordinate, (CandidateSegment[Data]) -> (Bool, Bool) raise?, (Int32, CandidateSegment[Data]) -> Bool raise?, (CandidateSegment[Data]) -> Unit raise?) -> Unit raise?
 pub fn[Data : RTreeEdgeData] StaticRTree::new(ArrayView[Data], @base.VectorView[@geo.Coordinate], branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
 pub fn[Data : RTreeEdgeData] StaticRTree::open_file(String, @base.VectorView[@geo.Coordinate], (BytesView) -> Data raise, branching_factor? : Int32, leaf_page_size? : Int32) -> Self[Data] raise
 pub fn[Data] StaticRTree::read(Self[Data], ArchiveReader, String) -> Self[Data] raise
