@@ -146,3 +146,62 @@ async test "server accepts active connections beside idle clients and stops idle
     })
   })
 }
+
+///|
+async test "server distributes concurrent requests across port-reuse listeners" {
+  let first = @server.Server::new("127.0.0.1", 0, 1U, 0, 4096U, 1024UL)
+  defer first.stop()
+  let first_address = @socket.Addr::parse(first.local_address())
+  let second = @server.Server::new(
+    "127.0.0.1",
+    first_address.port(),
+    1U,
+    0,
+    4096U,
+    1024UL,
+  )
+  defer second.stop()
+  let first_service = StubRequestService::new()
+  let second_service = StubRequestService::new()
+  first.register_service_handler(Some(first_service))
+  second.register_service_handler(Some(second_service))
+  with_server_test_timeout(() => {
+    @async.with_task_group(group => {
+      let first_running = group.spawn(() => first.run())
+      let second_running = group.spawn(() => second.run())
+      let address = @socket.Addr::parse(first.local_address())
+      let finished = @async.Semaphore(64, initial_value=0)
+      let responses : Array[(String, Bytes)] = []
+      for _ in 0..<64 {
+        group.spawn_bg(() => {
+          let client = @socket.Tcp::connect(address)
+          defer client.close()
+          client.write(
+            b"GET /route/v1/driving/1,2;3,4 HTTP/1.0\r\nConnection: close\r\n\r\n",
+          )
+          let (headers, body) = read_server_reply(client)
+          assert_true(headers.has_prefix("HTTP/1.1 200 OK\r\n"))
+          responses.push((headers, body))
+          finished.release()
+        })
+      }
+      for _ in 0..<64 {
+        finished.acquire()
+      }
+      assert_eq(responses.length(), 64)
+      let (expected_headers, expected_body) = responses[0]
+      for index in 1..<responses.length() {
+        let (headers, body) = responses[index]
+        assert_eq(headers, expected_headers)
+        assert_eq(body, expected_body)
+      }
+      assert_eq(first_service.query_count() + second_service.query_count(), 64)
+      assert_true(first_service.query_count() > 0)
+      assert_true(second_service.query_count() > 0)
+      first.stop()
+      second.stop()
+      first_running.wait()
+      second_running.wait()
+    })
+  })
+}
