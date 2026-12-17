@@ -45,14 +45,8 @@ fn append_table_bucket_batch(
 }
 
 ///|
-fn table_bucket_order(
-  buckets : Array[TableBucket],
-  ch : Bool,
-) -> FixedArray[Int32] {
-  let order = FixedArray::makei(buckets.length(), i => i)
-  order.sort_by((left, right) => {
-    let a = buckets[left]
-    let b = buckets[right]
+fn sort_table_buckets(buckets : Array[TableBucket], ch : Bool) -> Unit {
+  buckets.sort_by((a, b) => {
     let by_node = a.node.compare(b.node)
     if by_node != 0 {
       by_node
@@ -61,21 +55,19 @@ fn table_bucket_order(
       // when repeated seeds yielded duplicate keys.
       a.column.compare(b.column)
     } else {
-      left.compare(right)
+      0
     }
   })
-  order
 }
 
 ///|
 fn first_table_bucket(
   buckets : Array[TableBucket],
-  order : FixedArray[Int32],
   node : @base.NodeID,
 ) -> Int32 {
-  for lo = 0, hi = order.length(); lo < hi; {
+  for lo = 0, hi = buckets.length(); lo < hi; {
     let mid = lo + (hi - lo) / 2
-    if buckets[order[mid]].node < node {
+    if buckets[mid].node < node {
       continue mid + 1, hi
     }
     continue lo, mid
@@ -336,7 +328,7 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch
       append_table_bucket_batch(buckets, batch, count)
     }
   }
-  let order = table_bucket_order(buckets, true)
+  sort_table_buckets(buckets, true)
   for row, source_index in source_indices {
     heap.clear()
     insert_source_in_heap(heap, candidates_list[source_index])
@@ -345,8 +337,8 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch
       let node = heap.node_at(slot)
       let weight = heap.weight_at(slot).value()
       let data = heap.data_at(slot)
-      for index in first_table_bucket(buckets, order, node)..<order.length() {
-        let bucket = buckets[order[index]]
+      for index in first_table_bucket(buckets, node)..<buckets.length() {
+        let bucket = buckets[index]
         if bucket.node != node {
           break
         }
@@ -834,7 +826,7 @@ fn[
       append_table_bucket_batch(buckets, batch, count)
     }
   }
-  let order = table_bucket_order(buckets, false)
+  sort_table_buckets(buckets, false)
   let start_count = start_indices.length()
   let end_count = end_indices.length()
   for row, index in start_indices {
@@ -854,8 +846,8 @@ fn[
       let approach = data.approach.value()
       let duration = data.duration.value()
       let distance = data.distance.value()
-      for index in first_table_bucket(buckets, order, node)..<order.length() {
-        let bucket = buckets[order[index]]
+      for index in first_table_bucket(buckets, node)..<buckets.length() {
+        let bucket = buckets[index]
         if bucket.node != node {
           break
         }
