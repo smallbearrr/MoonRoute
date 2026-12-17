@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/area_routing_data.hpp
 
 ///|
+#valtype
 #derive(Eq, Compare, Debug)
 pub(all) struct AreaPolygonSegment {
   u : UInt32

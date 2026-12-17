@@ -115,6 +115,7 @@ pub const Sliproad : TurnTypeEnum = 26
 pub const MaxTurnType : TurnTypeEnum = 27
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub(all) struct TurnInstruction {
   type_ : TurnTypeEnum

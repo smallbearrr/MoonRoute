@@ -5,6 +5,7 @@
 pub let bearing_scale_value : Double = 360.0 / 256.0
 
 ///|
+#valtype
 pub struct TurnBearing {
   bearing : Byte
 }

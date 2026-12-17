@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/guidance/turn_data_container.hpp
 
 ///|
+#valtype
 pub(all) struct TurnData {
   turn_instruction : TurnInstruction
   lane_data_id : @base.LaneDataID

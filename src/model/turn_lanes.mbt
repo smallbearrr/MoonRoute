@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/util/guidance/turn_lanes.hpp, src/util/guidance/turn_lanes.cpp
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub(all) struct LaneTuple {
   lanes_in_turn : Byte
@@ -21,6 +22,7 @@ pub fn LaneTuple::with_values(
 }
 
 ///|
+#valtype
 #derive(Eq, Debug)
 pub(all) struct LaneTupleIdPair {
   first : LaneTuple

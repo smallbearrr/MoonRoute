@@ -7,6 +7,7 @@ pub type KeyType = @base.OSMNodeID
 pub type ValueType = Int32
 
 ///|
+#valtype
 #derive(Eq)
 pub(all) struct QueryNode {
   lon : @geo.FixedLongitude

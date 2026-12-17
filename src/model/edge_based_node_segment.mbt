@@ -1,6 +1,7 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/extractor/edge_based_node_segment.hpp
 
 ///|
+#valtype
 pub(all) struct EdgeBasedNodeSegment {
   forward_segment_id : @base.SegmentID
   reverse_segment_id : @base.SegmentID
