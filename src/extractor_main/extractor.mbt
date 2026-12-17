@@ -229,6 +229,16 @@ pub fn Extractor::run_with_block_profile(
   )
   report_stage("Geometry and edge-based node weight output")
 
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
+  let component_spatial_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let component_labeled_data = extractor_find_components(
     self.config.small_component_size,
     number_of_edge_based_nodes.to_uint(),
@@ -236,14 +246,37 @@ pub fn Extractor::run_with_block_profile(
     edge_based_segments.val,
     node_data,
   )
+  report_stage("Component labeling")
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let tree = extractor_build_rtree(self, edge_based_segments.val, coordinates)
   ignore(tree)
-  report_stage("Component labeling and spatial index")
+  report_stage("Spatial index")
+  if component_spatial_start is Some(start) {
+    report_stage_elapsed(
+      "Component labeling and spatial index",
+      @bench.monotonic_clock_end(start),
+    )
+  }
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   @model.write_node_data(
     self.config.get_path(".osrm.ebg_nodes"),
     component_labeled_data,
   )
+  report_stage("Edge-based node output")
 
+  stage_start = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let edge_array : Array[@model.EdgeBasedEdge] = Array::make(
     edge_based_edges.size(),
     @model.EdgeBasedEdge::new(),
@@ -892,22 +925,21 @@ fn extractor_compressed_node_edges(
     let edges : Array[@model.CompressedNodeBasedGraphEdge] = []
     for node in 0..<number_of_nodes {
       let source = node.reinterpret_as_uint()
-      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
-        edges.push({
-          source,
-          target: @model.get_target(graph, edge_id.reinterpret_as_uint()),
-        })
+      let first = @model.begin_edges(graph, source)
+      let last = @model.end_edges(graph, source)
+      for edge in first..<last {
+        let edge_id = edge.reinterpret_as_uint()
+        edges.push({ source, target: @model.get_target(graph, edge_id), })
       }
     }
     return edges
   }
   let offsets = Array::make(number_of_nodes + 1, 0)
   for node in 0..<@model.get_number_of_nodes(graph) {
-    let range = @model.get_adjacent_edge_range(
-      graph,
-      node.reinterpret_as_uint(),
-    )
-    offsets[node + 1] = offsets[node] + range.size()
+    let source = node.reinterpret_as_uint()
+    offsets[node + 1] = offsets[node] +
+      @model.end_edges(graph, source) -
+      @model.begin_edges(graph, source)
   }
   let edge_count = offsets[number_of_nodes]
   let output = @sys.ForkJoinBuffer::new(edge_count.max(number_of_nodes), 8)
@@ -916,9 +948,12 @@ fn extractor_compressed_node_edges(
     for node in start..<end {
       let source = node.reinterpret_as_uint()
       let mut output_index = offsets[node]
-      for edge_id in @model.get_adjacent_edge_range(graph, source).to_array() {
+      let first = @model.begin_edges(graph, source)
+      let last = @model.end_edges(graph, source)
+      for edge in first..<last {
+        let edge_id = edge.reinterpret_as_uint()
         shared.set_int(output_index, source.reinterpret_as_int())
-        let target = @model.get_target(graph, edge_id.reinterpret_as_uint())
+        let target = @model.get_target(graph, edge_id)
         shared.set_int(output_index, target.reinterpret_as_int(), offset=4)
         output_index += 1
       }
@@ -1029,14 +1064,15 @@ fn extractor_process_guidance_turns(
 
 ///|
 struct ExtractorTarjanGraph {
-  graph : @ds.StaticGraph[@ds.NoEdgeData]
+  offsets : Array[Int32]
+  targets : Array[UInt32]
 }
 
 ///|
 pub impl @model.TarjanGraph for ExtractorTarjanGraph with fn get_number_of_nodes(
   self,
 ) {
-  self.graph.number_of_nodes
+  self.offsets.length() - 1
 }
 
 ///|
@@ -1044,10 +1080,11 @@ pub impl @model.TarjanGraph for ExtractorTarjanGraph with fn get_adjacent_edge_r
   self,
   node,
 ) {
-  self.graph
-  .get_adjacent_edge_range(node)
-  .to_array()
-  .map(edge => edge.reinterpret_as_uint())[:]
+  @base.VectorView::new(
+    self.targets,
+    offset=self.offsets[node.to_int()],
+    length=self.offsets[node.to_int() + 1] - self.offsets[node.to_int()],
+  ).data()
 }
 
 ///|
@@ -1055,7 +1092,7 @@ pub impl @model.TarjanGraph for ExtractorTarjanGraph with fn get_target(
   self,
   edge,
 ) {
-  self.graph.get_target(edge)
+  edge
 }
 
 ///|
@@ -1100,8 +1137,17 @@ fn extractor_find_components(
   }
   edges.sort()
   edges.dedup()
-  let graph = @ds.StaticGraph::new(number_of_edge_based_nodes, edges[:])
-  let component_graph = ExtractorTarjanGraph::{ graph, }
+  let offsets = Array::make(number_of_edge_based_nodes.to_int() + 1, 0)
+  let targets = Array::make(edges.length(), 0U)
+  for index in 0..<edges.length() {
+    let edge = edges[index]
+    offsets[edge.source.to_int() + 1] += 1
+    targets[index] = edge.target
+  }
+  for node in 0..<number_of_edge_based_nodes.to_int() {
+    offsets[node + 1] += offsets[node]
+  }
+  let component_graph = ExtractorTarjanGraph::{ offsets, targets, }
   let component_search = @model.TarjanSCC::new(component_graph)
   component_search.run()
 
@@ -1169,23 +1215,22 @@ pub impl @ds.RTreeEdgeData for ExtractorRTreeSegment with fn byte_width() {
 
 ///|
 pub impl @ds.RTreeEdgeData for ExtractorRTreeSegment with fn to_bytes(self) {
-  let words = [
+  let bytes = @buffer.Buffer()
+  bytes.write_uint_le(
     self.data.forward_segment_id.id |
     (if self.data.forward_segment_id.enabled { 0x80000000U } else { 0U }),
+  )
+  bytes.write_uint_le(
     self.data.reverse_segment_id.id |
     (if self.data.reverse_segment_id.enabled { 0x80000000U } else { 0U }),
-    self.data.u,
-    self.data.v,
+  )
+  bytes.write_uint_le(self.data.u)
+  bytes.write_uint_le(self.data.v)
+  bytes.write_uint_le(
     self.data.fwd_segment_position.to_uint() |
     (if self.data.is_startpoint { 0x8000U } else { 0U }),
-  ]
-  let bytes : Array[Byte] = []
-  for word in words {
-    for byte in @io.Bytewise::to_bytes(word) {
-      bytes.push(byte)
-    }
-  }
-  Bytes::from_array(bytes)
+  )
+  bytes.to_bytes()
 }
 
 ///|

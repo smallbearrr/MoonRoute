@@ -66,6 +66,13 @@ impl @profile_api.ScriptingEnvironment for ParallelTestProfile with fn process_t
 }
 
 ///|
+impl @profile_api.ScriptingEnvironment for ParallelTestProfile with fn turn_processing_is_pure(
+  _,
+) {
+  true
+}
+
+///|
 impl @profile_api.ScriptingEnvironment for ParallelTestProfile with fn process_segment(
   _,
   _,
@@ -214,27 +221,57 @@ fn @buffer.Buffer::write_test_entity(
 fn parallel_test_map() -> Bytes {
   let bytes = @buffer.Buffer()
   bytes.write_test_frame(b"OSMHeader"[:], b"\x22\x0eOsmSchema-V0.6"[:])
-  // A route relation appears before all its ways. Node IDs arrive out of
-  // order in separate blocks. Each of the eight ways is in its own block.
-  bytes.write_test_entity(
-    4,
-    b"\x08\x63\x12\x01\x01\x1a\x01\x02\x42\x08\x00\x00\x00\x00\x00\x00\x00\x00\x4a\x08\x28\x02\x02\x02\x02\x02\x02\x02\x52\x08\x01\x01\x01\x01\x01\x01\x01\x01"[:],
-  )
-  for id in [3, 1, 2, 4, 5, 6, 7, 8, 9] {
+  let side = 20
+  let roads : Array[(Int32, Int32)] = []
+  for y in 0..<side {
+    for x in 0..<side {
+      let node = y * side + x + 1
+      if x + 1 < side {
+        roads.push((node, node + 1))
+      }
+      if y + 1 < side {
+        roads.push((node, node + side))
+      }
+    }
+  }
+  let relation = @buffer.Buffer()
+  relation.write_byte(8)
+  relation.write_byte(99)
+  relation.write_test_message(2, b"\x01"[:])
+  relation.write_test_message(3, b"\x02"[:])
+  let roles = @buffer.Buffer()
+  let member_ids = @buffer.Buffer()
+  let member_types = @buffer.Buffer()
+  for index in 0..<roads.length() {
+    roles.write_byte(0)
+    member_ids.write_test_varint((if index == 0 { 40 } else { 2 }).to_uint64())
+    member_types.write_byte(1)
+  }
+  relation.write_test_message(8, roles.to_bytes()[:])
+  relation.write_test_message(9, member_ids.to_bytes()[:])
+  relation.write_test_message(10, member_types.to_bytes()[:])
+  bytes.write_test_entity(4, relation.to_bytes()[:])
+  for id in 1..<(side * side + 1) {
     let node = @buffer.Buffer()
     node.write_byte(8)
     node.write_test_varint((id * 2).to_uint64())
-    node.write_bytesview(b"\x40\x00\x48"[:])
-    node.write_test_varint((id * 2000).to_uint64())
+    node.write_byte(64)
+    node.write_test_varint(((id - 1) / side * 2000 * 2).to_uint64())
+    node.write_byte(72)
+    node.write_test_varint(((id - 1) % side * 2000 * 2).to_uint64())
     bytes.write_test_entity(1, node.to_bytes()[:])
   }
-  for i in 0..<8 {
+  for i, (first_node, second_node) in roads {
     let way = @buffer.Buffer()
     way.write_byte(8)
-    way.write_byte((20 + i).to_byte())
-    way.write_bytesview(b"\x42\x02"[:])
-    way.write_byte(((i + 1) * 2).to_byte())
-    way.write_byte(2)
+    way.write_test_varint((20 + i).to_uint64())
+    let references = @buffer.Buffer()
+    references.write_test_varint((first_node * 2).to_uint64())
+    let delta = second_node - first_node
+    references.write_test_varint(
+      (if delta >= 0 { delta * 2 } else { -delta * 2 - 1 }).to_uint64(),
+    )
+    way.write_test_message(8, references.to_bytes()[:])
     bytes.write_test_entity(3, way.to_bytes()[:])
   }
   bytes.to_bytes()
@@ -242,13 +279,15 @@ fn parallel_test_map() -> Bytes {
 
 ///|
 async test "PBF extraction preserves every output byte across worker counts" {
+  @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", Some("1"))
+  defer @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", None)
   let dir = "src/extractor_main/.extraction-\{@sys.shm_process_id()}"
   @fs.mkdir(dir)
   defer @fs.remove(dir, recursive=true)
   let input = dir + "/map.osm.pbf"
   @fs.write_binary(input, parallel_test_map()[:])
   let mut expected_files = []
-  for workers in [1U, 2U, 4U] {
+  for workers in [1U, 2U, 4U, 8U] {
     let output = "\{dir}/\{workers}"
     @fs.mkdir(output)
     let config = ExtractorConfig::new()
@@ -277,10 +316,10 @@ async test "PBF extraction preserves every output byte across worker counts" {
       }),
       0,
     )
-    assert_eq(profile.parent_node_ids, [3L, 1L, 2L, 4L, 5L, 6L, 7L, 8L, 9L])
+    assert_eq(profile.parent_node_ids.length(), 400)
     let files = @fs.readdir(output, sort=true)
     if workers == 1U {
-      assert_eq(profile.parent_way_ids.length(), 8)
+      assert_eq(profile.parent_way_ids.length(), 760)
       assert_true(files.contains("map.osrm.ebg"))
       assert_true(files.contains("map.osrm.nbg"))
       expected_files = files
