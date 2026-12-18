@@ -19,8 +19,8 @@ const MAX_EXPANSION_BUFFER_BYTES : Int64 = 2147483647L
 
 ///|
 // Payload size plus one (zero means missing), incoming edge count, CRC32,
-// and the number of bytes included in that CRC32.
-const EXPANSION_HEADER_SIZE : Int32 = 20
+// bytes included in that CRC32, and optional child CPU time.
+const EXPANSION_HEADER_SIZE : Int32 = 28
 
 ///|
 // Records begin with a kind: ordinary turn, delayed via-way turn, or warning.
@@ -234,6 +234,7 @@ fn EdgeBasedGraphFactory::expand_turn_ranges(
   let scratch = ExpansionScratch::new()
   let warn = (node, is_uturn) => self.log_uturn_warning(node, is_uturn)
   let immutable_turn_inputs = expansion.scripting_environment.turn_processing_is_pure()
+  let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
   fn do_sequential(first : Int32, last : Int32) -> Unit raise {
     let checksum = @ds.ConnectivityChecksum::new()
     let result = self.expand_turn_range(
@@ -302,6 +303,11 @@ fn EdgeBasedGraphFactory::expand_turn_ranges(
       let worker_count = workers
         .min(slots.reinterpret_as_uint())
         .reinterpret_as_int()
+      let batch_start = if stage_timing {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
+      }
       self.write_expansion_batch(
         expansion,
         chunks[first:first + count],
@@ -310,6 +316,18 @@ fn EdgeBasedGraphFactory::expand_turn_ranges(
         worker_count,
         parent_pid,
       )
+      let mut child_cpu_sum = 0.0
+      let mut child_cpu_max = 0.0
+      for slot in 0..<count {
+        let child_cpu = output.get_double(slot, offset=20)
+        child_cpu_sum += child_cpu
+        child_cpu_max = child_cpu_max.max(child_cpu)
+      }
+      let replay_start = if stage_timing {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
+      }
       for slot in 0..<count {
         let chunk = chunks[first + slot]
         let size = output.get_int(slot) - 1
@@ -327,6 +345,33 @@ fn EdgeBasedGraphFactory::expand_turn_ranges(
           replayed += 1
         }
         progress.print_addition((chunk.end - chunk.first).reinterpret_as_uint())
+      }
+      if batch_start is Some(start) {
+        let batch_elapsed = @bench.monotonic_clock_end(start)
+        let replay_elapsed = match replay_start {
+          Some(replay) => @bench.monotonic_clock_end(replay)
+          None => 0.0
+        }
+        let log_timing = (name : String, elapsed : Double) => {
+          @base.Log::new(@base.LogInfo)
+          .write("Stage timing: \{name} \{elapsed / 1000.0}ms")
+          .flush()
+        }
+        log_timing("Edge expansion batch and wait", batch_elapsed)
+        log_timing("Edge expansion child CPU sum", child_cpu_sum)
+        let chunk_node_count = chunks[first + count - 1].end -
+          chunks[first].first
+        if chunk_node_count > 0 {
+          log_timing(
+            "Edge expansion child CPU per node",
+            child_cpu_sum / chunk_node_count.to_double(),
+          )
+        }
+        log_timing(
+          "Edge expansion estimated idle and scheduling",
+          (batch_elapsed - child_cpu_max).max(0.0),
+        )
+        log_timing("Edge expansion ordered replay", replay_elapsed)
       }
     } else {
       for chunk in chunks[first:first + count] {
@@ -374,6 +419,11 @@ fn EdgeBasedGraphFactory::write_expansion_batch(
     for slot in start..<end.min(chunks.length()) {
       let chunk = chunks[slot]
       writer.reset()
+      let timer = if @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1") {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
+      }
       let checksum = @ds.ConnectivityChecksum::new()
       let result = self.expand_turn_range(
         expansion,
@@ -395,6 +445,9 @@ fn EdgeBasedGraphFactory::write_expansion_batch(
         offset=8,
       )
       shared.set_int64(slot, result.byte_count, offset=12)
+      if timer is Some(start) {
+        shared.set_double(slot, @bench.monotonic_clock_end(start), offset=20)
+      }
       shared.set_int(slot, writer.length() + 1)
     }
   }).wait()

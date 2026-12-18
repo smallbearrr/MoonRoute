@@ -7,6 +7,9 @@ const GUIDANCE_BATCH_BYTES : Int32 = 64 * 1024 * 1024
 const GUIDANCE_CHUNK_BYTES : Int32 = 1024 * 1024
 
 ///|
+const GUIDANCE_HEADER_SIZE : Int32 = 16
+
+///|
 fn write_guidance_event(writer : @buffer.Buffer, event : GuidanceEvent) -> Unit {
   match event {
     Intersection(index, incoming, outgoing) => {
@@ -188,6 +191,12 @@ fn write_guidance_chunk(
   slot : Int32,
   capacity : Int32,
 ) -> Unit raise {
+  let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
+  let timer = if stage_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let writer = @buffer.Buffer()
   let next_lane = Ref(0)
   let statistics = StatisticsHandler::new(scan.lanes.turn_analysis.context)
@@ -224,8 +233,11 @@ fn write_guidance_chunk(
   write_guidance_histogram(writer, statistics.type_counts)
   write_guidance_histogram(writer, statistics.modifier_counts)
   if writer.length() <= capacity {
-    output.set_bytes(slot, 8, writer.to_bytes())
+    output.set_bytes(slot, GUIDANCE_HEADER_SIZE, writer.to_bytes())
     output.set_int(slot, event_bytes, offset=4)
+    if timer is Some(start) {
+      output.set_double(slot, @bench.monotonic_clock_end(start), offset=8)
+    }
     output.set_int(slot, writer.length())
   }
 }
@@ -244,7 +256,7 @@ fn read_guidance_chunk(
     results.append_chunk(end - first, emit => scan.run(first, end, emit))
     return
   }
-  let bytes = output.get_bytes(slot, 8, size)
+  let bytes = output.get_bytes(slot, GUIDANCE_HEADER_SIZE, size)
   let event_bytes = output.get_int(slot, offset=4)
   results.append_chunk(end - first, emit => {
     replay_guidance_events(bytes, event_bytes, emit)
@@ -294,14 +306,23 @@ fn annotate_guidance_parallel(
       let mut capacity = capacities[start]
       while start + count < chunk_count {
         let largest = capacity.max(capacities[start + count])
-        if largest + 8 > GUIDANCE_BATCH_BYTES / (count + 1) {
+        if largest + GUIDANCE_HEADER_SIZE > GUIDANCE_BATCH_BYTES / (count + 1) {
           break
         }
         capacity = largest
         count += 1
       }
-      let output = @sys.ForkJoinBuffer::new(count, capacity + 8)
+      let output = @sys.ForkJoinBuffer::new(
+        count,
+        capacity + GUIDANCE_HEADER_SIZE,
+      )
       defer (output.close() catch { _ => () })
+      let batch_start = if @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING")
+        is Some("1") {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
+      }
       @sys.fork_join(count, output, workers=workers.min(count), (
         begin,
         end,
@@ -316,10 +337,53 @@ fn annotate_guidance_parallel(
           }
         }
       })
+      let batch_elapsed = match batch_start {
+        Some(start) => @bench.monotonic_clock_end(start)
+        None => 0.0
+      }
+      let mut child_cpu_sum = 0.0
+      let mut child_cpu_max = 0.0
+      if batch_start is Some(_) {
+        for slot in 0..<count {
+          let child_cpu = output.get_double(slot, offset=8)
+          child_cpu_sum += child_cpu
+          child_cpu_max = child_cpu_max.max(child_cpu)
+        }
+      }
+      let replay_start = if batch_start is Some(_) {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
+      }
       for slot in 0..<count {
         let first = (start + slot) * step
         let end = first + (node_count - first).min(step)
         read_guidance_chunk(scan, results, first, end, output, slot)
+      }
+      if batch_start is Some(_) {
+        let replay_elapsed = match replay_start {
+          Some(start) => @bench.monotonic_clock_end(start)
+          None => 0.0
+        }
+        let log_timing = (name : String, elapsed : Double) => {
+          @base.Log::new(@base.LogInfo)
+          .write("Stage timing: \{name} \{elapsed / 1000.0}ms")
+          .flush()
+        }
+        log_timing("Guidance batch and wait", batch_elapsed)
+        log_timing("Guidance child CPU sum", child_cpu_sum)
+        let node_span = (count * step).min(node_count - start * step)
+        if node_span > 0 {
+          log_timing(
+            "Guidance child CPU per node",
+            child_cpu_sum / node_span.to_double(),
+          )
+        }
+        log_timing(
+          "Guidance estimated idle and scheduling",
+          (batch_elapsed - child_cpu_max).max(0.0),
+        )
+        log_timing("Guidance ordered replay", replay_elapsed)
       }
       continue start + count
     }
