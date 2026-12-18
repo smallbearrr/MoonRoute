@@ -141,6 +141,8 @@ pub fn[Base] NodeEntryWrapper::new(Int32, Int32, Base) -> Self[Base]
 pub impl[Base] GraphEntryPosition for NodeEntryWrapper[Base]
 pub impl[Base] GraphNodeSelector for NodeEntryWrapper[Base]
 
+type PartitionPhases
+
 type PartitionSegment
 pub impl @platform.Bytewise for PartitionSegment
 

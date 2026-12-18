@@ -232,9 +232,7 @@ fn run_partition(args : Array[String]) -> Int32 raise {
     }
   }
   log_info("Computing recursive bisection")
-  let timer = @platform.Timer::start()
   let exit_code = @partition.Partitioner::new().run(config)
-  log_info("Bisection took \{timer.stop().sec()} seconds.")
   @platform.dump_memory_stats()
   exit_code
 }
