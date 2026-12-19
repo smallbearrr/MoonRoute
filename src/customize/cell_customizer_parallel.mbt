@@ -19,8 +19,9 @@ fn CellResultBuffers::write(
 ) -> Unit raise {
   let block = self.blocks[(index / self.entries_per_block).to_int()]
   let slot = (index % self.entries_per_block).to_int()
-  block.set_int(slot, weight.value())
-  block.set_int(slot, duration.value(), offset=4)
+  let weight_duration = weight.value().reinterpret_as_uint().to_uint64() |
+    (duration.value().reinterpret_as_uint().to_uint64() << 32)
+  block.set_int64(slot, weight_duration.reinterpret_as_int64())
   block.set_int(
     slot,
     distance.value().reinterpret_as_uint().reinterpret_as_int(),
@@ -35,9 +36,10 @@ fn CellResultBuffers::read(
 ) -> (@base.EdgeWeight, @base.EdgeDuration, @base.EdgeDistance) raise {
   let block = self.blocks[(index / self.entries_per_block).to_int()]
   let slot = (index % self.entries_per_block).to_int()
+  let weight_duration = block.get_int64(slot).reinterpret_as_uint64()
   (
-    @base.to_alias(block.get_int(slot)),
-    @base.to_alias(block.get_int(slot, offset=4)),
+    @base.to_alias(weight_duration.to_uint().reinterpret_as_int()),
+    @base.to_alias((weight_duration >> 32).to_uint().reinterpret_as_int()),
     @base.to_alias(
       Float::reinterpret_from_uint(
         block.get_int(slot, offset=8).reinterpret_as_uint(),
@@ -50,6 +52,61 @@ fn CellResultBuffers::read(
 priv struct FilteredCellMetric {
   allowed_nodes : ArrayView[Bool]
   metric : @mld_data.CellMetric
+}
+
+///|
+priv struct CellLevelWork {
+  offsets : Array[Int32]
+  entries : Int32
+  assigned : Array[Array[Int32]]
+  owner : Array[Int32]
+}
+
+///|
+fn CellLevelWork::plan(
+  partition : @mld_data.MultiLevelPartition,
+  cells : @mld_data.CellStorage,
+  level : @base.LevelID,
+  workers : Int32,
+  metric_size : Int32,
+) -> CellLevelWork raise {
+  let count = partition.get_number_of_cells(level).reinterpret_as_int()
+  let offsets = Array::make(count, 0)
+  let costs = Array::make(count, 0)
+  let order : Array[Int32] = []
+  let mut entries = 0
+  for id in 0..<count {
+    let cell = cells.get_unfilled_cell(level, id.reinterpret_as_uint())
+    let size = cell.get_number_of_source_nodes().to_uint64() *
+      cell.get_number_of_destination_nodes().to_uint64()
+    guard size <= (metric_size - entries).to_uint64() else {
+      raise @base.exception("cell matrices exceed metric capacity")
+    }
+    if size != 0UL {
+      offsets[id] = entries
+      costs[id] = size.to_int()
+      order.push(id)
+      entries += size.to_int()
+    }
+  }
+  // Start with the cells with the most boundary pairs. Locally each worker
+  // reuses the same search buffers across its assigned cells and filters.
+  order.sort_by((left, right) => costs[right].compare(costs[left]))
+  let assigned : Array[Array[Int32]] = Array::makei(workers, _ => [])
+  let owner = Array::make(count, -1)
+  let loads = Array::make(workers, 0)
+  for id in order {
+    let mut least_loaded = 0
+    for worker in 1..<workers {
+      if loads[worker] < loads[least_loaded] {
+        least_loaded = worker
+      }
+    }
+    loads[least_loaded] += costs[id]
+    assigned[least_loaded].push(id)
+    owner[id] = least_loaded
+  }
+  { offsets, entries, assigned, owner, }
 }
 
 ///|
@@ -68,36 +125,62 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   } else {
     workers
   }
-  let node_count = graph.number_of_nodes()
-  let mut max_cells = 0
-  let mut max_entries = 0
-  for level in 1..<self.partition.get_number_of_levels().to_int() {
-    let level_id = level.to_byte()
-    let count = self.partition
-      .get_number_of_cells(level_id)
-      .reinterpret_as_int()
-    max_cells = max_cells.max(count)
-    let mut entries = 0
-    for id in 0..<count {
-      let cell = cells.get_unfilled_cell(level_id, id.reinterpret_as_uint())
-      entries += (cell.get_number_of_source_nodes().to_uint64() *
-      cell.get_number_of_destination_nodes().to_uint64()).to_int()
-    }
-    max_entries = max_entries.max(entries)
+  let levels = self.partition.get_number_of_levels().to_int()
+  let mut max_cells = 0U
+  for level in 1..<levels {
+    max_cells = max_cells.max(
+      self.partition.get_number_of_cells(level.to_byte()),
+    )
   }
-  let worker_count = @sys.spmd_worker_count(
-    workers.min(max_cells.reinterpret_as_uint()).reinterpret_as_int(),
+  let workers = @sys.spmd_worker_count(
+    workers.min(max_cells).reinterpret_as_int(),
   )
-  if worker_count <= 1 || max_entries == 0 {
-    for filtered in filtered_metrics {
-      self.customize_all_cells(
-        graph,
-        cells,
-        filtered.allowed_nodes,
-        filtered.metric,
-      )
-    }
+  if workers <= 1 {
+    self.customize_all_sequential(graph, cells, filtered_metrics)
     return
+  }
+  let plans : Array[CellLevelWork] = []
+  let mut max_entries = 0
+  let metric_size = filtered_metrics[0].metric.weights().size()
+  for level in 1..<levels {
+    let plan = CellLevelWork::plan(
+      self.partition,
+      cells,
+      level.to_byte(),
+      workers,
+      metric_size,
+    )
+    plans.push(plan)
+    max_entries = max_entries.max(plan.entries)
+  }
+  if max_entries == 0 {
+    return
+  }
+  // The parent materializes all rows. A child only needs the matrices of
+  // subcells inside the cells that it will search at the next level.
+  let child_inputs : Array[Array[Array[Int32]]] = []
+  for level in 1..<levels {
+    let inputs : Array[Array[Int32]] = Array::makei(workers, _ => [])
+    let plan = plans[level - 1]
+    for id, owner in plan.owner {
+      if owner < 0 {
+        continue
+      }
+      inputs[0].push(id)
+      if level + 1 < levels {
+        let cell = cells.get_unfilled_cell(
+          level.to_byte(),
+          id.reinterpret_as_uint(),
+        )
+        let source = cell.get_source_nodes()[0]
+        let parent = self.partition.get_cell((level + 1).to_byte(), source)
+        let next_worker = plans[level].owner[parent.reinterpret_as_int()]
+        if next_worker > 0 {
+          inputs[next_worker].push(id)
+        }
+      }
+    }
+    child_inputs.push(inputs)
   }
   let blocks : Array[@sys.ForkJoinBuffer] = []
   defer (for block in blocks {
@@ -118,28 +201,19 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
     continue start + length.to_int64()
   }
   let results : CellResultBuffers = { blocks, entries_per_block, }
-  let okay = @sys.spmd_run(worker_count, (worker, barrier) => {
+  let node_count = graph.number_of_nodes()
+  let okay = @sys.spmd_run(workers, (worker, barrier) => {
     let heap : CellHeap[Int32] = @ds.QueryHeap::new(node_count)
     let destination_stamps = DestinationStamps::new(node_count)
-    for level in 1..<self.partition.get_number_of_levels().to_int() {
-      let level_id = level.to_byte()
-      let count = self.partition
-        .get_number_of_cells(level_id)
-        .reinterpret_as_int()
-      let offsets = FixedArray::make(count, 0)
-      let mut entries_per_filter = 0
-      for id in 0..<count {
-        let cell = cells.get_unfilled_cell(level_id, id.reinterpret_as_uint())
-        offsets[id] = entries_per_filter
-        entries_per_filter += (cell.get_number_of_source_nodes().to_uint64() *
-        cell.get_number_of_destination_nodes().to_uint64()).to_int()
+    for index, plan in plans {
+      if plan.entries == 0 {
+        continue
       }
-      let first = count * worker / worker_count
-      let last = count * (worker + 1) / worker_count
-      for id in first..<last {
+      let level = (index + 1).to_byte()
+      for id in plan.assigned[worker] {
         for filter, filtered in filtered_metrics {
-          let cell_start = filter.to_int64() * max_entries.to_int64() +
-            offsets[id].to_int64()
+          let cell_start = filter.to_int64() * plan.entries.to_int64() +
+            plan.offsets[id].to_int64()
           self.customize_rows(
             graph,
             heap,
@@ -147,12 +221,13 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
             cells,
             filtered.allowed_nodes,
             filtered.metric,
-            level_id,
+            level,
             id.reinterpret_as_uint(),
             (cell, _, row) => {
-              let columns = cell.get_destination_nodes().length()
-              let row_start = cell_start + (row * columns).to_int64()
-              for column, destination in cell.get_destination_nodes() {
+              let destinations = cell.get_destination_nodes()
+              let row_start = cell_start +
+                (row * destinations.length()).to_int64()
+              for column, destination in destinations {
                 let (weight, duration, distance) = cell_values(
                   heap, destination,
                 )
@@ -167,25 +242,17 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
           )
         }
       }
-      guard barrier.wait() else {
-        raise @base.exception(
-          "cell customization worker stopped before synchronization",
-        )
-      }
-      // Each process owns a copy-on-write metric view. Apply the shared rows
-      // in every process so higher-level searches observe completed lower levels.
+      guard barrier.wait() else { return }
       for filter, filtered in filtered_metrics {
-        let filter_start = filter.to_int64() * max_entries.to_int64()
-        for id in 0..<count {
+        let filter_start = filter.to_int64() * plan.entries.to_int64()
+        for id in child_inputs[index][worker] {
           let cell = cells.get_cell(
             filtered.metric,
-            level_id,
+            level,
             id.reinterpret_as_uint(),
           )
-          let columns = cell
-            .get_number_of_destination_nodes()
-            .reinterpret_as_int()
-          let cell_start = filter_start + offsets[id].to_int64()
+          let columns = cell.get_destination_nodes().length()
+          let cell_start = filter_start + plan.offsets[id].to_int64()
           for row, source in cell.get_source_nodes() {
             if !filtered.allowed_nodes[source.reinterpret_as_int()] {
               continue
@@ -205,11 +272,8 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
           }
         }
       }
-      guard barrier.wait() else {
-        raise @base.exception(
-          "cell customization worker stopped after synchronization",
-        )
-      }
+      // A worker may reuse the shared rows only after all readers finish.
+      guard barrier.wait() else { return }
     }
   })
   if !okay {

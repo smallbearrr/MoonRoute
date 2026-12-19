@@ -99,6 +99,7 @@ fn load_and_update_edge_expanded_graph(
   Array[@base.EdgeDistance],
   UInt32,
 ) raise {
+  let reading_timer = @bench.monotonic_clock_start()
   let updater = @updater.Updater::new(config.updater_config)
   let edges = []
   let node_weights = []
@@ -110,9 +111,13 @@ fn load_and_update_edge_expanded_graph(
   let node_distances = @model.read_edge_based_node_distances(
     config.get_path(".osrm.enw"),
   )
-  let directed = @mld_data.split_bidirectional_edges(edges[:])
-  let tidied = prepare_customizer_edges(directed[:])
-  let graph = @mld_data.MultiLevelGraph::new(partition, node_count, tidied[:])
+  log_stage("read and update .osrm.ebg and .osrm.enw", reading_timer)
+  let preparation_timer = @bench.monotonic_clock_start()
+  let tidied = prepare_customizer_edges(edges[:], split=true)
+  log_stage("split and sort directed edges", preparation_timer)
+  let graph_timer = @bench.monotonic_clock_start()
+  let graph = build_customization_graph(partition, node_count, tidied[:])
+  log_stage("build multilevel graph", graph_timer)
   (
     graph,
     node_weights,
@@ -150,6 +155,17 @@ fn elapsed_seconds(start : @bench.Timestamp) -> Double {
 }
 
 ///|
+fn log_stage(stage : String, start : @bench.Timestamp) -> Unit {
+  let policy = @base.get_instance()
+  if !policy.is_mute() && policy.get_level() == @base.LogDebug {
+    let microseconds = @bench.monotonic_clock_end(start).to_int64()
+    @base.Log::new(@base.LogDebug)
+    .write("Customize \{stage}: \{microseconds} us")
+    .flush()
+  }
+}
+
+///|
 pub fn Customizer::run(
   _self : Customizer,
   config : CustomizationConfig,
@@ -157,6 +173,7 @@ pub fn Customizer::run(
   let loading_timer = @bench.monotonic_clock_start()
   let partition = @mld_data.MultiLevelPartitionImpl::new()
   @mld_data.read_partition(config.get_path(".osrm.partition"), partition)
+  log_stage("read .osrm.partition", loading_timer)
 
   let (graph, node_weights, node_durations, node_distances, checksum) = load_and_update_edge_expanded_graph(
     config, partition,
@@ -173,12 +190,16 @@ pub fn Customizer::run(
   .flush()
 
   let storage = @mld_data.CellStorageImpl::new()
+  let storage_timer = @bench.monotonic_clock_start()
   @mld_data.read_cells(config.get_path(".osrm.cells"), storage)
+  log_stage("read .osrm.cells", storage_timer)
   let loading_time = elapsed_seconds(loading_timer)
+  let metadata_timer = @bench.monotonic_clock_start()
   let node_data = @model.read_node_data(config.get_path(".osrm.ebg_nodes"))
   let properties = @model.read_profile_properties_file(
     config.get_path(".osrm.properties"),
   )
+  log_stage("read .osrm.ebg_nodes and .osrm.properties", metadata_timer)
   @base.Log::new(@base.LogInfo)
   .write("Loading partition data took \{loading_time} seconds")
   .flush()
@@ -189,6 +210,8 @@ pub fn Customizer::run(
     node_data,
     properties,
   )
+  log_stage("prepare node filters", customize_timer)
+  let cells_timer = @bench.monotonic_clock_start()
   let metrics = customize_filtered_metrics(
     graph,
     storage,
@@ -196,15 +219,18 @@ pub fn Customizer::run(
     filters,
     config.requested_num_threads,
   )
+  log_stage("customize cells", cells_timer)
   let customize_time = elapsed_seconds(customize_timer)
   @base.Log::new(@base.LogInfo)
   .write("Cells customization took \{customize_time} seconds")
   .flush()
 
+  let statistics_timer = @bench.monotonic_clock_start()
   @mld_data.print_cell_statistics(partition, storage)
   for metric in metrics {
     print_unreachable_statistics(partition, storage, metric)
   }
+  log_stage("cell statistics", statistics_timer)
 
   let metrics_write_timer = @bench.monotonic_clock_start()
   let metric_exclude_classes = Map([(properties.get_weight_name(), metrics)])
@@ -213,23 +239,22 @@ pub fn Customizer::run(
     metric_exclude_classes,
   )
   let metrics_write_time = elapsed_seconds(metrics_write_timer)
+  log_stage("write .osrm.cell_metrics", metrics_write_timer)
   @base.Log::new(@base.LogInfo)
   .write("MLD customization writing took \{metrics_write_time} seconds")
   .flush()
 
   let graph_write_timer = @bench.monotonic_clock_start()
-  let shaved_graph = @mld_data.CustomizerMultiLevelGraph::from_partitioner_graph(
-    graph,
-    @base.VectorView::new(node_weights),
-    @base.VectorView::new(node_durations),
-    @base.VectorView::new(node_distances),
-  )
-  @mld_data.write_customizer_graph_file(
+  write_customization_graph(
     config.get_output_path(".osrm.mldgr"),
-    shaved_graph,
+    graph,
+    node_weights[:],
+    node_durations[:],
+    node_distances[:],
     checksum,
   )
   let graph_write_time = elapsed_seconds(graph_write_timer)
+  log_stage("write .osrm.mldgr", graph_write_timer)
   @base.Log::new(@base.LogInfo)
   .write("Graph writing took \{graph_write_time} seconds")
   .flush()

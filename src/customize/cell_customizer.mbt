@@ -234,12 +234,15 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
 ) -> Unit raise? {
   let cell = cells.get_cell(metric, level, id)
   let destinations = cell.get_destination_nodes()
+  // All source searches in this cell use the same destination set. A heap
+  // slot is settled at most once per search, so each match reduces remaining.
+  let destination_count = destination_stamps.start(destinations, allowed_nodes)
+  let stamp = destination_stamps.stamp
   for row, source in cell.get_source_nodes() {
     if !allowed_nodes[source.reinterpret_as_int()] {
       continue
     }
-    let mut remaining = destination_stamps.start(destinations, allowed_nodes)
-    let stamp = destination_stamps.stamp
+    let mut remaining = destination_count
     heap.clear()
     heap.insert(source, Weight::from_int(0), {
       from_clique: false,
@@ -247,15 +250,15 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
       distance: 0.0,
     })
     while !heap.empty() && remaining > 0 {
-      let node = heap.delete_min()
-      let weight = heap.get_key(node).to_int()
-      let data = heap.get_data(node)
+      let slot = heap.delete_min_index()
+      let node = heap.node_at(slot)
+      let weight = heap.weight_at(slot).to_int()
+      let data = heap.data_at(slot)
       self.relax_node(
         graph, cells, allowed_nodes, metric, heap, level, node, weight, data,
       )
       let index = node.reinterpret_as_int()
       if destination_stamps.stamps[index] == stamp {
-        destination_stamps.stamps[index] = 0U
         remaining -= 1
       }
     }
@@ -268,10 +271,11 @@ fn[Weight : CellHeapWeight] cell_values(
   heap : CellHeap[Weight],
   destination : @base.NodeID,
 ) -> (@base.EdgeWeight, @base.EdgeDuration, @base.EdgeDistance) {
-  if heap.was_inserted(destination) {
-    let data = heap.get_data(destination)
+  let slot = heap.index_if_was_inserted(destination)
+  if slot != @ds.INVALID_HANDLE {
+    let data = heap.data_at(slot)
     (
-      @base.to_alias(heap.get_key(destination).to_int()),
+      @base.to_alias(heap.weight_at(slot).to_int()),
       @base.to_alias(data.duration),
       @base.to_alias(data.distance),
     )
@@ -360,8 +364,12 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
 ) -> Unit {
   let first_level = level == 1U.to_byte()
   let sublevel = level - 1U.to_byte()
+  let subcell_id = if first_level {
+    @base.INVALID_CELL_ID
+  } else {
+    self.partition.get_cell(sublevel, node)
+  }
   if !first_level && !data.from_clique {
-    let subcell_id = self.partition.get_cell(sublevel, node)
     let subcell = cells.get_cell(metric, sublevel, subcell_id)
     let destinations = subcell.get_destination_nodes()
     let subcell_weights = subcell.get_out_weight(node)
@@ -394,11 +402,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
     }
     let edge_data = graph.edge_data(edge)
     if edge_data.forward &&
-      (
-        first_level ||
-        self.partition.get_cell(sublevel, node) !=
-        self.partition.get_cell(sublevel, target)
-      ) {
+      (first_level || subcell_id != self.partition.get_cell(sublevel, target)) {
       relax_target(
         heap,
         target,
@@ -420,7 +424,8 @@ fn[Weight : CellHeapWeight] relax_target(
   distance : Float,
   from_clique~ : Bool,
 ) -> Unit {
-  if !heap.was_inserted(target) {
+  let slot = heap.index_if_was_inserted(target)
+  if slot == @ds.INVALID_HANDLE {
     heap.insert(target, Weight::from_int(weight), {
       from_clique,
       duration,
@@ -428,12 +433,12 @@ fn[Weight : CellHeapWeight] relax_target(
     })
     return
   }
-  let previous_weight = heap.get_key(target).to_int()
+  let previous_weight = heap.weight_at(slot).to_int()
   if weight > previous_weight {
     return
   }
   if weight == previous_weight {
-    let previous = heap.get_data(target)
+    let previous = heap.data_at(slot)
     // Use Compare for the last field, as in the lexicographic comparison.
     if duration > previous.duration ||
       (
@@ -443,6 +448,6 @@ fn[Weight : CellHeapWeight] relax_target(
       return
     }
   }
-  heap.decrease_key(target, Weight::from_int(weight))
-  heap.set_data(target, { from_clique, duration, distance, })
+  heap.decrease_key_at(slot, Weight::from_int(weight))
+  heap.set_data_at(slot, { from_clique, duration, distance, })
 }
