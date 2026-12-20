@@ -86,10 +86,10 @@ test "persistent contraction matches sequential bytes with two and eight workers
           _ => ()
         }
       },
-      on_worker_failure=() => failed = true,
+      on_worker_failure=_ => failed = true,
     )
     assert_false(failed)
-    for worker in 1..<workers.min(SPMD_MAX_WORKERS) {
+    for worker in 1..<workers {
       assert_true(seen.get_int(worker) >= 1)
     }
     assert_true(contraction_test_bytes(contraction) == bytes)
@@ -105,6 +105,7 @@ test "contraction resumes sequentially after a worker dies during round replay" 
   let worker_rounds = @sys.ForkJoinBuffer::new(1, 4)
   defer worker_rounds.close()
   let mut failed = false
+  let mut failure_reason = ""
   run_contractions(
     [actual],
     8,
@@ -121,10 +122,37 @@ test "contraction resumes sequentially after a worker dies during round replay" 
         }
       }
     },
-    on_worker_failure=() => failed = true,
+    on_worker_failure=reason => {
+      failed = true
+      failure_reason = reason
+    },
   )
   assert_true(failed)
+  assert_eq(failure_reason, "worker exited or barrier aborted")
   assert_true(physical_equal(graph, actual.graph))
+  assert_true(
+    contraction_test_bytes(actual) == contraction_test_bytes(expected),
+  )
+}
+
+///|
+test "contraction reports the parent worker exception before serial retry" {
+  let expected = spmd_test_contraction()
+  run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  let actual = spmd_test_contraction()
+  let mut failure_reason = ""
+  run_contractions(
+    [actual],
+    8,
+    DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+    after_worker_phase=worker => {
+      if worker == 0 {
+        raise @base.exception("simulated parent contraction failure")
+      }
+    },
+    on_worker_failure=reason => failure_reason = reason,
+  )
+  assert_true(failure_reason.contains("simulated parent contraction failure"))
   assert_true(
     contraction_test_bytes(actual) == contraction_test_bytes(expected),
   )

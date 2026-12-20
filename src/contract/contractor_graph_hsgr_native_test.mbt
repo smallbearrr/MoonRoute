@@ -66,7 +66,7 @@ test "fixed seed contraction writes the expected hierarchy bytes" {
   )
   let path = "contractor_graph_fixed_seed.osrm.hsgr"
   defer (@sys.fileio_remove(path) catch { _ => () })
-  for workers in [1, 2, 8] {
+  for workers in [1, 2, 4, 8] {
     let graph = fixed_seed_contract_graph()
     let (query_graph, filters) = @contract.contract_full_graph(graph, workers~)
     let edge_filter : @base.Vector[@base.Vector[Bool]] = @base.Vector::new()

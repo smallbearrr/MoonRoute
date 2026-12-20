@@ -268,6 +268,7 @@ fn Contraction::collect_shortcuts(
 
 ///|
 priv struct Contraction {
+  timings : ContractTimings
   graph : ContractorGraph
   node_data : ContractorNodeData
   remaining : Array[@base.NodeID]
@@ -317,6 +318,7 @@ fn Contraction::new(
     node_data,
     remaining,
     priorities_to_update: remaining.copy(),
+    timings: ContractTimings::new(),
     did_parallel_round: false,
     heap: make_contractor_heap(),
     target_core,
@@ -356,8 +358,10 @@ fn Contraction::compact_if_needed(
   let graph = self.graph
   let slots_before = graph.slot_count.to_uint64()
   if slots_before >= edge_list_compaction_threshold {
+    self.timings.begin()
     let timer = @bench.monotonic_clock_start()
     graph.compact()
+    self.timings.mark("rebuild")
     let slots = graph.slot_count.to_uint64()
     @base.Log::new(LogInfo)
     .write(
@@ -379,6 +383,8 @@ fn Contraction::apply_round(
   inserted : Array[ContractorEdge],
 ) -> Unit raise @base.Exception {
   let { graph, node_data, remaining, target_core, .. } = self
+  self.timings.begin()
+  self.timings.rounds += 1
   for node in independent {
     node_data.is_core[node.to_int()] = false
   }
@@ -388,6 +394,7 @@ fn Contraction::apply_round(
       post_process(graph, node, node_data)
     }
   }
+  self.timings.mark("delete_depth")
   inserted.sort_by((left, right) => {
     if left.source != right.source {
       left.source.compare(right.source)
@@ -421,6 +428,7 @@ fn Contraction::apply_round(
       self.appended += 1
     }
   }
+  self.timings.mark("sort_insert")
   self.contracted += independent.length().reinterpret_as_uint()
   self.progress.print_status(self.contracted)
 }
@@ -463,8 +471,11 @@ fn Contraction::finish(
   priority_time : Double,
 ) -> Unit raise @base.Exception {
   self.progress_log.flush()
+  self.timings.begin()
   let renumber_timer = @bench.monotonic_clock_start()
   self.graph.compact()
+  self.timings.mark("rebuild")
+  self.timings.report()
   let renumber_time = @bench.monotonic_clock_end(renumber_timer) / 1000.0
   @base.Log::new(LogInfo)
   .write("node priorities initialized in \{priority_time}ms")
@@ -485,7 +496,7 @@ fn run_contractions(
   workers : Int32,
   edge_list_compaction_threshold : UInt64,
   after_worker_phase~ : (Int32) -> Unit raise = _ => (),
-  on_worker_failure~ : () -> Unit = () => (),
+  on_worker_failure~ : (String) -> Unit = _ => (),
 ) -> Unit raise @base.Exception {
   if workers <= 1 {
     return run_contractions_sequential(
@@ -495,26 +506,40 @@ fn run_contractions(
   let count = contractions.fold(init=0, (largest, contraction) => {
     largest.max(contraction.remaining.length())
   })
-  let process_count = @sys.spmd_worker_count(
-    workers.min(count).min(SPMD_MAX_WORKERS),
-  )
+  let process_count = @sys.spmd_worker_count(workers.min(count))
   if process_count > 1 {
     let capacity = (count.to_int64() * 4L).max(SPMD_SHARED_BYTES.to_int64())
     if capacity <= @int.MAX_VALUE.to_int64() {
       let shared = Some(@sys.ForkJoinBuffer::new(1, capacity.to_int())) catch {
-        _ => None
+        error => {
+          @base.Log::new(LogWarning)
+          .write(
+            "SPMD shared buffer allocation failed: \{error}; using sequential contraction",
+          )
+          .flush()
+          None
+        }
       }
       if shared is Some(shared) {
         defer (shared.close() catch { _ => () })
         let mut enabled = true
+        let mut shared_error : String? = None
         for contraction in contractions {
           if enabled {
             contraction.graph.enable_shared() catch {
-              _ => enabled = false
+              error => {
+                enabled = false
+                shared_error = Some(@base.what(error))
+              }
             }
           }
         }
         if !enabled {
+          @base.Log::new(LogWarning)
+          .write(
+            "SPMD graph sharing failed: \{shared_error.unwrap_or("unknown mapping error")}; using sequential contraction",
+          )
+          .flush()
           for contraction in contractions {
             ignore(contraction.graph.disable_shared() catch { _ => () })
           }
@@ -538,6 +563,12 @@ fn run_contractions(
         )
         return
       }
+    } else {
+      @base.Log::new(LogWarning)
+      .write(
+        "SPMD shared buffer capacity \{capacity} exceeds the supported limit; using sequential contraction",
+      )
+      .flush()
     }
   }
   run_contractions_sequential(contractions, 1, edge_list_compaction_threshold)
@@ -584,7 +615,9 @@ fn run_contractions_sequential(
         contraction.graph.disable_shared()
       }
       if contraction.remaining.length() > contraction.target_core {
+        contraction.timings.begin()
         let nodes = contraction.update_neighbours(independent, workers)
+        contraction.timings.mark("neighbours_priority")
         if !nodes.is_empty() {
           updates.push({ contraction, nodes, })
         }
@@ -633,7 +666,6 @@ fn run_contractions_inner(
         )
         if !succeeded {
           context.failed = true
-          (context.on_worker_failure)()
         }
         (independent, inserted)
       }
@@ -645,6 +677,7 @@ fn run_contractions_inner(
         contraction.graph.disable_shared()
       }
       if contraction.remaining.length() > contraction.target_core {
+        contraction.timings.begin()
         let nodes = contraction.update_neighbours(
           independent,
           if context.failed {
@@ -654,6 +687,7 @@ fn run_contractions_inner(
           },
           collect_only=!context.failed,
         )
+        contraction.timings.mark("neighbours_priority")
         contraction.priorities_to_update = nodes
         next.push(contraction)
       } else {

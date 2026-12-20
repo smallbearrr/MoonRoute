@@ -76,6 +76,7 @@ impl ContractorInputEdge for @model.EdgeBasedEdge with fn as_contractor_edge(
 pub fn Contractor::run(self : Contractor) -> Int32 raise {
   let config = self.config
   let preparing = @bench.monotonic_clock_start()
+  let timings = ContractTimings::new()
 
   contractor_log("Reading node weights.")
   let node_weights = @model.read_edge_based_node_weights(
@@ -108,16 +109,22 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
   } else {
     config.requested_num_threads
   }
+  timings.mark("read_update_filters")
+  let input = to_contractor_graph(node_count, edges[:])
+  timings.mark("build")
+  timings.begin()
   let (graph, filters) = contract_excludable_graph(
-    to_contractor_graph(node_count, edges[:]),
+    input,
     node_filters,
     workers=requested.min(2147483647U).reinterpret_as_int().max(1),
   )
+  timings.mark("contract")
   let contraction_seconds = @bench.monotonic_clock_end(contraction) /
     1_000_000.0
   contractor_log("Contracted graph has \{graph.get_number_of_edges()} edges.")
   contractor_log("Contraction took \{contraction_seconds} sec")
 
+  timings.begin()
   let edge_filter = @base.Vector::new(
     data=filters.map(filter => @base.Vector::new(data=filter)),
   )
@@ -130,6 +137,8 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
     connectivity_checksum.val,
   )
 
+  timings.mark("write_hsgr")
+  timings.report()
   let preparing_seconds = @bench.monotonic_clock_end(preparing) / 1_000_000.0
   contractor_log("Preprocessing : \{preparing_seconds} seconds")
   contractor_log("finished preprocessing")
