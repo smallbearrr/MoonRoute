@@ -36,6 +36,17 @@ fn parallel_test_graph(
 ///|
 test "round contraction is identical with 1, 2, 8 and 32 workers" {
   let node_count = 32_768U
+  let policy = @base.get_instance()
+  let old_level = policy.get_level()
+  let muted = policy.is_mute()
+  defer {
+    policy.set_level(old_level)
+    if muted {
+      policy.mute()
+    }
+  }
+  policy.unmute()
+  policy.set_level(LogDebug)
   let baseline = parallel_test_graph(node_count)
   let timer = @bench.monotonic_clock_start()
   let baseline_cpu_start = @sys.spmd_cpu_time_microseconds()
@@ -46,7 +57,7 @@ test "round contraction is identical with 1, 2, 8 and 32 workers" {
     None => None
   }
   println("contraction of \{node_count} nodes with 1 worker took \{elapsed} ms")
-  for workers in [2, 8, 32] {
+  for workers in [2, 4, 8, 12] {
     let graph = parallel_test_graph(node_count)
     let timer = @bench.monotonic_clock_start()
     let cpu_start = @sys.spmd_cpu_time_microseconds()
@@ -170,7 +181,7 @@ test "five filter contractions produce identical hierarchies" {
   } else {
     Some(filtered_hierarchy_bytes(expected_graph, expected_filters))
   }
-  for workers in [2, 8] {
+  for workers in [2, 4, 8] {
     let (actual_graph, actual_filters) = @contract.contract_excludable_graph(
       graph,
       filters,

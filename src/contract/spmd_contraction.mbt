@@ -7,17 +7,14 @@ priv struct SpmdContractionContext {
   workers : Int32
   mut failed : Bool
   after_worker_phase : (Int32) -> Unit raise
-  on_worker_failure : () -> Unit
+  on_worker_failure : (String) -> Unit
 }
 
 ///|
 const SPMD_SHARED_BYTES : Int32 = 256 * 1024 * 1024
 
 ///|
-const SPMD_MAX_WORKERS : Int32 = 8
-
-///|
-const SPMD_MIN_NODES_PER_WORKER : Int32 = 512
+const SPMD_MIN_NODES_PER_WORKER : Int32 = 64
 
 ///|
 const SPMD_HEADER_BYTES : Int32 = 16
@@ -29,6 +26,37 @@ fn SpmdContractionContext::range_offset(
   worker : Int32,
 ) -> Int32 {
   (count.to_int64() * worker.to_int64() / self.workers.to_int64()).to_int()
+}
+
+///|
+fn SpmdContractionContext::phase_offset(
+  self : SpmdContractionContext,
+  worker : Int32,
+) -> Int32 {
+  self.capacity - self.workers * 8 + worker * 8
+}
+
+///|
+fn SpmdContractionContext::record_phase_time(
+  self : SpmdContractionContext,
+  worker : Int32,
+  start : @bench.Timestamp,
+) -> Unit raise {
+  let elapsed = @bench.monotonic_clock_end(start)
+  self.shared.set_int64(0, elapsed.to_int64(), offset=self.phase_offset(worker))
+}
+
+///|
+fn SpmdContractionContext::max_phase_time(
+  self : SpmdContractionContext,
+) -> Int64 raise {
+  let mut maximum = 0L
+  for worker in 0..<self.workers {
+    maximum = maximum.max(
+      self.shared.get_int64(0, offset=self.phase_offset(worker)),
+    )
+  }
+  maximum
 }
 
 ///|
@@ -81,12 +109,6 @@ fn spmd_contract_round(
 ) -> (Array[@base.NodeID], Array[ContractorEdge], Bool) raise @base.Exception {
   let priority_nodes = contraction.priorities_to_update
   let priority_count = priority_nodes.length()
-  if contraction.did_parallel_round {
-    update_priorities_serial({ contraction, nodes: priority_nodes, })
-    contraction.priorities_to_update.clear()
-    let (independent, inserted) = contract_round_serial(contraction)
-    return (independent, inserted, true)
-  }
   if priority_count < context.workers * SPMD_MIN_NODES_PER_WORKER ||
     priority_count > context.capacity / 4 {
     update_priorities_serial({ contraction, nodes: priority_nodes, })
@@ -96,8 +118,11 @@ fn spmd_contract_round(
   } else {
     let independent : Array[@base.NodeID] = []
     let inserted : Array[ContractorEdge] = []
+    contraction.timings.begin()
+    let mut failure_reason : String? = None
     let succeeded = @sys.spmd_run(context.workers, (worker, barrier) => {
       let { graph, heap, node_data, .. } = contraction
+      let priority_start_time = @bench.monotonic_clock_start()
       let priority_start = context.range_offset(priority_count, worker)
       let priority_end = context.range_offset(priority_count, worker + 1)
       for index in priority_start..<priority_end {
@@ -113,10 +138,25 @@ fn spmd_contract_round(
           offset=index * 4,
         )
       }
-      if worker != 0 {
-        (context.after_worker_phase)(worker)
+      context.record_phase_time(worker, priority_start_time)
+      (context.after_worker_phase)(worker)
+      let priority_sync_start = if worker == 0 {
+        Some(@bench.monotonic_clock_start())
+      } else {
+        None
       }
-      if barrier.wait() {
+      let priority_barrier = barrier.wait()
+      if worker == 0 {
+        contraction.timings.add_elapsed(
+          "priority_update",
+          context.max_phase_time().to_double() / 1000.0,
+        )
+        contraction.timings.add_elapsed(
+          "spmd_sync",
+          @bench.monotonic_clock_end(priority_sync_start.unwrap()) / 1000.0,
+        )
+      }
+      if priority_barrier {
         if worker == 0 {
           for index, node in priority_nodes {
             let bits = context.shared
@@ -126,10 +166,15 @@ fn spmd_contract_round(
               bits,
             )
           }
+          let selection_start = @bench.monotonic_clock_start()
           independent.append(
             contraction.remaining.filter(node => {
               is_node_independent(graph, node, node_data.priorities)
             }),
+          )
+          contraction.timings.add_elapsed(
+            "independent_selection",
+            @bench.monotonic_clock_end(selection_start) / 1000.0,
           )
           contraction.priorities_to_update.clear()
           let count = independent.length()
@@ -147,21 +192,50 @@ fn spmd_contract_round(
               offset=SPMD_HEADER_BYTES + index * 4,
             )
           }
+          let witness_start = @bench.monotonic_clock_start()
           if collect_in_parallel {
             let first_end = context.range_offset(count, 1)
             contraction.collect_shortcuts(independent[:first_end], inserted)
           } else if count > 0 {
             contraction.collect_shortcuts(independent[:], inserted)
           }
+          if collect_in_parallel {
+            context.record_phase_time(0, witness_start)
+          }
+          if count > 0 && !collect_in_parallel {
+            contraction.timings.add_elapsed(
+              "witness_search",
+              @bench.monotonic_clock_end(witness_start) / 1000.0,
+            )
+          }
         }
-        if barrier.wait() {
+        let independent_sync_start = if worker == 0 {
+          Some(@bench.monotonic_clock_start())
+        } else {
+          None
+        }
+        let independent_barrier = barrier.wait()
+        if worker == 0 {
+          contraction.timings.add_elapsed(
+            "spmd_sync",
+            @bench.monotonic_clock_end(independent_sync_start.unwrap()) / 1000.0,
+          )
+        }
+        if independent_barrier {
           let count = context.shared.get_int(0)
           if count > 0 {
             let slot_data_offset = SPMD_HEADER_BYTES + count * 4
             let slot_size = (context.capacity - slot_data_offset) /
               (context.workers - 1)
             if worker == 0 {
-              if barrier.wait() {
+              let sync_start = @bench.monotonic_clock_start()
+              let witness_barrier = barrier.wait()
+              if witness_barrier {
+                contraction.timings.add_elapsed(
+                  "spmd_sync",
+                  @bench.monotonic_clock_end(sync_start) / 1000.0,
+                )
+                let gather_start = @bench.monotonic_clock_start()
                 for worker_index in 1..<context.workers {
                   let slot = slot_data_offset + (worker_index - 1) * slot_size
                   let edge_count = context.shared.get_int(0, offset=slot)
@@ -185,12 +259,20 @@ fn spmd_contract_round(
                     }
                   }
                 }
+                let worker_time = context.max_phase_time()
+                let gather_time = @bench.monotonic_clock_end(gather_start).to_int64()
+                contraction.timings.add_elapsed(
+                  "witness_search",
+                  worker_time.max(gather_time).to_double() / 1000.0,
+                )
               }
             } else {
               let slot = slot_data_offset + (worker - 1) * slot_size
+              let shortcut_start = @bench.monotonic_clock_start()
               context.collect_shortcut_range(
                 contraction, count, worker, slot, slot_size,
               )
+              context.record_phase_time(worker, shortcut_start)
               (context.after_worker_phase)(worker)
               ignore(barrier.wait())
             }
@@ -198,14 +280,32 @@ fn spmd_contract_round(
         }
       }
     }) catch {
-      _ => false
+      error => {
+        let reason = match error {
+          @base.Exception(_) as known => @base.what(known)
+          _ => error.to_string()
+        }
+        failure_reason = Some(reason)
+        @base.Log::new(LogWarning)
+        .write("contraction workers failed: \{reason}")
+        .flush()
+        false
+      }
     }
     if succeeded {
+      contraction.timings.parallel_rounds += 1
       if independent.length() > 0 {
         contraction.did_parallel_round = true
       }
       (independent, inserted, true)
     } else {
+      let reason = failure_reason.unwrap_or("worker exited or barrier aborted")
+      (context.on_worker_failure)(reason)
+      @base.Log::new(LogWarning)
+      .write(
+        "SPMD contraction failed (\{reason}); recomputing the round serially",
+      )
+      .flush()
       contraction.graph.disable_shared()
       update_priorities_serial({ contraction, nodes: priority_nodes, })
       contraction.priorities_to_update.clear()

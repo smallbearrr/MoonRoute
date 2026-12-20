@@ -101,12 +101,14 @@ fn split_contraction_ranges(
 
 ///|
 fn update_priorities_serial(update : PriorityUpdate) -> Unit {
+  update.contraction.timings.begin()
   let { graph, heap, node_data, .. } = update.contraction
   for node in update.nodes {
     node_data.priorities[node.reinterpret_as_int()] = simulate_priority(
       graph, node, heap, node_data,
     )
   }
+  update.contraction.timings.mark("priority_update")
 }
 
 ///|
@@ -148,6 +150,9 @@ fn update_priorities(
     return
   }
   try {
+    for update in updates {
+      update.contraction.timings.begin()
+    }
     let output = @sys.ForkJoinBuffer::new(ranges.length(), largest * 4)
     defer (output.close() catch { _ => () })
     @sys.fork_join(ranges.length(), output, workers=worker_count, (
@@ -181,6 +186,9 @@ fn update_priorities(
       if counts[index] == 0 {
         update_priorities_serial(update)
       }
+    }
+    for update in updates {
+      update.contraction.timings.mark("priority_update")
     }
   } catch {
     @base.Exception(_) as err => raise err
@@ -300,12 +308,15 @@ fn contract_round_serial(
   let { graph, remaining, node_data, .. } = contraction
   let independent = []
   let inserted = []
+  contraction.timings.begin()
   for node in remaining {
     if is_node_independent(graph, node, node_data.priorities) {
       independent.push(node)
-      contraction.collect_node_shortcuts(node, inserted)
     }
   }
+  contraction.timings.mark("independent_selection")
+  contraction.collect_shortcuts(independent[:], inserted)
+  contraction.timings.mark("witness_search")
   (independent, inserted)
 }
 
