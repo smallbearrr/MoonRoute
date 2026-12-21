@@ -36,3 +36,73 @@ test "truncated fixed block reports input error while reading first literal" {
   }
   assert_eq(error, "unexpected end of input")
 }
+
+///|
+test "cached lookahead counts refills and preserves logical position" {
+  let bytes = Bytes::makei(257, i => ((i * 73 + 19) & 255).to_byte())
+  let reader = BitReader::new(bytes[:])
+  let mut refills = 0
+  let mut position = 0
+  while position < bytes.length() * 8 {
+    let before = reader.next
+    let count = (bytes.length() * 8 - position).min(9)
+    let mut expected = 0
+    for bit in 0..<count {
+      let offset = position + bit
+      expected = expected |
+        (((bytes[offset / 8].to_int() >> (offset % 8)) & 1) << bit)
+    }
+    assert_eq(reader.peek_bits(9), expected)
+    if reader.next != before {
+      refills += 1
+      assert_eq(reader.next - before, (bytes.length() - before).min(2))
+    }
+    let loaded = reader.next
+    assert_eq(reader.consumed_bytes(), (position + 7) / 8)
+    assert_eq(reader.read_bits(count), expected)
+    assert_eq(reader.next, loaded)
+    position += count
+  }
+  assert_eq(refills, 129)
+  assert_eq(reader.next, bytes.length())
+  assert_eq(reader.buffered, 0)
+  assert_eq(reader.peek_bits(9), 0)
+}
+
+///|
+test "align discards only pending padding and keeps prefetched bytes" {
+  let reader = BitReader::new(b"\xff\xab\xcd\xef"[:])
+  assert_eq(reader.read_bits(1), 1)
+  assert_eq(reader.peek_bits(16), 0xd5ff)
+  assert_eq(reader.buffered, 31)
+  assert_eq(reader.consumed_bytes(), 1)
+  reader.align()
+  assert_eq(reader.read_bits(16), 0xcdab)
+  assert_eq(reader.consumed_bytes(), 3)
+  try reader.read_bits(9) catch {
+    InflateError(message) => assert_eq(message, "unexpected end of input")
+  } noraise {
+    _ => fail("read beyond the last byte")
+  }
+  assert_eq(reader.read_bits(8), 0xef)
+}
+
+///|
+test "short Huffman lookahead accepts complete codes and rejects partial ones" {
+  let reader = BitReader::new(b"\x00"[:])
+  reader.read_bits(1) |> ignore
+  assert_eq(
+    decode_symbol(reader, fixed_literal_tree, "invalid literal/length code"),
+    256,
+  )
+  let partial = BitReader::new(b"\x00"[:])
+  partial.read_bits(2) |> ignore
+  try
+    decode_symbol(partial, fixed_literal_tree, "invalid literal/length code")
+  catch {
+    InflateError(message) => assert_eq(message, "unexpected end of input")
+  } noraise {
+    _ => fail("accepted an incomplete end code")
+  }
+  assert_eq(partial.buffered, 0)
+}
