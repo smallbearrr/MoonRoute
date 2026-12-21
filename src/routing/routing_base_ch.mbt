@@ -44,24 +44,27 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Data] stall_at_ch_node(
   heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
   direction~ : Bool,
 ) -> Bool {
-  let span = facade.get_ch_edge_span(node)
-  for offset in span.first..<span.last {
-    if !span.accepts(offset) {
-      continue
-    }
-    let edge = offset.reinterpret_as_uint()
-    let data = facade.get_routing_edge_data_value(edge)
-    if is_ch_edge_in_direction(data, !direction) {
+  let mut stalled = false
+  facade.visit_routing_edges(node, value => {
+    if (if direction == FORWARD_DIRECTION {
+        value.backward != 0
+      } else {
+        value.forward != 0
+      }) {
       // CH search edges have positive weights.
-      let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
-      let slot = heap.index_if_was_inserted(to)
+      let slot = heap.index_if_was_inserted(value.target)
       if slot != @ds.INVALID_HANDLE &&
-        heap.weight_at(slot).value() + data.weight < weight {
-        return true
+        heap.weight_at(slot).value() + value.weight < weight {
+        stalled = true
+        false
+      } else {
+        true
       }
+    } else {
+      true
     }
-  }
-  false
+  })
+  stalled
 }
 
 ///|
@@ -92,27 +95,30 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_ch_node(
   heap : @engine_types.QueryHeap,
   direction~ : Bool,
 ) -> Unit {
-  let span = facade.get_ch_edge_span(node)
-  for offset in span.first..<span.last {
-    if !span.accepts(offset) {
-      continue
+  facade.visit_routing_edges(node, value => {
+    let traversable = if direction == FORWARD_DIRECTION {
+      value.forward != 0
+    } else {
+      value.backward != 0
     }
-    let edge = offset.reinterpret_as_uint()
-    let data = facade.get_routing_edge_data_value(edge)
-    if !is_ch_edge_in_direction(data, direction) {
-      continue
+    if !traversable {
+      return true
     }
-    let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
     // CH search edges have positive weights.
-    let weight = node_weight + data.weight
-    let slot = heap.index_if_was_inserted(to)
+    let weight = node_weight + value.weight
+    let slot = heap.index_if_was_inserted(value.target)
     if slot == @ds.INVALID_HANDLE {
-      heap.insert(to, @base.to_alias(weight), @engine_types.HeapData::new(node))
+      heap.insert(
+        value.target,
+        @base.to_alias(weight),
+        @engine_types.HeapData::new(node),
+      )
     } else if weight < heap.weight_at(slot).value() {
       heap.set_data_at(slot, @engine_types.HeapData::new(node))
       heap.decrease_key_at(slot, @base.to_alias(weight))
     }
-  }
+    true
+  })
 }
 
 ///|
@@ -194,23 +200,21 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch_into(
       meeting.weight = weight
     } else {
       // A forced step on the same segment can still be satisfied by a loop.
-      let span = facade.get_ch_edge_span(node)
-      for offset in span.first..<span.last {
-        if !span.accepts(offset) {
-          continue
+      facade.visit_routing_edges(node, value => {
+        let traversable = if direction == FORWARD_DIRECTION {
+          value.forward != 0
+        } else {
+          value.backward != 0
         }
-        let edge = offset.reinterpret_as_uint()
-        let data = facade.get_routing_edge_data_value(edge)
-        if is_ch_edge_in_direction(data, direction) &&
-          @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) ==
-          node {
-          let loop_weight = weight + data.weight
+        if traversable && value.target == node {
+          let loop_weight = weight + value.weight
           if loop_weight >= 0 && loop_weight < meeting.weight {
             meeting.node = node
             meeting.weight = loop_weight
           }
         }
-      }
+        true
+      })
     }
   }
 
@@ -247,25 +251,18 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] find_smallest_ch_edge_to(
 ) -> @base.EdgeID {
   let mut smallest_edge = @base.SPECIAL_EDGEID
   let mut smallest_weight = @base.invalid_edge_weight.value()
-  let span = facade.get_ch_edge_span(from)
-  for offset in span.first..<span.last {
-    if !span.accepts(offset) {
-      continue
-    }
-    let edge = offset.reinterpret_as_uint()
-    let data = facade.get_routing_edge_data_value(edge)
+  facade.visit_routing_edges(from, value => {
     let traversable = if forward {
-      data.forward != 0
+      value.forward != 0
     } else {
-      data.backward != 0
+      value.backward != 0
     }
-    if @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) == to &&
-      traversable &&
-      data.weight < smallest_weight {
-      smallest_edge = edge
-      smallest_weight = data.weight
+    if value.target == to && traversable && value.weight < smallest_weight {
+      smallest_edge = value.edge
+      smallest_weight = value.weight
     }
-  }
+    true
+  })
   smallest_edge
 }
 

@@ -156,6 +156,14 @@ test "CH search relaxes parallel edges and expands a shortcut across both direct
       [],
     ),
   }
+  let visited = []
+  @engine_datafacade.CHAlgorithmDataFacade::visit_routing_edges(facade, 0U, value => {
+    visited.push(
+      (value.edge, value.target, value.weight, value.forward, value.backward),
+    )
+    false
+  })
+  assert_eq(visited, [(0U, 1U, 10, 1U, 0U)])
   let engine = @engine_types.CHSearchEngineData::new()
   let forward : @engine_types.QueryHeap = @ds.QueryHeap::new(3)
   let reverse : @engine_types.QueryHeap = @ds.QueryHeap::new(3)
