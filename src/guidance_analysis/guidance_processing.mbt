@@ -31,6 +31,21 @@ priv struct GuidanceScan {
 }
 
 ///|
+// Keep the first road for an edge. The intersection view can contain a repeated
+// U-turn edge, and find_eid historically selected that first occurrence.
+fn first_road_indices(
+  roads : ArrayView[@model.ConnectedRoad],
+) -> Map[@base.EdgeID, Int32] {
+  let indices : Map[@base.EdgeID, Int32] = Map([])
+  for index, road in roads {
+    if indices.get(road.eid) is None {
+      indices[road.eid] = index
+    }
+  }
+  indices
+}
+
+///|
 fn GuidanceScan::run(
   self : GuidanceScan,
   first : Int32,
@@ -76,6 +91,9 @@ fn GuidanceScan::run(
         view[:],
       )
       let roads = lanes.assign_turn_lanes(edge.node, edge.edge, roads)
+      let road_indices = first_road_indices(roads[:])
+      // The U-turn bearing is invariant for every exit of this incoming edge.
+      let uturn_bearing = @model.get_uturn_road(roads[:]).perceived_bearing
       let (entry, bearing) = classify_intersection(
         roads,
         lanes.node_coordinates[index],
@@ -86,21 +104,31 @@ fn GuidanceScan::run(
         node,
       )
       for exit in outgoing {
-        let allowed = @intersection.is_turn_allowed(
-          graph,
-          lanes.node_data_container,
-          lanes.node_restriction_map,
-          lanes.obstacle_nodes,
-          geometries[:],
-          lanes.turn_lanes_data,
-          edge,
-          exit,
-        )
+        // convert_to_intersection_view already performed this exact permission
+        // check for every road it retained. Keep the full check for exits that
+        // were omitted, such as a merged disallowed U-turn.
+        let (allowed, turn_index) = match road_indices.get(exit.edge) {
+          Some(index) => (roads[index].entry_allowed, Some(index))
+          None =>
+            (
+              @intersection.is_turn_allowed(
+                graph,
+                lanes.node_data_container,
+                lanes.node_restriction_map,
+                lanes.obstacle_nodes,
+                geometries[:],
+                lanes.turn_lanes_data,
+                edge,
+                exit,
+              ),
+              None,
+            )
+        }
         emit(Allowed(allowed))
         if !allowed {
           continue
         }
-        guard @model.find_eid(roads[:], exit.edge) is Some(turn_index) else {
+        guard turn_index is Some(turn_index) else {
           raise @base.exception("allowed turn is missing from the intersection")
         }
         let turn = roads[turn_index]
@@ -108,9 +136,7 @@ fn GuidanceScan::run(
           turn_instruction: turn.instruction,
           lane_data_id: turn.lane_data_id,
           entry_class_id: 0,
-          pre_turn_bearing: @model.TurnBearing::TurnBearing(
-            value=@model.get_uturn_road(roads[:]).perceived_bearing,
-          ),
+          pre_turn_bearing: @model.TurnBearing::TurnBearing(value=uturn_bearing),
           post_turn_bearing: @model.TurnBearing::TurnBearing(
             value=turn.perceived_bearing,
           ),
