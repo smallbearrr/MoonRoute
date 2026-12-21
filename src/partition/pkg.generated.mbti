@@ -114,8 +114,6 @@ pub fn EdgeIDRange::iter(Self) -> Iter[UInt32]
 pub fn EdgeIDRange::size(Self) -> Int32
 pub fn EdgeIDRange::to_array(Self) -> Array[UInt32]
 
-type FlowNeighbors
-
 pub(all) struct GraphConstructionWrapper[Base] {
   value : Base
   source : UInt32
