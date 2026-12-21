@@ -21,7 +21,7 @@ const SPMD_HEADER_BYTES : Int32 = 16
 
 ///|
 // Keep per-worker time and priority work outside both phase payloads.
-const SPMD_WORKER_BYTES : Int32 = 16
+const SPMD_WORKER_BYTES : Int32 = 32
 
 ///|
 fn SpmdContractionContext::range_offset(
@@ -38,6 +38,56 @@ fn SpmdContractionContext::phase_offset(
   worker : Int32,
 ) -> Int32 {
   self.capacity + worker * SPMD_WORKER_BYTES
+}
+
+///|
+fn SpmdContractionContext::worker_range(
+  self : SpmdContractionContext,
+  worker : Int32,
+) -> (Int32, Int32) raise {
+  (
+    self.shared.get_int(0, offset=self.phase_offset(worker) + 16),
+    self.shared.get_int(0, offset=self.phase_offset(worker) + 20),
+  )
+}
+
+///|
+fn set_weighted_ranges(
+  context : SpmdContractionContext,
+  count : Int32,
+  weights : Array[Int64],
+) -> Unit raise {
+  let max_weight = 9223372036854775807L
+  let mut total = 0L
+  for weight in weights {
+    let value = weight.max(1L)
+    total = if total > max_weight - value { max_weight } else { total + value }
+  }
+  let mut start = 0
+  let mut consumed = 0L
+  for worker in 0..<context.workers {
+    let end = if worker + 1 == context.workers {
+      count
+    } else {
+      let worker_number = (worker + 1).to_int64()
+      let worker_total = context.workers.to_int64()
+      let target = total / worker_total * worker_number +
+        total % worker_total * worker_number / worker_total
+      let mut next = start
+      while next < count && weights[next].max(1L) <= target - consumed {
+        consumed += weights[next].max(1L)
+        next += 1
+      }
+      if next == start && start < count {
+        consumed += weights[start].max(1L)
+        next += 1
+      }
+      next.min(count)
+    }
+    context.shared.set_int(0, start, offset=context.phase_offset(worker) + 16)
+    context.shared.set_int(0, end, offset=context.phase_offset(worker) + 20)
+    start = end
+  }
 }
 
 ///|
@@ -82,8 +132,7 @@ fn SpmdContractionContext::collect_shortcut_range(
   slot : Int32,
   slot_size : Int32,
 ) -> Unit raise {
-  let start = self.range_offset(count, worker)
-  let end = self.range_offset(count, worker + 1)
+  let (start, end) = self.worker_range(worker)
   let nodes = Array::makei(end - start, index => self.shared_node(start + index))
   let edges = []
   let counter = contraction.timings.arc_counter()
@@ -168,6 +217,28 @@ fn spmd_contract_round(
         if contraction.timings.enabled {
           let mut arcs = 0L
           for participant in 0..<context.workers {
+            if contraction.timings.sample.val is Some(sample) {
+              let sample_start = context.range_offset(
+                priority_count, participant,
+              )
+              let sample_end = context.range_offset(
+                priority_count,
+                participant + 1,
+              )
+              sample(
+                "P",
+                participant,
+                sample_end - sample_start,
+                context.shared.get_int64(
+                  0,
+                  offset=context.phase_offset(participant) + 8,
+                ),
+                context.shared.get_int64(
+                  0,
+                  offset=context.phase_offset(participant),
+                ),
+              )
+            }
             arcs += context.shared.get_int64(
               0,
               offset=context.phase_offset(participant) + 8,
@@ -227,6 +298,15 @@ fn spmd_contract_round(
           let collect_in_parallel = count >=
             context.workers * SPMD_MIN_NODES_PER_WORKER &&
             slot_size >= EDGE_RESULT_HEADER
+          if collect_in_parallel {
+            // Publish the ranges before any optional timing reads. Workers
+            // always use these bounds for the witness phase.
+            set_weighted_ranges(
+              context,
+              count,
+              independent.map(node => shortcut_count_bound(graph, node).max(1L)),
+            )
+          }
           context.shared.set_int(0, if collect_in_parallel { count } else { 0 })
           if collect_in_parallel {
             for index, node in independent {
@@ -237,12 +317,38 @@ fn spmd_contract_round(
               )
             }
           }
+          let arcs = contraction.timings.work
+            .get("witness_arc_relaxations")
+            .unwrap_or(0L)
           let witness_start = @bench.monotonic_clock_start()
           if collect_in_parallel {
-            let first_end = context.range_offset(count, 1)
-            contraction.collect_shortcuts(independent[:first_end], inserted)
+            let (first_start, first_end) = context.worker_range(0)
+            contraction.collect_shortcuts(
+              independent[first_start:first_end],
+              inserted,
+            )
           } else if count > 0 {
             contraction.collect_shortcuts(independent[:], inserted)
+          }
+          if contraction.timings.sample.val is Some(sample) {
+            sample(
+              if collect_in_parallel {
+                "W"
+              } else {
+                "serial-W"
+              },
+              0,
+              if collect_in_parallel {
+                context.range_offset(count, 1)
+              } else {
+                count
+              },
+              contraction.timings.work
+              .get("witness_arc_relaxations")
+              .unwrap_or(0L) -
+              arcs,
+              @bench.monotonic_clock_end(witness_start).to_int64(),
+            )
           }
           if collect_in_parallel {
             context.record_phase_time(0, witness_start)
@@ -281,9 +387,23 @@ fn spmd_contract_round(
                 for worker_index in 1..<context.workers {
                   let slot = slot_data_offset + (worker_index - 1) * slot_size
                   let edge_count = context.shared.get_int(0, offset=slot)
+                  if contraction.timings.sample.val is Some(sample) {
+                    let (sample_start, sample_end) = context.worker_range(
+                      worker_index,
+                    )
+                    sample(
+                      "W",
+                      worker_index,
+                      sample_end - sample_start,
+                      context.shared.get_int64(0, offset=slot + 4),
+                      context.shared.get_int64(
+                        0,
+                        offset=context.phase_offset(worker_index),
+                      ),
+                    )
+                  }
                   if edge_count < 0 {
-                    let start = context.range_offset(count, worker_index)
-                    let end = context.range_offset(count, worker_index + 1)
+                    let (start, end) = context.worker_range(worker_index)
                     contraction.collect_shortcuts(
                       independent[start:end],
                       inserted,
