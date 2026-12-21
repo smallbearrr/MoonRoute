@@ -1,8 +1,7 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
-fn spmd_test_contraction() -> Contraction {
-  let count = 8192U
+fn spmd_test_contraction(count~ : UInt32 = 8192U) -> Contraction {
   let edges : Array[ContractorEdge] = []
   let mut seed = 0x5eed1234U
   for node in 0U..<count {
@@ -97,6 +96,21 @@ test "persistent contraction matches sequential bytes with two and eight workers
 }
 
 ///|
+test "small contraction uses serial fallback with a fresh neighbour cache" {
+  let expected = spmd_test_contraction(count=128U)
+  run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  let expected_bytes = contraction_test_bytes(expected)
+
+  let actual = spmd_test_contraction(count=128U)
+  run_contractions([actual], 8, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+
+  assert_true(actual.timings.rounds > 1)
+  assert_eq(actual.timings.parallel_rounds, 0)
+  assert_true(actual.neighbour_cache is None)
+  assert_true(contraction_test_bytes(actual) == expected_bytes)
+}
+
+///|
 test "parallel rounds rebuild and release the neighbour cache" {
   let policy = @base.get_instance()
   let old_level = policy.get_level()
@@ -113,9 +127,48 @@ test "parallel rounds rebuild and release the neighbour cache" {
   run_contractions([contraction], 8, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
   assert_true(contraction.timings.rounds > 1)
   assert_true(contraction.timings.parallel_rounds > 1)
-  // Each round builds a fresh snapshot after graph edits. The cumulative node
-  // work therefore exceeds the initial graph size on this multi-round input.
-  assert_true(contraction.timings.work.get("cache_nodes").unwrap_or(0L) > 8192L)
+  // The final round does not need a snapshot. Each earlier range is read
+  // once for deletion and once for priority propagation.
+  let cached_nodes = contraction.timings.work.get("cache_nodes").unwrap_or(0L)
+  let selected_nodes = contraction.timings.work
+    .get("independent_nodes")
+    .unwrap_or(0L)
+  let cache_node_reads = contraction.timings.work
+    .get("cache_node_reads")
+    .unwrap_or(0L)
+  let cache_edge_reads = contraction.timings.work
+    .get("cache_edge_reads")
+    .unwrap_or(0L)
+  let unique_node_reads = contraction.timings.work
+    .get("cache_unique_node_reads")
+    .unwrap_or(0L)
+  let unique_edge_reads = contraction.timings.work
+    .get("cache_unique_edge_reads")
+    .unwrap_or(0L)
+  let rejected_nodes = contraction.timings.work
+    .get("independent_rejected")
+    .unwrap_or(0L)
+  assert_true(cached_nodes > 0L)
+  assert_true(cached_nodes < selected_nodes)
+  assert_eq(cache_node_reads, cached_nodes * 2L)
+  assert_true(cache_edge_reads > 0L)
+  assert_eq(unique_node_reads, cached_nodes)
+  assert_eq(cache_edge_reads, unique_edge_reads * 2L)
+  assert_eq(
+    unique_edge_reads,
+    contraction.timings.work.get("cache_edges").unwrap_or(0L),
+  )
+  assert_true(rejected_nodes > 0L)
+  let serial = spmd_test_contraction()
+  run_contractions([serial], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  for
+    key in [
+      "priority_calculations", "priority_arc_relaxations", "witness_arc_relaxations",
+    ] {
+    let amount = serial.timings.work.get(key).unwrap()
+    assert_true(amount > 0L)
+    assert_eq(contraction.timings.work.get(key).unwrap(), amount)
+  }
   assert_true(contraction.neighbour_cache is None)
 }
 

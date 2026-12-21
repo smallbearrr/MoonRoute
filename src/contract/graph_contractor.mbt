@@ -15,6 +15,7 @@ pub type GraphAndFilter = (@ch_data.QueryGraph, Array[Array[Bool]])
 
 ///|
 priv struct ContractorNodeData {
+  targets : WitnessTargets
   is_core : Array[Bool]
   is_contractible : Array[Bool]
   priorities : Array[Float]
@@ -40,19 +41,6 @@ fn ContractionStats::new() -> ContractionStats {
 }
 
 ///|
-fn make_contractor_heap() -> ContractorHeap {
-  let storage : @ds.LinearHashStorage[@base.NodeID, Int32] = @ds.LinearHashStorage::new(
-    HASH_MAP_CAPACITY,
-    -1,
-  )
-  @ds.QueryHeap::new_with_index_storage({
-    peek_index: node => storage.peek_index(node),
-    set: (node, index) => storage.set(node, index),
-    clear: () => storage.clear(),
-  })
-}
-
-///|
 fn get_neighbours(
   graph : ContractorGraph,
   node : @base.NodeID,
@@ -75,66 +63,58 @@ fn get_neighbours(
 }
 
 ///|
-// One round reads the same adjacency ranges during selection and post-processing.
-// Keep a compact snapshot so those phases do not repeatedly sort identical ranges.
+// Both consumers traverse the selected nodes in the same order. Index the
+// pre-edit ranges by that position to avoid clearing a graph-sized table.
 priv struct NeighbourCache {
-  index : Array[Int32]
-  ranges : Array[(Int32, Int32)]
+  offsets : Array[Int32]
   nodes : Array[@base.NodeID]
+  read_nodes : Array[Bool]
 }
 
 ///|
-fn NeighbourCache::new(node_count : Int32) -> NeighbourCache {
-  { index: Array::make(node_count, -1), ranges: [], nodes: [], }
-}
-
-///|
-fn NeighbourCache::ensure(
-  self : NeighbourCache,
-  graph : ContractorGraph,
-  node : @base.NodeID,
-) -> (Int32, Int32) {
-  let node_index = node.reinterpret_as_int()
-  let entry = self.index[node_index]
-  if entry >= 0 {
-    return self.ranges[entry]
+fn NeighbourCache::new(
+  node_count : Int32,
+  track_reads~ : Bool = false,
+) -> NeighbourCache {
+  {
+    offsets: [0],
+    nodes: [],
+    read_nodes: if track_reads {
+      Array::make(node_count, false)
+    } else {
+      []
+    },
   }
-  let start = self.nodes.length()
-  self.nodes.append(get_neighbours(graph, node))
-  let end = self.nodes.length()
-  self.index[node_index] = self.ranges.length()
-  self.ranges.push((start, end))
-  (start, end)
 }
 
 ///|
 fn NeighbourCache::view(
   self : NeighbourCache,
-  node : @base.NodeID,
+  position : Int32,
+  timings : ContractTimings,
 ) -> ArrayView[@base.NodeID] {
-  let entry = self.index[node.reinterpret_as_int()]
-  guard entry >= 0 else { return self.nodes[0:0] }
-  let (start, end) = self.ranges[entry]
+  let start = self.offsets[position]
+  let end = self.offsets[position + 1]
+  if !self.read_nodes.is_empty() {
+    let length = (end - start).to_int64()
+    timings.add_work("cache_node_reads", 1L)
+    timings.add_work("cache_edge_reads", length)
+    if !self.read_nodes[position] {
+      self.read_nodes[position] = true
+      timings.add_work("cache_unique_node_reads", 1L)
+      timings.add_work("cache_unique_edge_reads", length)
+    }
+  }
   self.nodes[start:end]
 }
 
 ///|
-fn NeighbourCache::prepare(
+fn NeighbourCache::prepare_node(
   self : NeighbourCache,
-  graph : ContractorGraph,
-  nodes : ArrayView[@base.NodeID],
+  neighbours : ArrayView[@base.NodeID],
 ) -> Unit {
-  for node in nodes {
-    let (start, end) = self.ensure(graph, node)
-    // Independence checks inspect one additional hop. Populate those entries
-    // before returning so worker processes only read the cache.
-    let mut cursor = start
-    while cursor < end {
-      let hop1 = self.nodes[cursor]
-      ignore(self.ensure(graph, hop1))
-      cursor += 1
-    }
-  }
+  self.nodes.append(neighbours)
+  self.offsets.push(self.nodes.length())
 }
 
 ///|
@@ -159,9 +139,21 @@ fn contract_node(
   simulation : Bool,
   inserted_edges : Array[ContractorEdge],
   stats : ContractionStats,
+  relax_count : @ref.Ref[Int64]?,
 ) -> Unit {
   let first = graph.begin_edges(node)
   let end = graph.end_edges(node)
+  // Every incoming arc probes the same outgoing targets, in edge order.
+  // Read them once, including parallel edges with different through weights.
+  let outgoing_edges : Array[(@base.NodeID, ContractorEdgeData)] = []
+  for edge in first..<end {
+    let id = edge.reinterpret_as_uint()
+    let data = graph.get_edge_data(id)
+    let target = graph.get_target(id)
+    if data.forward && target != node {
+      outgoing_edges.push((target, data))
+    }
+  }
   for in_index in first..<end {
     let incoming = graph.get_edge_data(in_index.reinterpret_as_uint())
     let source = graph.get_target(in_index.reinterpret_as_uint())
@@ -172,44 +164,44 @@ fn contract_node(
       stats.edges_deleted_count += 1
       stats.original_edges_deleted_count += incoming.original_edges.reinterpret_as_int()
     }
-    if !incoming.backward {
+    if !incoming.backward || outgoing_edges.is_empty() {
       continue
     }
 
     let source_weight = incoming.weight.value()
     heap.clear()
-    let mut target_count = 0
+    let targets = node_data.targets
+    targets.limits.clear()
     let mut max_weight = 0
-    for out_index in first..<end {
-      let outgoing = graph.get_edge_data(out_index.reinterpret_as_uint())
-      let target = graph.get_target(out_index.reinterpret_as_uint())
-      if !outgoing.forward || target == node || heap.was_inserted(target) {
+    for (target, outgoing) in outgoing_edges {
+      let through = source_weight + outgoing.weight.value()
+      let slot = heap.index_if_was_inserted(target)
+      if slot != @ds.INVALID_HANDLE {
+        targets.limits[slot] = targets.limits[slot].min(through)
         continue
       }
       heap.insert(target, @base.invalid_edge_weight, true)
-      max_weight = max_weight.max(source_weight + outgoing.weight.value())
-      target_count += 1
+      targets.limits.push(through)
+      max_weight = max_weight.max(through)
     }
-    search(
+    targets.remaining = targets.limits.length().reinterpret_as_uint()
+    let node_limit = if simulation {
+      SIMULATION_SEARCH_SPACE_SIZE
+    } else {
+      FULL_SEARCH_SPACE_SIZE
+    }
+    search_with_counter(
       heap,
       graph,
       source,
       node_data.is_contractible,
-      target_count.to_uint(),
-      if simulation {
-        SIMULATION_SEARCH_SPACE_SIZE
-      } else {
-        FULL_SEARCH_SPACE_SIZE
-      },
+      targets,
+      node_limit,
       @base.to_alias(max_weight),
       node,
+      relax_count,
     )
-    for out_index in first..<end {
-      let outgoing = graph.get_edge_data(out_index.reinterpret_as_uint())
-      let target = graph.get_target(out_index.reinterpret_as_uint())
-      if !outgoing.forward || target == node {
-        continue
-      }
+    for (target, outgoing) in outgoing_edges {
       let through = source_weight + outgoing.weight.value()
       if through < heap.get_key(target).value() {
         let original_edges = incoming.original_edges + outgoing.original_edges
@@ -253,9 +245,10 @@ fn simulate_priority(
   node : @base.NodeID,
   heap : ContractorHeap,
   node_data : ContractorNodeData,
+  relax_count : @ref.Ref[Int64]?,
 ) -> Float {
   let stats = ContractionStats::new()
-  contract_node(graph, node, heap, node_data, true, [], stats)
+  contract_node(graph, node, heap, node_data, true, [], stats, relax_count)
   evaluate_node_priority(stats, node_data.depths[node.reinterpret_as_int()])
 }
 
@@ -281,38 +274,29 @@ fn is_node_independent(
   node : @base.NodeID,
   priorities : Array[Float],
 ) -> Bool {
-  is_node_independent_with_neighbours(
-    graph,
-    node,
-    priorities,
-    get_neighbours(graph, node)[:],
-    None,
-  )
-}
-
-///|
-fn is_node_independent_with_neighbours(
-  graph : ContractorGraph,
-  node : @base.NodeID,
-  priorities : Array[Float],
-  neighbours : ArrayView[@base.NodeID],
-  cache : NeighbourCache?,
-) -> Bool {
-  let priority = priorities[node.to_int()]
-  for hop1 in neighbours {
-    let first_priority = priorities[hop1.to_int()]
+  // Repeated edges cannot change a minimum. Reject direct competitors
+  // before opening any second-hop range, without sorting or allocating.
+  let priority = priorities[node.reinterpret_as_int()]
+  let first = graph.begin_edges(node)
+  let end = graph.end_edges(node)
+  for edge in first..<end {
+    let hop1 = graph.get_target(edge.reinterpret_as_uint())
+    let first_priority = priorities[hop1.reinterpret_as_int()]
     if first_priority < priority || (first_priority == priority && hop1 < node) {
       return false
     }
-    let hop2_neighbours = match cache {
-      Some(cache) => cache.view(hop1)
-      None => get_neighbours(graph, hop1)[:]
+  }
+  for edge in first..<end {
+    let hop1 = graph.get_target(edge.reinterpret_as_uint())
+    if hop1 == node {
+      continue
     }
-    for hop2 in hop2_neighbours {
+    for second in graph.begin_edges(hop1)..<graph.end_edges(hop1) {
+      let hop2 = graph.get_target(second.reinterpret_as_uint())
       if hop2 == node {
         continue
       }
-      let second_priority = priorities[hop2.to_int()]
+      let second_priority = priorities[hop2.reinterpret_as_int()]
       if second_priority < priority ||
         (second_priority == priority && hop2 < node) {
         return false
@@ -327,6 +311,7 @@ fn Contraction::collect_node_shortcuts(
   self : Contraction,
   node : @base.NodeID,
   inserted : Array[ContractorEdge],
+  relax_count : @ref.Ref[Int64]?,
 ) -> Unit {
   contract_node(
     self.graph,
@@ -336,6 +321,7 @@ fn Contraction::collect_node_shortcuts(
     false,
     inserted,
     ContractionStats::new(),
+    relax_count,
   )
 }
 
@@ -345,8 +331,12 @@ fn Contraction::collect_shortcuts(
   nodes : ArrayView[@base.NodeID],
   inserted : Array[ContractorEdge],
 ) -> Unit {
+  let counter = self.timings.arc_counter()
   for node in nodes {
-    self.collect_node_shortcuts(node, inserted)
+    self.collect_node_shortcuts(node, inserted, counter)
+  }
+  if counter is Some(count) {
+    self.timings.add_work("witness_arc_relaxations", count.val)
   }
 }
 
@@ -378,6 +368,7 @@ fn Contraction::new(
 ) -> Contraction {
   let count = graph.get_number_of_nodes()
   let node_data = ContractorNodeData::{
+    targets: { limits: [], remaining: 0U, },
     is_core,
     is_contractible,
     priorities: Array::make(count, 0.0F),
@@ -406,7 +397,7 @@ fn Contraction::new(
     neighbour_cache: None,
     timings: ContractTimings::new(),
     did_parallel_round: false,
-    heap: make_contractor_heap(),
+    heap: @ds.QueryHeap::new(count),
     target_core,
     progress_log,
     progress,
@@ -418,12 +409,30 @@ fn Contraction::new(
 }
 
 ///|
-fn Contraction::prepare_neighbours(self : Contraction) -> Unit {
+fn Contraction::prepare_neighbours(
+  self : Contraction,
+  independent : ArrayView[@base.NodeID],
+) -> Unit {
   self.timings.begin()
-  let cache = NeighbourCache::new(self.graph.get_number_of_nodes())
-  cache.prepare(self.graph, self.remaining[:])
+  // The final round skips both deletion and neighbour priority updates.
+  if self.remaining.length() - independent.length() <= self.target_core {
+    self.neighbour_cache = None
+    self.timings.mark("neighbour_cache")
+    return
+  }
+  let cache = NeighbourCache::new(
+    independent.length(),
+    track_reads=self.timings.enabled,
+  )
+  // Selection already performed the complete one- and two-hop independence
+  // check. Snapshot adjacency only for nodes that will be contracted, since
+  // these ranges are reused by deletion and priority propagation.
+  for node in independent {
+    let neighbours = get_neighbours(self.graph, node)
+    cache.prepare_node(neighbours[:])
+  }
   self.neighbour_cache = Some(cache)
-  self.timings.add_work("cache_nodes", cache.ranges.length().to_int64())
+  self.timings.add_work("cache_nodes", independent.length().to_int64())
   self.timings.add_work("cache_edges", cache.nodes.length().to_int64())
   self.timings.mark("neighbour_cache")
 }
@@ -490,8 +499,8 @@ fn Contraction::apply_round(
   remaining.retain(node => node_data.is_core[node.to_int()])
   if remaining.length() > target_core {
     let cache = self.neighbour_cache.unwrap()
-    for node in independent {
-      post_process(graph, node, node_data, cache.view(node))
+    for position, node in independent {
+      post_process(graph, node, node_data, cache.view(position, self.timings))
     }
   }
   self.timings.mark("delete_depth")
@@ -543,10 +552,12 @@ fn Contraction::update_neighbours(
   let neighbours = []
   if self.remaining.length() > self.target_core {
     let { graph, node_data, heap, .. } = self
+    let counter = self.timings.arc_counter()
+    let mut calculations = 0L
     let cache = self.neighbour_cache
-    for node in independent {
+    for position, node in independent {
       let node_neighbours = match cache {
-        Some(cache) => cache.view(node)
+        Some(cache) => cache.view(position, self.timings)
         None => get_neighbours(graph, node)[:]
       }
       for neighbour in node_neighbours {
@@ -559,12 +570,17 @@ fn Contraction::update_neighbours(
             ) {
             neighbours.push(neighbour)
           } else {
+            calculations += 1L
             node_data.priorities[index] = simulate_priority(
-              graph, neighbour, heap, node_data,
+              graph, neighbour, heap, node_data, counter,
             )
           }
         }
       }
+    }
+    if counter is Some(count) {
+      self.timings.add_work("priority_calculations", calculations)
+      self.timings.add_work("priority_arc_relaxations", count.val)
     }
   }
   neighbours
@@ -613,9 +629,13 @@ fn run_contractions(
   })
   let process_count = @sys.spmd_worker_count(workers.min(count))
   if process_count > 1 {
-    let capacity = (count.to_int64() * 4L).max(SPMD_SHARED_BYTES.to_int64())
-    if capacity <= @int.MAX_VALUE.to_int64() {
-      let shared = Some(@sys.ForkJoinBuffer::new(1, capacity.to_int())) catch {
+    let capacity = (count.to_int64() * 4L + SPMD_HEADER_BYTES.to_int64()).max(
+      SPMD_SHARED_BYTES.to_int64(),
+    )
+    let buffer_bytes = capacity +
+      process_count.to_int64() * SPMD_WORKER_BYTES.to_int64()
+    if buffer_bytes <= @int.MAX_VALUE.to_int64() {
+      let shared = Some(@sys.ForkJoinBuffer::new(1, buffer_bytes.to_int())) catch {
         error => {
           @base.Log::new(LogWarning)
           .write(
@@ -671,7 +691,7 @@ fn run_contractions(
     } else {
       @base.Log::new(LogWarning)
       .write(
-        "SPMD shared buffer capacity \{capacity} exceeds the supported limit; using sequential contraction",
+        "SPMD shared buffer capacity \{buffer_bytes} exceeds the supported limit; using sequential contraction",
       )
       .flush()
     }

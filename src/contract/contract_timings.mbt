@@ -62,6 +62,16 @@ fn ContractTimings::add_work(
 }
 
 ///|
+// A worker accumulates locally and publishes one count per completed range.
+fn ContractTimings::arc_counter(self : ContractTimings) -> @ref.Ref[Int64]? {
+  if self.enabled {
+    Some(@ref.Ref(0L))
+  } else {
+    None
+  }
+}
+
+///|
 fn ContractTimings::report(self : ContractTimings) -> Unit {
   if self.enabled {
     let log = @base.Log::new(LogDebug)
