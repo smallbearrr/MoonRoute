@@ -6,6 +6,7 @@ import {
   "smallbearrr/moonroute/src/engine_types",
   "smallbearrr/moonroute/src/geo",
   "smallbearrr/moonroute/src/map_matching",
+  "smallbearrr/moonroute/src/mld_data",
   "smallbearrr/moonroute/src/model",
 }
 
@@ -15,10 +16,18 @@ import {
   "smallbearrr/moonroute/src/io",
 } for "test"
 
+import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/debug",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/io",
+} for "wbtest"
+
 options(
   targets: {
     "alternative_path_mld_test.mbt": [ "native" ],
     "many_to_many_native_test.mbt": [ "native" ],
+    "mld_worker_benchmark_native_wbtest.mbt": [ "native" ],
     "map_matching_test.mbt": [ "native" ],
     "offline_facade_native_test.mbt": [ "native" ],
     "route_turn_lookup_test.mbt": [ "native" ],

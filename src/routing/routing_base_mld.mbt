@@ -85,16 +85,18 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_endpoint_query_level(
 }
 
 ///|
-fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] lowest_different_level(
+fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade, P : TableProbe] lowest_different_level(
   facade : Facade,
   node : @base.NodeID,
   phantoms : ArrayView[@engine_types.PhantomNode],
+  probe : P,
   stop_at_zero~ : Bool,
 ) -> @base.LevelID {
   let partition = facade.get_multi_level_partition()
   let mut level = @base.INVALID_LEVEL_ID
   for phantom in phantoms {
     if phantom.forward_segment_id.enabled {
+      probe.count(LinearEndpoint)
       level = level.min(
         partition.get_highest_different_level(
           phantom.forward_segment_id.id,
@@ -103,6 +105,7 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] lowest_different_level(
       )
     }
     if phantom.reverse_segment_id.enabled {
+      probe.count(LinearEndpoint)
       level = level.min(
         partition.get_highest_different_level(
           phantom.reverse_segment_id.id,
@@ -118,10 +121,11 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] lowest_different_level(
 }
 
 ///|
-fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_node_query_level(
+fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade, P : TableProbe] get_node_query_level(
   facade : Facade,
   node : @base.NodeID,
   query : MLDQuery,
+  probe : P,
 ) -> @base.LevelID {
   match query {
     Endpoints({ source_phantom, target_phantom, }) =>
@@ -140,23 +144,32 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_node_query_level(
         facade,
         node,
         source_phantoms[:],
+        probe,
         stop_at_zero=true,
       ).min(
         lowest_different_level(
           facade,
           node,
           target_phantoms[:],
+          probe,
           stop_at_zero=true,
         ),
       )
     Restricted(level, _) => level
     Candidates(candidates) =>
-      lowest_different_level(facade, node, candidates, stop_at_zero=false)
+      lowest_different_level(
+        facade,
+        node,
+        candidates,
+        probe,
+        stop_at_zero=false,
+      )
     IndexedCandidates(candidates, index, indices) => {
       let mut level = lowest_different_level(
         facade,
         node,
         candidates[index][:],
+        probe,
         stop_at_zero=false,
       )
       for other in indices {
@@ -165,6 +178,7 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_node_query_level(
             facade,
             node,
             candidates[other][:],
+            probe,
             stop_at_zero=false,
           ),
         )
@@ -398,7 +412,7 @@ fn[
   let metric = @engine_datafacade.MLDAlgorithmDataFacade::get_cell_metric(
     facade,
   )
-  let level = get_node_query_level(facade, node, query)
+  let level = get_node_query_level(facade, node, query, ())
   let distance = MLDHeapData::distance(data)
 
   if level >= 1 && !MLDHeapData::from_clique_arc(data) {
@@ -739,7 +753,7 @@ fn[
       continue
     }
 
-    let level = get_node_query_level(facade, source, query)
+    let level = get_node_query_level(facade, source, query, ())
     // Both endpoints of a clique arc are in the same cell at this level.
     let cell_id = partition.get_cell(level, source)
     let sublevel = (level.to_int() - 1).to_byte()
