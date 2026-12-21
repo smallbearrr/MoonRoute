@@ -97,6 +97,29 @@ test "persistent contraction matches sequential bytes with two and eight workers
 }
 
 ///|
+test "parallel rounds rebuild and release the neighbour cache" {
+  let policy = @base.get_instance()
+  let old_level = policy.get_level()
+  let muted = policy.is_mute()
+  defer {
+    policy.set_level(old_level)
+    if muted {
+      policy.mute()
+    }
+  }
+  policy.unmute()
+  policy.set_level(LogDebug)
+  let contraction = spmd_test_contraction()
+  run_contractions([contraction], 8, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
+  assert_true(contraction.timings.rounds > 1)
+  assert_true(contraction.timings.parallel_rounds > 1)
+  // Each round builds a fresh snapshot after graph edits. The cumulative node
+  // work therefore exceeds the initial graph size on this multi-round input.
+  assert_true(contraction.timings.work.get("cache_nodes").unwrap_or(0L) > 8192L)
+  assert_true(contraction.neighbour_cache is None)
+}
+
+///|
 test "contraction resumes sequentially after a worker dies during round replay" {
   let expected = spmd_test_contraction()
   run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
@@ -129,6 +152,9 @@ test "contraction resumes sequentially after a worker dies during round replay" 
   )
   assert_true(failed)
   assert_eq(failure_reason, "worker exited or barrier aborted")
+  assert_true(worker_rounds.get_int(0) >= 1)
+  assert_true(actual.timings.rounds > 1)
+  assert_true(actual.neighbour_cache is None)
   assert_true(physical_equal(graph, actual.graph))
   assert_true(
     contraction_test_bytes(actual) == contraction_test_bytes(expected),

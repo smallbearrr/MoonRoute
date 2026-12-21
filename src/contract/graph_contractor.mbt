@@ -75,6 +75,69 @@ fn get_neighbours(
 }
 
 ///|
+// One round reads the same adjacency ranges during selection and post-processing.
+// Keep a compact snapshot so those phases do not repeatedly sort identical ranges.
+priv struct NeighbourCache {
+  index : Array[Int32]
+  ranges : Array[(Int32, Int32)]
+  nodes : Array[@base.NodeID]
+}
+
+///|
+fn NeighbourCache::new(node_count : Int32) -> NeighbourCache {
+  { index: Array::make(node_count, -1), ranges: [], nodes: [], }
+}
+
+///|
+fn NeighbourCache::ensure(
+  self : NeighbourCache,
+  graph : ContractorGraph,
+  node : @base.NodeID,
+) -> (Int32, Int32) {
+  let node_index = node.reinterpret_as_int()
+  let entry = self.index[node_index]
+  if entry >= 0 {
+    return self.ranges[entry]
+  }
+  let start = self.nodes.length()
+  self.nodes.append(get_neighbours(graph, node))
+  let end = self.nodes.length()
+  self.index[node_index] = self.ranges.length()
+  self.ranges.push((start, end))
+  (start, end)
+}
+
+///|
+fn NeighbourCache::view(
+  self : NeighbourCache,
+  node : @base.NodeID,
+) -> ArrayView[@base.NodeID] {
+  let entry = self.index[node.reinterpret_as_int()]
+  guard entry >= 0 else { return self.nodes[0:0] }
+  let (start, end) = self.ranges[entry]
+  self.nodes[start:end]
+}
+
+///|
+fn NeighbourCache::prepare(
+  self : NeighbourCache,
+  graph : ContractorGraph,
+  nodes : ArrayView[@base.NodeID],
+) -> Unit {
+  for node in nodes {
+    let (start, end) = self.ensure(graph, node)
+    // Independence checks inspect one additional hop. Populate those entries
+    // before returning so worker processes only read the cache.
+    let mut cursor = start
+    while cursor < end {
+      let hop1 = self.nodes[cursor]
+      ignore(self.ensure(graph, hop1))
+      cursor += 1
+    }
+  }
+}
+
+///|
 fn evaluate_node_priority(stats : ContractionStats, depth : Int32) -> Float {
   if stats.edges_deleted_count == 0 || stats.original_edges_deleted_count == 0 {
     Float::from_int(depth)
@@ -201,9 +264,10 @@ fn post_process(
   graph : ContractorGraph,
   node : @base.NodeID,
   node_data : ContractorNodeData,
+  neighbours : ArrayView[@base.NodeID],
 ) -> Unit {
   let depth = node_data.depths[node.to_int()] + 1
-  for neighbour in get_neighbours(graph, node) {
+  for neighbour in neighbours {
     node_data.depths[neighbour.to_int()] = node_data.depths[neighbour.to_int()].max(
       depth,
     )
@@ -217,14 +281,34 @@ fn is_node_independent(
   node : @base.NodeID,
   priorities : Array[Float],
 ) -> Bool {
+  is_node_independent_with_neighbours(
+    graph,
+    node,
+    priorities,
+    get_neighbours(graph, node)[:],
+    None,
+  )
+}
+
+///|
+fn is_node_independent_with_neighbours(
+  graph : ContractorGraph,
+  node : @base.NodeID,
+  priorities : Array[Float],
+  neighbours : ArrayView[@base.NodeID],
+  cache : NeighbourCache?,
+) -> Bool {
   let priority = priorities[node.to_int()]
-  for hop1 in get_neighbours(graph, node) {
+  for hop1 in neighbours {
     let first_priority = priorities[hop1.to_int()]
     if first_priority < priority || (first_priority == priority && hop1 < node) {
       return false
     }
-    for index in graph.begin_edges(hop1)..<graph.end_edges(hop1) {
-      let hop2 = graph.get_target(index.to_uint())
+    let hop2_neighbours = match cache {
+      Some(cache) => cache.view(hop1)
+      None => get_neighbours(graph, hop1)[:]
+    }
+    for hop2 in hop2_neighbours {
       if hop2 == node {
         continue
       }
@@ -273,6 +357,7 @@ priv struct Contraction {
   node_data : ContractorNodeData
   remaining : Array[@base.NodeID]
   mut priorities_to_update : Array[@base.NodeID]
+  mut neighbour_cache : NeighbourCache?
   mut did_parallel_round : Bool
   heap : ContractorHeap
   target_core : Int32
@@ -318,6 +403,7 @@ fn Contraction::new(
     node_data,
     remaining,
     priorities_to_update: remaining.copy(),
+    neighbour_cache: None,
     timings: ContractTimings::new(),
     did_parallel_round: false,
     heap: make_contractor_heap(),
@@ -329,6 +415,17 @@ fn Contraction::new(
     updated: 0UL,
     dropped: 0UL,
   }
+}
+
+///|
+fn Contraction::prepare_neighbours(self : Contraction) -> Unit {
+  self.timings.begin()
+  let cache = NeighbourCache::new(self.graph.get_number_of_nodes())
+  cache.prepare(self.graph, self.remaining[:])
+  self.neighbour_cache = Some(cache)
+  self.timings.add_work("cache_nodes", cache.ranges.length().to_int64())
+  self.timings.add_work("cache_edges", cache.nodes.length().to_int64())
+  self.timings.mark("neighbour_cache")
 }
 
 ///|
@@ -385,13 +482,16 @@ fn Contraction::apply_round(
   let { graph, node_data, remaining, target_core, .. } = self
   self.timings.begin()
   self.timings.rounds += 1
+  self.timings.add_work("independent_nodes", independent.length().to_int64())
+  self.timings.add_work("witness_edges", inserted.length().to_int64())
   for node in independent {
     node_data.is_core[node.to_int()] = false
   }
   remaining.retain(node => node_data.is_core[node.to_int()])
   if remaining.length() > target_core {
+    let cache = self.neighbour_cache.unwrap()
     for node in independent {
-      post_process(graph, node, node_data)
+      post_process(graph, node, node_data, cache.view(node))
     }
   }
   self.timings.mark("delete_depth")
@@ -443,8 +543,13 @@ fn Contraction::update_neighbours(
   let neighbours = []
   if self.remaining.length() > self.target_core {
     let { graph, node_data, heap, .. } = self
+    let cache = self.neighbour_cache
     for node in independent {
-      for neighbour in get_neighbours(graph, node) {
+      let node_neighbours = match cache {
+        Some(cache) => cache.view(node)
+        None => get_neighbours(graph, node)[:]
+      }
+      for neighbour in node_neighbours {
         let index = neighbour.reinterpret_as_int()
         if node_data.is_core[index] && node_data.is_contractible[index] {
           if collect_only ||
@@ -607,6 +712,7 @@ fn run_contractions_sequential(
     for index, contraction in active {
       let (independent, inserted) = results[index]
       if independent.is_empty() {
+        contraction.neighbour_cache = None
         continue
       }
       contraction.apply_round(independent, inserted)
@@ -618,10 +724,13 @@ fn run_contractions_sequential(
         contraction.timings.begin()
         let nodes = contraction.update_neighbours(independent, workers)
         contraction.timings.mark("neighbours_priority")
+        contraction.neighbour_cache = None
         if !nodes.is_empty() {
           updates.push({ contraction, nodes, })
         }
         next.push(contraction)
+      } else {
+        contraction.neighbour_cache = None
       }
     }
     update_priorities(updates, workers)
@@ -670,6 +779,7 @@ fn run_contractions_inner(
         (independent, inserted)
       }
       if independent.is_empty() {
+        contraction.neighbour_cache = None
         continue
       }
       contraction.apply_round(independent, inserted)
@@ -688,9 +798,11 @@ fn run_contractions_inner(
           collect_only=!context.failed,
         )
         contraction.timings.mark("neighbours_priority")
+        contraction.neighbour_cache = None
         contraction.priorities_to_update = nodes
         next.push(contraction)
       } else {
+        contraction.neighbour_cache = None
         contraction.priorities_to_update.clear()
       }
     }

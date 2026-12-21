@@ -7,6 +7,7 @@ priv struct ContractTimings {
   enabled : Bool
   mut start : @bench.Timestamp
   elapsed : Map[String, Double]
+  work : Map[String, Int64]
   mut rounds : Int32
   mut parallel_rounds : Int32
 }
@@ -17,6 +18,7 @@ fn ContractTimings::new() -> ContractTimings {
     enabled: @base.get_instance().get_level() == LogDebug,
     start: @bench.monotonic_clock_start(),
     elapsed: {},
+    work: {},
     rounds: 0,
     parallel_rounds: 0,
   }
@@ -49,6 +51,17 @@ fn ContractTimings::add_elapsed(
 }
 
 ///|
+fn ContractTimings::add_work(
+  self : ContractTimings,
+  stage : String,
+  amount : Int64,
+) -> Unit {
+  if self.enabled {
+    self.work[stage] = self.work.get(stage).unwrap_or(0L) + amount
+  }
+}
+
+///|
 fn ContractTimings::report(self : ContractTimings) -> Unit {
   if self.enabled {
     let log = @base.Log::new(LogDebug)
@@ -58,6 +71,9 @@ fn ContractTimings::report(self : ContractTimings) -> Unit {
     |> ignore
     for stage, ms in self.elapsed {
       log.write(" \{stage}=\{ms}") |> ignore
+    }
+    for stage, amount in self.work {
+      log.write(" work_\{stage}=\{amount}") |> ignore
     }
     log.flush()
   }

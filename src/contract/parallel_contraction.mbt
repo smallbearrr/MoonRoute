@@ -102,6 +102,10 @@ fn split_contraction_ranges(
 ///|
 fn update_priorities_serial(update : PriorityUpdate) -> Unit {
   update.contraction.timings.begin()
+  update.contraction.timings.add_work(
+    "priority_nodes",
+    update.nodes.length().to_int64(),
+  )
   let { graph, heap, node_data, .. } = update.contraction
   for node in update.nodes {
     node_data.priorities[node.reinterpret_as_int()] = simulate_priority(
@@ -152,6 +156,10 @@ fn update_priorities(
   try {
     for update in updates {
       update.contraction.timings.begin()
+      update.contraction.timings.add_work(
+        "priority_nodes",
+        update.nodes.length().to_int64(),
+      )
     }
     let output = @sys.ForkJoinBuffer::new(ranges.length(), largest * 4)
     defer (output.close() catch { _ => () })
@@ -308,9 +316,17 @@ fn contract_round_serial(
   let { graph, remaining, node_data, .. } = contraction
   let independent = []
   let inserted = []
+  contraction.prepare_neighbours()
+  let neighbours = contraction.neighbour_cache.unwrap()
   contraction.timings.begin()
   for node in remaining {
-    if is_node_independent(graph, node, node_data.priorities) {
+    if is_node_independent_with_neighbours(
+        graph,
+        node,
+        node_data.priorities,
+        neighbours.view(node),
+        Some(neighbours),
+      ) {
       independent.push(node)
     }
   }
@@ -333,10 +349,17 @@ fn select_independent_ranges(
     for index in start..<end {
       let range = ranges[index]
       let { graph, remaining, node_data, .. } = contractions[range.contraction_index]
+      let neighbours = contractions[range.contraction_index].neighbour_cache.unwrap()
       let nodes = remaining[range.start:range.end]
       let bitmap = FixedArray::make(bitmap_size(nodes.length()), b'\x00')
       for i, node in nodes {
-        if is_node_independent(graph, node, node_data.priorities) {
+        if is_node_independent_with_neighbours(
+            graph,
+            node,
+            node_data.priorities,
+            neighbours.view(node),
+            Some(neighbours),
+          ) {
           let byte = i / 8
           let bit = 1 << (i % 8)
           bitmap[byte] = (bitmap[byte].to_int() | bit).to_byte()
@@ -499,6 +522,11 @@ fn contract_rounds(
     return contractions.map(contract_round_serial)
   }
   try {
+    for index, count in counts {
+      if count > 0 {
+        contractions[index].prepare_neighbours()
+      }
+    }
     let slot_capacity = ((
         shortcut_buffer_bytes / worker_count - EDGE_RESULT_HEADER
       ) /

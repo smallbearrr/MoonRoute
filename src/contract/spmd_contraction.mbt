@@ -116,6 +116,8 @@ fn spmd_contract_round(
     let (independent, inserted) = contract_round_serial(contraction)
     (independent, inserted, true)
   } else {
+    contraction.prepare_neighbours()
+    contraction.timings.add_work("priority_nodes", priority_count.to_int64())
     let independent : Array[@base.NodeID] = []
     let inserted : Array[ContractorEdge] = []
     contraction.timings.begin()
@@ -147,9 +149,10 @@ fn spmd_contract_round(
       }
       let priority_barrier = barrier.wait()
       if worker == 0 {
+        let priority_worker_time = context.max_phase_time().to_double() / 1000.0
+        contraction.timings.add_elapsed("priority_update", priority_worker_time)
         contraction.timings.add_elapsed(
-          "priority_update",
-          context.max_phase_time().to_double() / 1000.0,
+          "priority_workers", priority_worker_time,
         )
         contraction.timings.add_elapsed(
           "spmd_sync",
@@ -158,6 +161,8 @@ fn spmd_contract_round(
       }
       if priority_barrier {
         if worker == 0 {
+          let neighbours = contraction.neighbour_cache.unwrap()
+          let priority_gather_start = @bench.monotonic_clock_start()
           for index, node in priority_nodes {
             let bits = context.shared
               .get_int(0, offset=index * 4)
@@ -166,10 +171,20 @@ fn spmd_contract_round(
               bits,
             )
           }
+          contraction.timings.add_elapsed(
+            "priority_parent",
+            @bench.monotonic_clock_end(priority_gather_start) / 1000.0,
+          )
           let selection_start = @bench.monotonic_clock_start()
           independent.append(
             contraction.remaining.filter(node => {
-              is_node_independent(graph, node, node_data.priorities)
+              is_node_independent_with_neighbours(
+                graph,
+                node,
+                node_data.priorities,
+                neighbours.view(node),
+                Some(neighbours),
+              )
             }),
           )
           contraction.timings.add_elapsed(
@@ -264,6 +279,14 @@ fn spmd_contract_round(
                 contraction.timings.add_elapsed(
                   "witness_search",
                   worker_time.max(gather_time).to_double() / 1000.0,
+                )
+                contraction.timings.add_elapsed(
+                  "witness_workers",
+                  worker_time.to_double() / 1000.0,
+                )
+                contraction.timings.add_elapsed(
+                  "witness_parent",
+                  gather_time.to_double() / 1000.0,
                 )
               }
             } else {
