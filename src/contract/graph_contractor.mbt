@@ -624,6 +624,14 @@ fn run_contractions(
       contractions, workers, edge_list_compaction_threshold,
     )
   }
+  // Independent filter contractions share one global fork budget. Running the
+  // two read-only phases as batches avoids starting a full worker team for
+  // every filter while keeping each graph's commit barrier in the parent.
+  if contractions.length() > 1 {
+    return run_contractions_batched(
+      contractions, workers, edge_list_compaction_threshold,
+    )
+  }
   let count = contractions.fold(init=0, (largest, contraction) => {
     largest.max(contraction.remaining.length())
   })
@@ -751,6 +759,78 @@ fn run_contractions_sequential(
         next.push(contraction)
       } else {
         contraction.neighbour_cache = None
+      }
+    }
+    update_priorities(updates, workers)
+    active.clear()
+    active.append(next)
+  }
+  for contraction in contractions {
+    contraction.finish(priority_time)
+  }
+}
+
+///|
+// Multi-filter production path. The scheduler in parallel_contraction.mbt
+// combines graph-local priority and witness jobs and publishes each graph only
+// after the complete batch has finished.
+fn run_contractions_batched(
+  contractions : Array[Contraction],
+  workers : Int32,
+  edge_list_compaction_threshold : UInt64,
+) -> Unit raise @base.Exception {
+  @base.Log::new(LogInfo).write("initializing node priorities...").flush()
+  let priority_timer = @bench.monotonic_clock_start()
+  update_priorities(
+    contractions.map(contraction => {
+      contraction,
+      nodes: contraction.priorities_to_update,
+    }),
+    workers,
+  )
+  let priority_time = @bench.monotonic_clock_end(priority_timer) / 1000.0
+  let active = []
+  for contraction in contractions {
+    contraction.report_plan()
+    if contraction.remaining.length() > contraction.target_core {
+      active.push(contraction)
+    }
+  }
+  while !active.is_empty() {
+    for contraction in active {
+      contraction.compact_if_needed(edge_list_compaction_threshold)
+    }
+    let results = contract_rounds(active, workers) catch {
+      // Worker failures and allocation failures are retried from the owner.
+      // No graph is edited until every result for this round is available.
+      _ => active.map(contract_round_serial)
+    }
+    let updates = []
+    let next = []
+    for index, contraction in active {
+      let (independent, inserted) = results[index]
+      if independent.is_empty() {
+        contraction.neighbour_cache = None
+        continue
+      }
+      contraction.apply_round(independent, inserted)
+      if contraction.remaining.length() > contraction.target_core {
+        contraction.timings.begin()
+        let nodes = contraction.update_neighbours(
+          independent,
+          workers,
+          collect_only=active.length() > 1,
+        )
+        contraction.timings.mark("neighbours_priority")
+        contraction.neighbour_cache = None
+        contraction.priorities_to_update = nodes
+        if !nodes.is_empty() {
+          updates.push({ contraction, nodes, })
+        }
+        next.push(contraction)
+      } else {
+        contraction.neighbour_cache = None
+        contraction.priorities_to_update.clear()
       }
     }
     update_priorities(updates, workers)
