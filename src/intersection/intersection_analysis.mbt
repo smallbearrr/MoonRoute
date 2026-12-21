@@ -84,6 +84,73 @@ pub fn is_turn_allowed(
   from : @model.IntersectionEdge,
   to : @model.IntersectionEdge,
 ) -> Bool raise @base.Exception {
+  is_turn_allowed_impl(
+    graph,
+    node_data_container,
+    restriction_map,
+    obstacle_nodes,
+    geometries,
+    turn_lanes_data,
+    from,
+    to,
+    ([] : Array[@model.IntersectionEdge])[:],
+    ([] : Array[@base.EdgeID])[:],
+  )
+}
+
+///|
+// Uses a reverse-edge table built for the current intersection. An empty table
+// keeps the original lookup path for callers that do not already have one.
+pub fn is_turn_allowed_with_reverse_edges(
+  graph : @model.NodeBasedDynamicGraph,
+  node_data_container : @model.EdgeBasedNodeDataContainer,
+  restriction_map : @restriction_graph.RestrictionMap,
+  obstacle_nodes : @osm_ext.ObstacleMap,
+  geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  turn_lanes_data : @model.TurnLanesIndexedArray,
+  from : @model.IntersectionEdge,
+  to : @model.IntersectionEdge,
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
+) -> Bool raise @base.Exception {
+  is_turn_allowed_impl(
+    graph, node_data_container, restriction_map, obstacle_nodes, geometries, turn_lanes_data,
+    from, to, outgoing_edges, reverse_edges,
+  )
+}
+
+///|
+fn reverse_edge_for(
+  graph : @model.NodeBasedDynamicGraph,
+  intersection : @base.NodeID,
+  edge : @base.EdgeID,
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
+) -> @base.EdgeID {
+  if reverse_edges.length() == 0 {
+    return @model.find_edge(graph, @model.get_target(graph, edge), intersection)
+  }
+  for index, outgoing in outgoing_edges {
+    if outgoing.edge == edge && index < reverse_edges.length() {
+      return reverse_edges[index]
+    }
+  }
+  @model.find_edge(graph, @model.get_target(graph, edge), intersection)
+}
+
+///|
+fn is_turn_allowed_impl(
+  graph : @model.NodeBasedDynamicGraph,
+  node_data_container : @model.EdgeBasedNodeDataContainer,
+  restriction_map : @restriction_graph.RestrictionMap,
+  obstacle_nodes : @osm_ext.ObstacleMap,
+  geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  turn_lanes_data : @model.TurnLanesIndexedArray,
+  from : @model.IntersectionEdge,
+  to : @model.IntersectionEdge,
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
+) -> Bool raise @base.Exception {
   if @model.get_edge_data(graph, from.edge).reversed ||
     @model.get_edge_data(graph, to.edge).reversed {
     return false
@@ -106,7 +173,9 @@ pub fn is_turn_allowed(
     let edge = edge_index.reinterpret_as_uint()
     let data = @model.get_edge_data(graph, edge)
     let target = @model.get_target(graph, edge)
-    let reverse_edge = @model.find_edge(graph, target, intersection)
+    let reverse_edge = reverse_edge_for(
+      graph, intersection, edge, outgoing_edges, reverse_edges,
+    )
     let reverse_data = @model.get_edge_data(graph, reverse_edge)
     if !data.reversed &&
       !is_restricted_to(
@@ -207,6 +276,52 @@ pub fn convert_to_intersection_view(
   outgoing_edges : ArrayView[@model.IntersectionEdge],
   merged_edges : ArrayView[@base.EdgeID],
 ) -> @model.IntersectionView raise @base.Exception {
+  convert_to_intersection_view_impl(
+    graph,
+    node_data_container,
+    restriction_map,
+    obstacle_nodes,
+    edge_geometries,
+    turn_lanes_data,
+    incoming_edge,
+    outgoing_edges,
+    merged_edges,
+    ([] : Array[@base.EdgeID])[:],
+  )
+}
+
+///|
+pub fn convert_to_intersection_view_with_reverse_edges(
+  graph : @model.NodeBasedDynamicGraph,
+  node_data_container : @model.EdgeBasedNodeDataContainer,
+  restriction_map : @restriction_graph.RestrictionMap,
+  obstacle_nodes : @osm_ext.ObstacleMap,
+  edge_geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  turn_lanes_data : @model.TurnLanesIndexedArray,
+  incoming_edge : @model.IntersectionEdge,
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  merged_edges : ArrayView[@base.EdgeID],
+  reverse_edges : ArrayView[@base.EdgeID],
+) -> @model.IntersectionView raise @base.Exception {
+  convert_to_intersection_view_impl(
+    graph, node_data_container, restriction_map, obstacle_nodes, edge_geometries,
+    turn_lanes_data, incoming_edge, outgoing_edges, merged_edges, reverse_edges,
+  )
+}
+
+///|
+fn convert_to_intersection_view_impl(
+  graph : @model.NodeBasedDynamicGraph,
+  node_data_container : @model.EdgeBasedNodeDataContainer,
+  restriction_map : @restriction_graph.RestrictionMap,
+  obstacle_nodes : @osm_ext.ObstacleMap,
+  edge_geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  turn_lanes_data : @model.TurnLanesIndexedArray,
+  incoming_edge : @model.IntersectionEdge,
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  merged_edges : ArrayView[@base.EdgeID],
+  reverse_edges : ArrayView[@base.EdgeID],
+) -> @model.IntersectionView raise @base.Exception {
   let incoming = find_edge_geometry(edge_geometries, incoming_edge.edge)
   let pending : Array[(@model.IntersectionViewData, Double)] = []
   let mut uturn : @model.IntersectionViewData = {
@@ -221,9 +336,9 @@ pub fn convert_to_intersection_view(
   for outgoing in outgoing_edges {
     let geometry = find_edge_geometry(edge_geometries, outgoing.edge)
     let merged = merged_edges.contains(outgoing.edge)
-    let allowed = is_turn_allowed(
+    let allowed = is_turn_allowed_impl(
       graph, node_data_container, restriction_map, obstacle_nodes, edge_geometries,
-      turn_lanes_data, incoming_edge, outgoing,
+      turn_lanes_data, incoming_edge, outgoing, outgoing_edges, reverse_edges,
     )
     let mut angle = @geo.angle_between(
       incoming.perceived_bearing,
