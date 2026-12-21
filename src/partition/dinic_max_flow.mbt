@@ -79,52 +79,105 @@ const INVALID_LEVEL : Level = 0xFFFFFFFF
 type LevelGraph = FixedArray[Level]
 
 ///|
-struct FlowNeighbors {
-  bits : Array[UInt64]
+type FlowEndpoint = (@base.NodeID, @base.NodeID)
+
+///|
+// A residual edge is one logical endpoint pair. Keeping the active state in a
+// map preserves the old parallel-edge merging semantics without allocating a
+// node-sized bitset for every source that is touched.
+priv struct FlowNeighbors {
+  states : Map[FlowEndpoint, Bool]
+  touched : Array[FlowEndpoint]
+  mut allocations : Int32
+  mut reset_touched : Int32
+  mut edge_checks : Int64
+  mut peak_states : Int32
 }
 
 ///|
-fn FlowNeighbors::new(node_count : Int32) -> Self {
-  { bits: Array::make((node_count + 63) / 64, 0UL), }
+fn FlowNeighbors::new() -> Self {
+  {
+    states: Map([]),
+    touched: [],
+    allocations: 0,
+    reset_touched: 0,
+    edge_checks: 0L,
+    peak_states: 0,
+  }
 }
 
 ///|
 fn FlowNeighbors::clear(self : FlowNeighbors) -> Unit {
-  for index in 0..<self.bits.length() {
-    self.bits[index] = 0UL
+  self.reset_touched += self.touched.length()
+  for endpoint in self.touched {
+    self.states.remove(endpoint)
+  }
+  self.touched.clear()
+}
+
+///|
+fn FlowNeighbors::contains(
+  self : FlowNeighbors,
+  from : @base.NodeID,
+  to : @base.NodeID,
+) -> Bool {
+  match self.states.get((from, to)) {
+    Some(active) => active
+    None => false
   }
 }
 
 ///|
-fn FlowNeighbors::contains(self : FlowNeighbors, node : @base.NodeID) -> Bool {
-  let index = node.reinterpret_as_int()
-  (self.bits[index / 64] & (1UL << (index % 64))) != 0UL
-}
-
-///|
-fn FlowNeighbors::insert(self : FlowNeighbors, node : @base.NodeID) -> Unit {
-  let index = node.reinterpret_as_int()
-  self.bits[index / 64] = self.bits[index / 64] | (1UL << (index % 64))
-}
-
-///|
-fn FlowNeighbors::remove(self : FlowNeighbors, node : @base.NodeID) -> Bool {
-  let index = node.reinterpret_as_int()
-  let mask = 1UL << (index % 64)
-  let word = index / 64
-  if (self.bits[word] & mask) == 0UL {
-    return false
+fn FlowNeighbors::insert(
+  self : FlowNeighbors,
+  from : @base.NodeID,
+  to : @base.NodeID,
+) -> Unit {
+  let endpoint : FlowEndpoint = (from, to)
+  if self.states.get(endpoint) is None {
+    self.touched.push(endpoint)
+    self.allocations += 1
+    self.peak_states = self.peak_states.max(self.touched.length())
   }
-  self.bits[word] = self.bits[word] & (0xFFFFFFFFFFFFFFFFUL ^ mask)
-  true
+  self.states[endpoint] = true
 }
 
 ///|
-type FlowEdges = FixedArray[FlowNeighbors?]
+fn FlowNeighbors::remove(
+  self : FlowNeighbors,
+  from : @base.NodeID,
+  to : @base.NodeID,
+) -> Bool {
+  let endpoint : FlowEndpoint = (from, to)
+  if self.contains(from, to) {
+    self.states[endpoint] = false
+    true
+  } else {
+    false
+  }
+}
+
+///|
+priv struct DinicMetrics {
+  allocations : Int32
+  reset_touched : Int32
+  edge_checks : Int64
+  peak_states : Int32
+}
+
+///|
+fn FlowNeighbors::metrics(self : FlowNeighbors) -> DinicMetrics {
+  {
+    allocations: self.allocations,
+    reset_touched: self.reset_touched,
+    edge_checks: self.edge_checks,
+    peak_states: self.peak_states,
+  }
+}
 
 ///|
 priv struct DinicWorkspace {
-  flow : FlowEdges
+  flow : FlowNeighbors
   levels : LevelGraph
   queue : Array[@base.NodeID]
   border_sources : Array[@base.NodeID]
@@ -136,7 +189,7 @@ priv struct DinicWorkspace {
 ///|
 fn DinicWorkspace::new(node_count : Int32) -> Self {
   {
-    flow: FixedArray::make(node_count, None),
+    flow: FlowNeighbors::new(),
     levels: FixedArray::make(node_count, INVALID_LEVEL),
     queue: [],
     border_sources: [],
@@ -192,12 +245,20 @@ fn dinic_call_with_workspace(
   sink_nodes : SourceSinkNodes,
   workspace : DinicWorkspace,
 ) -> MinCut {
-  for index in 0..<workspace.flow.length() {
-    match workspace.flow[index] {
-      Some(neighbors) => neighbors.clear()
-      None => ()
-    }
-  }
+  dinic_call_with_workspace_metrics(view, source_nodes, sink_nodes, workspace).0
+}
+
+///|
+// The test-facing variant exposes counters from the same workspace used by
+// production. This keeps instrumentation out of the public API while making
+// sparse-state and reset behavior observable in package tests.
+fn dinic_call_with_workspace_metrics(
+  view : BisectionGraphView,
+  source_nodes : SourceSinkNodes,
+  sink_nodes : SourceSinkNodes,
+  workspace : DinicWorkspace,
+) -> (MinCut, DinicMetrics) {
+  workspace.flow.clear()
   border_nodes(view, source_nodes, workspace.border_sources)
   border_nodes(view, sink_nodes, workspace.border_sinks)
   let mut flow_value = 0
@@ -218,7 +279,8 @@ fn dinic_call_with_workspace(
       for source in source_nodes.ordered {
         levels[source.reinterpret_as_int()] = 0
       }
-      return make_cut(levels, flow_value)
+      let cut = make_cut(levels, flow_value)
+      return (cut, workspace.flow.metrics())
     }
     flow_value += blocking_flow(
       workspace.flow,
@@ -268,14 +330,12 @@ fn make_cut(levels : LevelGraph, flow_value : Int32) -> MinCut {
 
 ///|
 fn edge_has_flow(
-  flow : FlowEdges,
+  flow : FlowNeighbors,
   from : @base.NodeID,
   to : @base.NodeID,
 ) -> Bool {
-  match flow[from.reinterpret_as_int()] {
-    Some(targets) => targets.contains(to)
-    None => false
-  }
+  flow.edge_checks += 1L
+  flow.contains(from, to)
 }
 
 ///|
@@ -284,7 +344,7 @@ fn compute_level_graph(
   border_sources : Array[@base.NodeID],
   source_nodes : SourceSinkNodes,
   sink_nodes : SourceSinkNodes,
-  flow : FlowEdges,
+  flow : FlowNeighbors,
   levels : LevelGraph,
   queue : Array[@base.NodeID],
 ) -> LevelGraph {
@@ -323,7 +383,7 @@ fn compute_level_graph(
 
 ///|
 fn blocking_flow(
-  flow : FlowEdges,
+  flow : FlowNeighbors,
   levels : LevelGraph,
   view : BisectionGraphView,
   source_nodes : SourceSinkNodes,
@@ -345,18 +405,10 @@ fn blocking_flow(
         let from = path[i - 1]
         let to = path[i]
         // Cancel existing flow on the reverse edge before sending flow forward.
-        if flow[to.reinterpret_as_int()] is Some(targets) &&
-          targets.remove(from) {
+        if flow.remove(to, from) {
           continue
         }
-        match flow[from.reinterpret_as_int()] {
-          Some(targets) => targets.insert(to)
-          None => {
-            let targets = FlowNeighbors::new(levels.length())
-            targets.insert(to)
-            flow[from.reinterpret_as_int()] = Some(targets)
-          }
-        }
+        flow.insert(from, to)
       }
       flow_increase += 1
     }
@@ -375,7 +427,7 @@ fn get_augmenting_path(
   levels : LevelGraph,
   sink : @base.NodeID,
   view : BisectionGraphView,
-  flow : FlowEdges,
+  flow : FlowNeighbors,
   source_nodes : SourceSinkNodes,
   path : Array[@base.NodeID],
   stack : Array[DinicSearchFrame],
