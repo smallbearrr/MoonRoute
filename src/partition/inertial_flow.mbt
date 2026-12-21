@@ -138,6 +138,9 @@ pub fn compute_inertial_flow_cut(
   } else {
     None
   }
+  // All slopes (including a serial retry) see the same immutable adjacency.
+  // The next bisection builds its own snapshot after the graph is remapped.
+  let index = DinicIndex::new(view)
   let mut parallel = false
   if shared is Some(output) {
     parallel = @sys.spmd_run(worker_count, (worker, _barrier) => {
@@ -146,7 +149,9 @@ pub fn compute_inertial_flow_cut(
       let scratch = InertialFlowScratch::new(node_count)
       for round in start..<end {
         let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
-        let cut = inertial_cut_for_slope(view, source_sink_rate, slope, scratch)
+        let cut = inertial_cut_for_slope(
+          view, index, source_sink_rate, slope, scratch,
+        )
         output.set_int(round, cut.num_nodes_source)
         output.set_int(round, cut.num_edges, offset=4)
         let flags = Array::make(node_count, b'\x00')
@@ -211,7 +216,7 @@ pub fn compute_inertial_flow_cut(
     for round in 0..<num_slopes {
       let slope = -1.0 + round.to_double() * (2.0 / num_slopes.to_double())
       let cut = inertial_cut_for_slope(
-        view, source_sink_rate, slope, sequential_scratch,
+        view, index, source_sink_rate, slope, sequential_scratch,
       )
       let bigger_side = cut.num_nodes_source.max(
         node_count - cut.num_nodes_source,
@@ -245,6 +250,7 @@ pub fn compute_inertial_flow_cut(
 ///|
 fn inertial_cut_for_slope(
   view : BisectionGraphView,
+  index : DinicIndex,
   source_sink_rate : Double,
   slope : Double,
   scratch : InertialFlowScratch,
@@ -252,5 +258,5 @@ fn inertial_cut_for_slope(
   let (sources, sinks) = inertial_flow_terminals(
     view, source_sink_rate, slope, scratch,
   )
-  dinic_call_with_workspace(view, sources, sinks, scratch.flow)
+  dinic_run(index, sources, sinks, scratch.flow, false)
 }
