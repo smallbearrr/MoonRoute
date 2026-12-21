@@ -28,6 +28,8 @@ pub struct Table {
   mut boundary : Int64
   positions : Map[TableKey, Int32]
   priv string_positions : Map[Bytes, Int32]
+  priv mut even_field : Int32
+  priv mut odd_field : Int32
   priv keys : Array[Value]
   priv values : Array[RuntimeValue]
   mut metatable : Table?
@@ -92,6 +94,8 @@ fn Table::with_capacity(array_size : Int32, hash_size : Int32) -> Table {
     boundary: 0L,
     positions: Map([], capacity=0),
     string_positions: Map([], capacity=hash_size),
+    even_field: -1,
+    odd_field: -1,
     keys: Array(capacity=hash_size),
     values: Array(capacity=hash_size),
     metatable: None,
@@ -138,6 +142,20 @@ fn Table::get_operand(self : Table, key : Value) -> RuntimeValue {
 }
 
 ///|
+// Route all slot bindings (including moves during a rebuild) through here.
+// A previous slot can still hold an equal key after its binding changes.
+fn[K : Hash + Eq] Table::bind_slot(
+  self : Table,
+  positions : Map[K, Int32],
+  hash : K,
+  slot : Int32,
+) -> Unit {
+  self.even_field = -1
+  self.odd_field = -1
+  positions.set(hash, slot)
+}
+
+///|
 fn[K : Hash + Eq] Table::set_hash(
   self : Table,
   positions : Map[K, Int32],
@@ -149,7 +167,7 @@ fn[K : Hash + Eq] Table::set_hash(
     Some(index) => self.values[index] = value
     None =>
       if !value.is_nil() {
-        positions.set(hash, self.keys.length())
+        self.bind_slot(positions, hash, self.keys.length())
         self.keys.push(key)
         self.values.push(value)
       }
@@ -244,6 +262,50 @@ fn Table::get_bytes_operand(self : Table, key : Bytes) -> RuntimeValue {
     Some(index) => self.values[index]
     None => nil_operand
   }
+}
+
+///|
+// The receiver owns both hints. Split by key length parity to avoid
+// replacing a repeatedly used field on every alternating access.
+fn Table::get_field_operand(
+  self : Table,
+  key : Bytes,
+  hashes? : @ref.Ref[Int32],
+) -> RuntimeValue {
+  // An empty proxy still goes through the caller's live metatable lookup.
+  let size = self.keys.length()
+  if size == 0 {
+    return nil_operand
+  }
+  let even = key.length() % 2 == 0
+  let slot = if even { self.even_field } else { self.odd_field }
+  if slot >= 0 &&
+    slot < size &&
+    slot < self.values.length() &&
+    self.keys[slot] is String(stored) &&
+    stored == key {
+    let value = self.values[slot]
+    if !(value is { kind: OtherOperand, fallback: Nil, .. }) {
+      return value
+    }
+  }
+  // Resolve tombstones through the index before falling back to __index.
+  if hashes is Some(counter) {
+    counter.val += 1
+  }
+  let slot = self.string_positions.get_or_default(key, -1)
+  if slot < 0 {
+    return nil_operand
+  }
+  let value = self.values[slot]
+  if !(value is { kind: OtherOperand, fallback: Nil, .. }) {
+    if even {
+      self.even_field = slot
+    } else {
+      self.odd_field = slot
+    }
+  }
+  value
 }
 
 ///|
