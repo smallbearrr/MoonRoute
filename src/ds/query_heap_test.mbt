@@ -81,6 +81,55 @@ test "random decreases preserve the original heap pop order" {
 }
 
 ///|
+test "mixed key updates and delete all preserve handles and pop order" {
+  let count = 193
+  let heap : @ds.QueryHeap[Int32, Int32, Unit] = @ds.QueryHeap::new(count)
+  let weights = []
+  for node in 0..<count {
+    let weight = (node * 37 + 11) % 101
+    weights.push(weight)
+    heap.insert(node, weight, ())
+  }
+  for node in 0..<count {
+    if node % 4 == 0 {
+      let weight = weights[node] / 3
+      weights[node] = weight
+      heap.decrease_key_at(node, weight)
+    } else if node % 5 == 0 {
+      let weight = weights[node] + 137
+      weights[node] = weight
+      let item = heap.get_heap_node(node)
+      item.weight = weight
+      heap.increase_key(item)
+    }
+    heap.check_invariants()
+  }
+  let expected = []
+  for node in 0..<count {
+    expected.push(node)
+  }
+  @base.std_sort(expected, (left, right) => {
+    weights[left] < weights[right] ||
+    (weights[left] == weights[right] && left < right)
+  })
+  for node in expected {
+    assert_eq(heap.delete_min(), node)
+    assert_true(heap.was_removed(node))
+  }
+  heap.check_invariants()
+  heap.insert(7, 3, ())
+  heap.insert(8, 2, ())
+  heap.delete_all()
+  assert_true(heap.empty())
+  assert_true(heap.was_removed(7))
+  assert_true(heap.was_removed(8))
+  heap.clear()
+  heap.clear()
+  heap.insert(9, 1, ())
+  assert_eq(heap.delete_min(), 9)
+}
+
+///|
 test "two-level storage is selectable and clears only the sparse slots" {
   let storage : @ds.TwoLevelStorage[UInt32] = @ds.TwoLevelStorage::new(100, 10)
   let heap : @ds.QueryHeap[UInt32, Int32, Unit] = @ds.QueryHeap::new_with_index_storage(
