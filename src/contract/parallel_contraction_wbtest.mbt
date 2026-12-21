@@ -220,6 +220,212 @@ fn unit_edge(id : UInt32, backward : Bool) -> ContractorEdgeData {
 }
 
 ///|
+fn cached_independence_reference(
+  node : @base.NodeID,
+  priorities : Array[Float],
+  cache : Array[Array[@base.NodeID]],
+) -> Bool {
+  let priority = priorities[node.reinterpret_as_int()]
+  for hop1 in cache[node.reinterpret_as_int()] {
+    let first_priority = priorities[hop1.reinterpret_as_int()]
+    if first_priority < priority || (first_priority == priority && hop1 < node) {
+      return false
+    }
+    for hop2 in cache[hop1.reinterpret_as_int()] {
+      if hop2 == node {
+        continue
+      }
+      let second_priority = priorities[hop2.reinterpret_as_int()]
+      if second_priority < priority ||
+        (second_priority == priority && hop2 < node) {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
+test "direct independence scan preserves ties duplicates and two-hop rejection" {
+  let edges : Array[ContractorEdge] = []
+  for (source, target) in [(0U, 1U), (0U, 1U), (1U, 2U), (2U, 2U)] {
+    edges.push({
+      source,
+      target,
+      data: unit_edge(edges.length().reinterpret_as_uint(), true),
+    })
+  }
+  let graph = ContractorGraph::from_edges(3U, edges[:])
+  let cache = Array::makei(3, i => {
+    get_neighbours(graph, i.reinterpret_as_uint())
+  })
+  assert_eq(graph.get_out_degree(0U), 2)
+  assert_false(is_node_independent(graph, 0U, [10.0F, 11.0F, 9.0F]))
+  for priorities in [[10.0F, 10.0F, 10.0F], [10.0F, 11.0F, 9.0F]] {
+    for node in 0U..<3U {
+      assert_eq(
+        is_node_independent(graph, node, priorities),
+        cached_independence_reference(node, priorities, cache),
+      )
+    }
+  }
+}
+
+///|
+test "rebuilt snapshots match sorted neighbours through nested shortcuts" {
+  let edges : Array[ContractorEdge] = []
+  for node in 0U..<16U {
+    edges.push({
+      source: node,
+      target: (node + 1U) % 16U,
+      data: unit_edge(node, false),
+    })
+  }
+  let graph = to_contractor_graph(16U, edges[:])
+  let contraction = new_round_contraction(graph)
+  update_priorities_serial({ contraction, nodes: contraction.remaining, })
+  let mut nested = false
+  while !contraction.remaining.is_empty() {
+    let cache = Array::makei(16, i => {
+      get_neighbours(graph, i.reinterpret_as_uint())
+    })
+    let priorities = contraction.node_data.priorities
+    let expected = contraction.remaining.filter(node => {
+      cached_independence_reference(node, priorities, cache)
+    })
+    let (selected, shortcuts) = contract_round_serial(contraction)
+    assert_eq(selected, expected)
+    assert_false(selected.is_empty())
+    for edge in shortcuts {
+      if edge.data.original_edges > 2U {
+        nested = true
+        assert_eq(
+          edge.data.weight.value(),
+          edge.data.original_edges.reinterpret_as_int(),
+        )
+      }
+    }
+    if selected.length() < contraction.remaining.length() {
+      let snapshot = contraction.neighbour_cache.unwrap()
+      for position, node in selected {
+        assert_eq(
+          snapshot.view(position, contraction.timings).to_owned(),
+          cache[node.reinterpret_as_int()],
+        )
+      }
+    } else {
+      assert_true(contraction.neighbour_cache is None)
+    }
+    contraction.apply_round(selected, shortcuts)
+    ignore(contraction.update_neighbours(selected, 1))
+  }
+  assert_true(nested)
+}
+
+///|
+test "witnessed targets still carry paths and skip remaining high degree work" {
+  let edges : Array[ContractorEdge] = []
+  for target in 2U..<68U {
+    if target != 3U {
+      edges.push({ source: 1U, target, data: unit_edge(target, false), })
+    }
+  }
+  edges.push({ source: 2U, target: 3U, data: unit_edge(3U, false), })
+  for source in 4U..<68U {
+    edges.push({ source, target: 68U, data: unit_edge(source, false), })
+  }
+  let graph = ContractorGraph::from_edges(69U, edges[:])
+  let heap : ContractorHeap = @ds.QueryHeap::new(69)
+  let work : Array[Int64] = []
+  // Empty limits give the original settle-all-targets search.
+  for limits in [[], [1, 2]] {
+    heap.clear()
+    heap.insert(2U, @base.invalid_edge_weight, true)
+    heap.insert(3U, @base.invalid_edge_weight, true)
+    let counter = @ref.Ref(0L)
+    search_with_counter(
+      heap,
+      graph,
+      1U,
+      Array::make(69, true),
+      { limits, remaining: 2U, },
+      FULL_SEARCH_SPACE_SIZE,
+      @base.to_alias(2),
+      0U,
+      Some(counter),
+    )
+    assert_eq(heap.get_key(2U).value(), 1)
+    assert_eq(heap.get_key(3U).value(), 2)
+    work.push(counter.val)
+  }
+  assert_eq(work, [130L, 66L])
+}
+
+///|
+test "parallel through edges use their smallest witness threshold" {
+  let edges : Array[ContractorEdge] = []
+  for
+    (source, target, weight) in [
+      (1U, 0U, 1),
+      (0U, 2U, 5),
+      (0U, 2U, 1),
+      (0U, 3U, 1),
+      (1U, 2U, 3),
+      (1U, 3U, 1),
+      (3U, 2U, 1),
+    ] {
+    let data = { ..unit_edge(0U, false), weight: @base.to_alias(weight), }
+    edges.push({ source, target, data, })
+    edges.push({
+      source: target,
+      target: source,
+      data: { ..data, forward: false, backward: true, },
+    })
+  }
+  let contraction = new_round_contraction(
+    ContractorGraph::from_edges(4U, edges[:]),
+  )
+  let shortcuts = []
+  contraction.collect_node_shortcuts(0U, shortcuts, None)
+  assert_true(shortcuts.is_empty())
+}
+
+///|
+test "contraction diagnostics count priority work and witness arc relaxations" {
+  let policy = @base.get_instance()
+  let old_level = policy.get_level()
+  let muted = policy.is_mute()
+  defer {
+    policy.set_level(old_level)
+    if muted {
+      policy.mute()
+    }
+  }
+  policy.unmute()
+  policy.set_level(LogDebug)
+
+  let edges : Array[ContractorEdge] = []
+  for (source, target) in [(0U, 1U), (1U, 2U), (2U, 0U)] {
+    edges.push({
+      source,
+      target,
+      data: unit_edge(edges.length().reinterpret_as_uint(), true),
+    })
+  }
+  let contraction = new_round_contraction(to_contractor_graph(3U, edges[:]))
+  update_priorities_serial({ contraction, nodes: contraction.remaining, })
+  ignore(contract_round_serial(contraction))
+
+  assert_eq(
+    contraction.timings.work.get("priority_calculations").unwrap_or(0L),
+    3L,
+  )
+  assert_true(
+    contraction.timings.work.get("witness_arc_relaxations").unwrap_or(0L) > 0L,
+  )
+}
+
+///|
 fn new_round_contraction(graph : ContractorGraph) -> Contraction {
   let nodes = graph.get_number_of_nodes()
   Contraction::new(

@@ -106,11 +106,19 @@ fn update_priorities_serial(update : PriorityUpdate) -> Unit {
     "priority_nodes",
     update.nodes.length().to_int64(),
   )
+  update.contraction.timings.add_work(
+    "priority_calculations",
+    update.nodes.length().to_int64(),
+  )
   let { graph, heap, node_data, .. } = update.contraction
+  let counter = update.contraction.timings.arc_counter()
   for node in update.nodes {
     node_data.priorities[node.reinterpret_as_int()] = simulate_priority(
-      graph, node, heap, node_data,
+      graph, node, heap, node_data, counter,
     )
+  }
+  if counter is Some(count) {
+    update.contraction.timings.add_work("priority_arc_relaxations", count.val)
   }
   update.contraction.timings.mark("priority_update")
 }
@@ -146,22 +154,29 @@ fn update_priorities(
     workers,
   )
   if ranges.length() <= 1 ||
-    largest.to_int64() * ranges.length().to_int64() >
-    @int.MAX_VALUE.to_int64() / 4L {
+    (largest.to_int64() * 4L + 8L) * ranges.length().to_int64() >
+    @int.MAX_VALUE.to_int64() {
     for update in updates {
       update_priorities_serial(update)
     }
     return
   }
   try {
-    for update in updates {
+    for index, update in updates {
+      if counts[index] == 0 {
+        continue
+      }
       update.contraction.timings.begin()
       update.contraction.timings.add_work(
         "priority_nodes",
         update.nodes.length().to_int64(),
       )
+      update.contraction.timings.add_work(
+        "priority_calculations",
+        update.nodes.length().to_int64(),
+      )
     }
-    let output = @sys.ForkJoinBuffer::new(ranges.length(), largest * 4)
+    let output = @sys.ForkJoinBuffer::new(ranges.length(), largest * 4 + 8)
     defer (output.close() catch { _ => () })
     @sys.fork_join(ranges.length(), output, workers=worker_count, (
       start,
@@ -172,18 +187,30 @@ fn update_priorities(
         let range = ranges[index]
         let { contraction, nodes, } = updates[range.contraction_index]
         let { graph, heap, node_data, .. } = contraction
+        let counter = contraction.timings.arc_counter()
         for i, node in nodes[range.start:range.end] {
-          let priority = simulate_priority(graph, node, heap, node_data)
+          let priority = simulate_priority(
+            graph, node, heap, node_data, counter,
+          )
           output.set_int(
             index,
             priority.reinterpret_as_uint().reinterpret_as_int(),
             offset=i * 4,
           )
         }
+        if counter is Some(count) {
+          output.set_int64(index, count.val, offset=largest * 4)
+        }
       }
     })
     for index, range in ranges {
       let { contraction, nodes, } = updates[range.contraction_index]
+      if contraction.timings.enabled {
+        contraction.timings.add_work(
+          "priority_arc_relaxations",
+          output.get_int64(index, offset=largest * 4),
+        )
+      }
       for i, node in nodes[range.start:range.end] {
         contraction.node_data.priorities[node.reinterpret_as_int()] = Float::reinterpret_from_uint(
           output.get_int(index, offset=i * 4).reinterpret_as_uint(),
@@ -193,10 +220,9 @@ fn update_priorities(
     for index, update in updates {
       if counts[index] == 0 {
         update_priorities_serial(update)
+      } else {
+        update.contraction.timings.mark("priority_update")
       }
-    }
-    for update in updates {
-      update.contraction.timings.mark("priority_update")
     }
   } catch {
     @base.Exception(_) as err => raise err
@@ -213,7 +239,8 @@ const MAX_EDGE_RESULT_BYTES : Int32 = 256 * 1024 * 1024
 const EDGE_RESULT_WIDTH : Int32 = 28
 
 ///|
-const EDGE_RESULT_HEADER : Int32 = 4
+// Edge count followed by the range's diagnostic relaxation count.
+const EDGE_RESULT_HEADER : Int32 = 12
 
 ///|
 fn bitmap_size(node_count : Int32) -> Int32 {
@@ -316,21 +343,18 @@ fn contract_round_serial(
   let { graph, remaining, node_data, .. } = contraction
   let independent = []
   let inserted = []
-  contraction.prepare_neighbours()
-  let neighbours = contraction.neighbour_cache.unwrap()
   contraction.timings.begin()
   for node in remaining {
-    if is_node_independent_with_neighbours(
-        graph,
-        node,
-        node_data.priorities,
-        neighbours.view(node),
-        Some(neighbours),
-      ) {
+    if is_node_independent(graph, node, node_data.priorities) {
       independent.push(node)
     }
   }
   contraction.timings.mark("independent_selection")
+  contraction.timings.add_work(
+    "independent_rejected",
+    (remaining.length() - independent.length()).to_int64(),
+  )
+  contraction.prepare_neighbours(independent[:])
   contraction.collect_shortcuts(independent[:], inserted)
   contraction.timings.mark("witness_search")
   (independent, inserted)
@@ -349,17 +373,10 @@ fn select_independent_ranges(
     for index in start..<end {
       let range = ranges[index]
       let { graph, remaining, node_data, .. } = contractions[range.contraction_index]
-      let neighbours = contractions[range.contraction_index].neighbour_cache.unwrap()
       let nodes = remaining[range.start:range.end]
       let bitmap = FixedArray::make(bitmap_size(nodes.length()), b'\x00')
       for i, node in nodes {
-        if is_node_independent_with_neighbours(
-            graph,
-            node,
-            node_data.priorities,
-            neighbours.view(node),
-            Some(neighbours),
-          ) {
+        if is_node_independent(graph, node, node_data.priorities) {
           let byte = i / 8
           let bit = 1 << (i % 8)
           bitmap[byte] = (bitmap[byte].to_int() | bit).to_byte()
@@ -477,16 +494,27 @@ fn collect_shortcut_batches(
       for index in begin..<end {
         let range = batch[index]
         let edges = []
-        contractions[range.contraction_index].collect_shortcuts(
-          range.nodes,
-          edges,
-        )
+        let contraction = contractions[range.contraction_index]
+        let counter = contraction.timings.arc_counter()
+        for node in range.nodes {
+          contraction.collect_node_shortcuts(node, edges, counter)
+        }
+        if counter is Some(count) {
+          output.set_int64(index, count.val, offset=4)
+        }
         write_edge_result(output, index, range.capacity, edges)
       }
     })
     // Equal endpoints keep the same order when the parent sorts the shortcuts.
     for index, range in batch {
       let (_, edges) = results[range.contraction_index]
+      let timings = contractions[range.contraction_index].timings
+      if timings.enabled {
+        timings.add_work(
+          "witness_arc_relaxations",
+          output.get_int64(index, offset=4),
+        )
+      }
       read_edge_result(output, index, edges)
     }
     continue end
@@ -522,11 +550,6 @@ fn contract_rounds(
     return contractions.map(contract_round_serial)
   }
   try {
-    for index, count in counts {
-      if count > 0 {
-        contractions[index].prepare_neighbours()
-      }
-    }
     let slot_capacity = ((
         shortcut_buffer_bytes / worker_count - EDGE_RESULT_HEADER
       ) /
@@ -553,6 +576,15 @@ fn contract_rounds(
       append_shortcut_ranges(jobs, graph_index, nodes[:], slot_capacity, node => {
         shortcut_count_bound(graph, node)
       })
+    }
+    for index, contraction in contractions {
+      if counts[index] > 0 {
+        contraction.timings.add_work(
+          "independent_rejected",
+          (contraction.remaining.length() - results[index].0.length()).to_int64(),
+        )
+        contraction.prepare_neighbours(results[index].0[:])
+      }
     }
     collect_shortcut_batches(
       contractions, jobs, results, worker_count, shortcut_buffer_bytes,
