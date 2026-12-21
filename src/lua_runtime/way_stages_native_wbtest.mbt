@@ -112,6 +112,33 @@ fn way_accesses(
 }
 
 ///|
+fn access_counts(accesses : Array[Access]) -> (Int32, Int32, Int32) {
+  let mut reads = 0
+  let mut writes = 0
+  let mut calls = 0
+  for access in accesses {
+    match access {
+      Read(_, _) => reads += 1
+      Write(_, _, _) => writes += 1
+      Call(_, _, _) => calls += 1
+    }
+  }
+  (reads, writes, calls)
+}
+
+///|
+fn call_argument_count(accesses : Array[Access]) -> Int32 {
+  let mut count = 0
+  for access in accesses {
+    match access {
+      Call(_, _, args) => count += args.length()
+      _ => ()
+    }
+  }
+  count
+}
+
+///|
 fn measure_ways(
   ctx : LuaScriptingContext,
   ways : Array[@osmium.Way],
@@ -143,6 +170,10 @@ test "single worker synthetic way decode, binding replay and profile" {
     let decode = []
     let binding = []
     let profile = []
+    let mut reads = 0
+    let mut writes = 0
+    let mut calls = 0
+    let mut parameters = 0
     for _ in 0..<5 {
       let start = @bench.monotonic_clock_start()
       let reader = @osmium.Reader::new(
@@ -159,6 +190,11 @@ test "single worker synthetic way decode, binding replay and profile" {
         assert_eq(way.id, (i + 1).to_int64())
       }
       let accesses = way_accesses(ctx, ways[0])
+      let (sample_reads, sample_writes, sample_calls) = access_counts(accesses)
+      reads = sample_reads
+      writes = sample_writes
+      calls = sample_calls
+      parameters = call_argument_count(accesses)
       let replay = @lua.Value::native("replay", (vm, args) => {
         for access in accesses {
           match access {
@@ -185,6 +221,12 @@ test "single worker synthetic way decode, binding replay and profile" {
     )
     println(
       "Estimated % decode=\{100.0 * decode[2] / total} binding replay=\{100.0 * binding[2] / total} profile remainder=\{100.0 * remainder / total}",
+    )
+    println(
+      "per way operations reads=\{reads} writes=\{writes} method_calls=\{calls} method_parameters=\{parameters} method_argument_array_materializations=0",
+    )
+    println(
+      "per way ms decode=\{decode[2] / count.to_double()} binding=\{binding[2] / count.to_double()} profile=\{profile[2] / count.to_double()}",
     )
   }
 }
