@@ -20,9 +20,18 @@ pub fn crc32(crc : UInt32, data : BytesView) -> UInt32 {
 pub fn adler32(adler : UInt32, data : BytesView) -> UInt32 {
   let mut a = adler & 0xFFFF
   let mut b = adler >> 16
-  for byte in data {
-    a = (a + byte.to_uint()) % 65521
-    b = (b + a) % 65521
+  // Even for an unreduced seed, after n bytes a <= 65535 + 255*n
+  // and b <= 65535*(n+1) + 255*n*(n+1)/2 < 2^32 for n <= 5552.
+  let mut start = 0
+  while start < data.length() {
+    let end = start + (data.length() - start).min(5552)
+    for byte in data[start:end] {
+      a += byte.to_uint()
+      b += a
+    }
+    a = a % 65521
+    b = b % 65521
+    start = end
   }
   (b << 16) | a
 }

@@ -1,3 +1,12 @@
 import {
   "moonbitlang/core/buffer",
 }
+
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/sys",
+} for "wbtest"
+
+options(
+  targets: { "pbf_native_wbtest.mbt": [ "native" ] },
+)

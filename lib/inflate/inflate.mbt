@@ -31,6 +31,22 @@ fn inflate_raw(
 ) -> (Bytes, Int32) raise InflateError {
   check_output_limit(0, max_output)
   let reader = BitReader::new(input)
+  let output = decode_blocks(reader, max_output)
+  (output, reader.consumed_bytes())
+}
+
+///|
+priv trait DeflateInput {
+  fn read_bits(Self, Int32) -> Int32 raise InflateError
+  fn lookup(Self, Huffman) -> Int32
+  fn align(Self) -> Unit
+}
+
+///|
+fn[R : DeflateInput] decode_blocks(
+  reader : R,
+  max_output : Int32?,
+) -> Bytes raise InflateError {
   let output : Array[Byte] = []
   let mut finished = false
   while !finished {
@@ -61,7 +77,7 @@ fn inflate_raw(
     }
     finished = last
   }
-  (Bytes::from_array(output), reader.consumed_bytes())
+  Bytes::from_array(output)
 }
 
 ///|
@@ -153,19 +169,25 @@ fn reverse_code(code : Int32, length : Int32) -> Int32 {
 }
 
 ///|
-fn decode_symbol(
-  reader : BitReader,
+impl DeflateInput for BitReader with fn lookup(reader, tree) {
+  let index = reader.peek_bits(9)
+  let symbol = tree.lookup_symbols[index]
+  let length = tree.lookup_lengths[index]
+  if symbol < 0 || length > reader.buffered {
+    return -1
+  }
+  reader.skip_bits(length)
+  symbol
+}
+
+///|
+fn[R : DeflateInput] decode_symbol(
+  reader : R,
   tree : Huffman,
   message : String,
 ) -> Int32 raise InflateError {
-  let available = reader.available_bits()
-  let peek_count = if available < 9 { available } else { 9 }
-  let peeked = reader.peek_bits(peek_count)
-  let index = peeked
-  let symbol = tree.lookup_symbols[index]
-  let lookup_length = tree.lookup_lengths[index]
-  if symbol >= 0 && lookup_length <= available {
-    reader.skip_bits(lookup_length)
+  let symbol = reader.lookup(tree)
+  if symbol >= 0 {
     return symbol
   }
   let mut code = 0
@@ -223,8 +245,8 @@ let distance_extra : Array[Int32] = [
 ]
 
 ///|
-fn decode_compressed_block(
-  reader : BitReader,
+fn[R : DeflateInput] decode_compressed_block(
+  reader : R,
   output : Array[Byte],
   max_output : Int32?,
   literal_tree : Huffman,
@@ -267,8 +289,8 @@ fn decode_compressed_block(
 }
 
 ///|
-fn read_dynamic_trees(
-  reader : BitReader,
+fn[R : DeflateInput] read_dynamic_trees(
+  reader : R,
 ) -> (Huffman, Huffman) raise InflateError {
   let literal_count = reader.read_bits(5) + 257
   let distance_count = reader.read_bits(5) + 1
@@ -512,87 +534,65 @@ fn skip_zero_terminated(
 ///|
 priv struct BitReader {
   data : BytesView
-  mut bit_position : Int32
+  mut next : Int32
+  mut bits : Int32
+  mut buffered : Int32
 }
 
 ///|
 fn BitReader::new(data : BytesView) -> BitReader {
-  { data, bit_position: 0, }
+  { data, next: 0, bits: 0, buffered: 0, }
 }
 
 ///|
-fn BitReader::read_bits(
-  self : BitReader,
-  count : Int32,
-) -> Int32 raise InflateError {
-  if count > self.available_bits() {
+impl DeflateInput for BitReader with fn read_bits(self, count) {
+  let value = self.peek_bits(count)
+  if count > self.buffered {
     raise InflateError("unexpected end of input")
   }
-  let mut value = 0
-  let mut remaining = count
-  let mut output_shift = 0
-  while remaining > 0 {
-    let position = self.bit_position + output_shift
-    let bit_offset = position % 8
-    let take = if remaining < 8 - bit_offset {
-      remaining
-    } else {
-      8 - bit_offset
-    }
-    let mask = (1 << take) - 1
-    let byte = self.data[position / 8].to_int()
-    value = value | (((byte >> bit_offset) & mask) << output_shift)
-    output_shift += take
-    remaining -= take
-  }
-  self.bit_position += count
+  self.skip_bits(count)
   value
 }
 
 ///|
-fn BitReader::available_bits(self : BitReader) -> Int32 {
-  self.data.length() * 8 - self.bit_position
-}
-
-///|
+// Requests are at most 16 bits. Appending two bytes to at most 15
+// pending bits keeps the sign bit clear and zero-extends short peeks.
 fn BitReader::peek_bits(self : BitReader, count : Int32) -> Int32 {
-  let mut value = 0
-  let mut remaining = if count < self.available_bits() {
-    count
-  } else {
-    self.available_bits()
-  }
-  let mut output_shift = 0
-  while remaining > 0 {
-    let position = self.bit_position + output_shift
-    let bit_offset = position % 8
-    let take = if remaining < 8 - bit_offset {
-      remaining
-    } else {
-      8 - bit_offset
+  if self.buffered < count {
+    let pos = self.next
+    let remaining = self.data.length() - pos
+    if remaining >= 2 {
+      let pair = self.data[pos].to_int() | (self.data[pos + 1].to_int() << 8)
+      self.bits = self.bits | (pair << self.buffered)
+      self.buffered += 16
+      self.next += 2
+    } else if remaining == 1 {
+      self.bits = self.bits | (self.data[pos].to_int() << self.buffered)
+      self.buffered += 8
+      self.next += 1
     }
-    let mask = (1 << take) - 1
-    let byte = self.data[position / 8].to_int()
-    value = value | (((byte >> bit_offset) & mask) << output_shift)
-    output_shift += take
-    remaining -= take
   }
-  value
+  self.bits & ((1 << count) - 1)
 }
 
 ///|
 fn BitReader::skip_bits(self : BitReader, count : Int32) -> Unit {
-  self.bit_position += count
+  self.bits = self.bits >> count
+  self.buffered -= count
 }
 
 ///|
-fn BitReader::align(self : BitReader) -> Unit {
-  self.bit_position = (self.bit_position + 7) / 8 * 8
+impl DeflateInput for BitReader with fn align(self) {
+  self.skip_bits(self.buffered % 8)
 }
+
+///|
+extend BitReader with DeflateInput::{read_bits, lookup, align}
 
 ///|
 fn BitReader::consumed_bytes(self : BitReader) -> Int32 {
-  (self.bit_position + 7) / 8
+  // Exclude whole prefetched bytes, which can belong to a wrapper trailer.
+  self.next - self.buffered / 8
 }
 
 ///|
