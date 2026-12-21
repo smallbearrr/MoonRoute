@@ -4,6 +4,8 @@ package "smallbearrr/moonroute/lib/lua/syntax"
 // Values
 pub fn chunk_display_name(String) -> String
 
+pub fn lower_function(FuncProto) -> CompiledFunction raise LoweringError
+
 pub fn parse(Bytes, String) -> Chunk raise SyntaxError
 
 pub fn parse_number(Bytes) -> Number?
@@ -11,6 +13,23 @@ pub fn parse_number(Bytes) -> Number?
 pub fn parse_text(String, String) -> Chunk raise SyntaxError
 
 // Errors
+pub(all) suberror LoweringError {
+  CapturedLocal(String)
+  CloseLocal(String)
+  ConstLocal(String)
+  VarargUse
+  MultipleAssignment
+  MultipleReturn
+  ExpandingArgument
+  ExpandingList
+  ComplexTable
+  ClosureCreation
+  GenericLoop
+  LabelOrGoto
+  ExcessiveNesting
+  InvalidTarget
+}
+
 pub suberror SyntaxError {
   SyntaxError(String)
 }
@@ -45,6 +64,16 @@ pub(all) struct Chunk {
   chunkname : String
 }
 
+pub(all) struct CompiledFunction {
+  parameter_count : Int32
+  local_count : Int32
+  register_count : Int32
+  code : FixedArray[Instruction]
+  numbers : Array[Number]
+  strings : Array[Bytes]
+  names : Array[(String, String)]
+}
+
 pub(all) enum Expr {
   Nil(Int32)
   Boolean(Bool, Int32)
@@ -73,6 +102,13 @@ pub(all) struct FuncProto {
   body : Array[Stmt]
 }
 
+pub(all) struct Instruction {
+  op : Operation
+  line : Int32
+  left_name : Int32
+  right_name : Int32
+}
+
 pub(all) enum LocalAttribute {
   Ordinary
   Const
@@ -89,6 +125,33 @@ pub(all) struct LocalInfo {
 pub(all) enum Number {
   Int(Int64)
   Float(Double)
+}
+
+pub(all) enum Operation {
+  LoadNil(Int32)
+  LoadBool(Int32, Bool)
+  LoadNumber(Int32, Int32)
+  LoadString(Int32, Int32)
+  Move(Int32, Int32)
+  GetUpvalue(Int32, Int32)
+  SetUpvalue(Int32, Int32)
+  LoadEnvironment(Int32)
+  Unary(UnaryOp, Int32)
+  Binary(BinaryOp, Int32, Int32)
+  GetField(Int32, Int32)
+  GetIndex(Int32, Int32)
+  SetField(Int32, Int32, Int32)
+  SetIndex(Int32, Int32, Int32)
+  NewTable(Int32, Int32, Int32)
+  SetList(Int32, Int32, Int32)
+  GetMethod(Int32, Int32)
+  Call(Int32, Int32, Int32)
+  Return(Int32, Int32)
+  Jump(Int32)
+  JumpFalse(Int32, Int32)
+  JumpTrue(Int32, Int32)
+  ForPrepare(Int32, Int32, Int32)
+  ForNext(Int32, Int32, Int32)
 }
 
 pub(all) enum Stmt {
