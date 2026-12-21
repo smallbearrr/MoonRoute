@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/bench",
   "smallbearrr/moonroute/lib/inflate",
   "smallbearrr/moonroute/lib/sys",
   "smallbearrr/moonroute/lib/xml",
