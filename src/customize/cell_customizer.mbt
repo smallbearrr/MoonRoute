@@ -33,6 +33,51 @@ priv struct InternalEdges {
 }
 
 ///|
+#derive(Eq)
+pub(all) struct CellSearchStats {
+  pub level : @base.LevelID
+  pub cell_id : @base.CellID
+  pub source_count : UInt32
+  pub destination_count : UInt32
+  pub visited_nodes : UInt64
+  pub scanned_edges : UInt64
+  pub relaxed_edges : UInt64
+  pub repeated_internal_edges : UInt64
+  pub searches : UInt32
+  pub shared_search : Bool
+  pub skipped_empty_destinations : Bool
+  pub elapsed_microseconds : Int64
+}
+
+///|
+priv struct ReverseArc {
+  predecessor : @base.NodeID
+  weight : Int32
+  duration : Int32
+  distance : Float
+}
+
+///|
+priv struct SearchStats {
+  mut visited_nodes : UInt64
+  mut scanned_edges : UInt64
+  mut relaxed_edges : UInt64
+  mut repeated_internal_edges : UInt64
+  first_source_by_edge : Map[@base.EdgeID, @base.NodeID]
+}
+
+///|
+fn SearchStats::new() -> SearchStats {
+  {
+    visited_nodes: 0UL,
+    scanned_edges: 0UL,
+    relaxed_edges: 0UL,
+    repeated_internal_edges: 0UL,
+    first_source_by_edge: Map([]),
+  }
+}
+
+///|
 fn InternalEdges::edge_id(self : InternalEdges, index : Int32) -> @base.EdgeID {
   if self.ids.is_empty() {
     index.reinterpret_as_uint()
@@ -152,13 +197,26 @@ fn DestinationStamps::start(
 ///|
 pub struct CellCustomizer {
   priv partition : @mld_data.MultiLevelPartition
+  priv search_stats : Array[CellSearchStats]
 }
 
 ///|
 pub fn CellCustomizer::new(
   partition : @mld_data.MultiLevelPartition,
 ) -> CellCustomizer {
-  { partition, }
+  { partition, search_stats: [], }
+}
+
+///|
+pub fn CellCustomizer::search_stats(
+  self : CellCustomizer,
+) -> Array[CellSearchStats] {
+  Array::makei(self.search_stats.length(), index => self.search_stats[index])
+}
+
+///|
+pub fn CellCustomizer::clear_search_stats(self : CellCustomizer) -> Unit {
+  self.search_stats.clear()
 }
 
 ///|
@@ -219,28 +277,288 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
   id : @base.CellID,
   node_cells : ArrayView[@base.CellID],
 ) -> Unit {
-  self.customize_rows(
-    graph,
-    heap,
-    destination_stamps,
-    cells,
-    allowed_nodes,
-    metric,
+  let timer = @bench.monotonic_clock_start()
+  let stats = SearchStats::new()
+  let source_count = cell_source_count(cells, metric, level, id)
+  let destination_count = cell_destination_count(
+    cells, metric, level, id, allowed_nodes,
+  )
+  let use_shared_reverse_search = level == 1U.to_byte() &&
+    destination_count > 0U &&
+    source_count >= 3U &&
+    destination_count == 1U &&
+    source_count > destination_count + 1U
+  let shared_reverse_search_applied = if use_shared_reverse_search {
+    self.customize_cell_reverse_level_one(
+      graph, heap, cells, allowed_nodes, metric, level, id, stats,
+    )
+  } else {
+    false
+  }
+  if !use_shared_reverse_search || !shared_reverse_search_applied {
+    self.customize_rows(
+      graph,
+      heap,
+      destination_stamps,
+      cells,
+      allowed_nodes,
+      metric,
+      level,
+      id,
+      node_cells,
+      (cell, source, _) => {
+        let weights = cell.get_out_weight(source)
+        let durations = cell.get_out_duration(source)
+        let distances = cell.get_out_distance(source)
+        for index, destination in cell.get_destination_nodes() {
+          let (weight, duration, distance) = cell_values(heap, destination)
+          weights[index] = weight
+          durations[index] = duration
+          distances[index] = distance
+        }
+      },
+      stats=Some(stats),
+    )
+  }
+  self.search_stats.push({
     level,
-    id,
-    node_cells,
-    (cell, source, _) => {
+    cell_id: id,
+    source_count,
+    destination_count,
+    visited_nodes: stats.visited_nodes,
+    scanned_edges: stats.scanned_edges,
+    relaxed_edges: stats.relaxed_edges,
+    repeated_internal_edges: stats.repeated_internal_edges,
+    searches: if shared_reverse_search_applied {
+      destination_count
+    } else {
+      source_count
+    },
+    shared_search: shared_reverse_search_applied,
+    skipped_empty_destinations: destination_count == 0U,
+    elapsed_microseconds: @bench.monotonic_clock_end(timer).to_int64(),
+  })
+}
+
+///|
+fn cell_source_count(
+  cells : @mld_data.CellStorage,
+  metric : @mld_data.CellMetric,
+  level : @base.LevelID,
+  id : @base.CellID,
+) -> UInt32 {
+  cells.get_cell(metric, level, id).get_number_of_source_nodes()
+}
+
+///|
+fn cell_destination_count(
+  cells : @mld_data.CellStorage,
+  metric : @mld_data.CellMetric,
+  level : @base.LevelID,
+  id : @base.CellID,
+  allowed_nodes : ArrayView[Bool],
+) -> UInt32 {
+  let destinations = cells.get_cell(metric, level, id).get_destination_nodes()
+  let mut count = 0U
+  for destination in destinations {
+    if allowed_nodes[destination.reinterpret_as_int()] {
+      count += 1U
+    }
+  }
+  count
+}
+
+///|
+fn[Weight : CellHeapWeight] reverse_relax_target(
+  heap : CellHeap[Weight],
+  paths : Array[Array[Float]?],
+  target : @base.NodeID,
+  weight : Int32,
+  duration : Int32,
+  path : Array[Float],
+) -> Unit {
+  let mut distance = 0.0F
+  for part in path {
+    distance += part
+  }
+  let slot = heap.index_if_was_inserted(target)
+  if slot == @ds.INVALID_HANDLE {
+    heap.insert(target, Weight::from_int(weight), {
+      from_clique: false,
+      duration,
+      distance,
+    })
+    paths[target.reinterpret_as_int()] = Some(path)
+    return
+  }
+  let previous_weight = heap.weight_at(slot).to_int()
+  if weight > previous_weight {
+    return
+  }
+  if weight == previous_weight {
+    let previous = heap.data_at(slot)
+    if duration > previous.duration ||
+      (
+        duration == previous.duration &&
+        distance.compare(previous.distance) >= 0
+      ) {
+      return
+    }
+  }
+  heap.decrease_key_at(slot, Weight::from_int(weight))
+  heap.set_data_at(slot, { from_clique: false, duration, distance, })
+  paths[target.reinterpret_as_int()] = Some(path)
+}
+
+///|
+fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_reverse_level_one(
+  self : CellCustomizer,
+  graph : Graph,
+  heap : CellHeap[Weight],
+  cells : @mld_data.CellStorage,
+  allowed_nodes : ArrayView[Bool],
+  metric : @mld_data.CellMetric,
+  level : @base.LevelID,
+  id : @base.CellID,
+  stats : SearchStats,
+) -> Bool {
+  let cell = cells.get_cell(metric, level, id)
+  let node_count = graph.number_of_nodes()
+  let incoming : Array[Array[ReverseArc]] = Array::makei(node_count, _ => [])
+  let seen = FixedArray::make(node_count, false)
+  let queue : Array[@base.NodeID] = []
+  for source in cell.get_source_nodes() {
+    if allowed_nodes[source.reinterpret_as_int()] &&
+      !seen[source.reinterpret_as_int()] {
+      seen[source.reinterpret_as_int()] = true
+      queue.push(source)
+    }
+  }
+  let mut queue_position = 0
+  while queue_position < queue.length() {
+    let node = queue[queue_position]
+    queue_position += 1
+    let mut forward_edge_count = 0
+    let edges = graph.internal_edges(level, node)
+    for index in edges.start..<edges.end {
+      let edge = edges.edge_id(index)
+      stats.scanned_edges += 1UL
+      let target = graph.target(edge)
+      if !allowed_nodes[target.reinterpret_as_int()] {
+        continue
+      }
+      let edge_data = graph.edge_data(edge)
+      if !edge_data.forward {
+        continue
+      }
+      forward_edge_count += 1
+      if forward_edge_count > 1 {
+        stats.visited_nodes = 0UL
+        stats.scanned_edges = 0UL
+        stats.relaxed_edges = 0UL
+        stats.repeated_internal_edges = 0UL
+        return false
+      }
+      incoming[target.reinterpret_as_int()].push({
+        predecessor: node,
+        weight: edge_data.weight.value(),
+        duration: edge_data.duration.value(),
+        distance: edge_data.distance.value(),
+      })
+      if !seen[target.reinterpret_as_int()] {
+        seen[target.reinterpret_as_int()] = true
+        queue.push(target)
+      }
+    }
+  }
+
+  let mut allowed_source_count = 0
+  let source_flags = FixedArray::make(node_count, false)
+  for source in cell.get_source_nodes() {
+    if allowed_nodes[source.reinterpret_as_int()] {
+      allowed_source_count += 1
+      source_flags[source.reinterpret_as_int()] = true
       let weights = cell.get_out_weight(source)
       let durations = cell.get_out_duration(source)
       let distances = cell.get_out_distance(source)
-      for index, destination in cell.get_destination_nodes() {
-        let (weight, duration, distance) = cell_values(heap, destination)
-        weights[index] = weight
-        durations[index] = duration
-        distances[index] = distance
+      for index in 0..<weights.size() {
+        weights[index] = @base.invalid_edge_weight
+        durations[index] = @base.maximal_edge_duration
+        distances[index] = @base.invalid_edge_distance
       }
-    },
-  )
+    }
+  }
+  if allowed_source_count == 0 {
+    return true
+  }
+
+  let source_stamps = FixedArray::make(node_count, 0U)
+  let mut source_stamp = 0U
+  for destination_index, destination in cell.get_destination_nodes() {
+    if !allowed_nodes[destination.reinterpret_as_int()] {
+      continue
+    }
+    source_stamp += 1U
+    let mut remaining = allowed_source_count
+    let paths : Array[Array[Float]?] = Array::make(node_count, None)
+    heap.clear()
+    heap.insert(destination, Weight::from_int(0), {
+      from_clique: false,
+      duration: 0,
+      distance: 0.0,
+    })
+    paths[destination.reinterpret_as_int()] = Some([])
+    while !heap.empty() && remaining > 0 {
+      let slot = heap.delete_min_index()
+      let node = heap.node_at(slot)
+      let node_index = node.reinterpret_as_int()
+      let weight = heap.weight_at(slot).to_int()
+      let data = heap.data_at(slot)
+      let current_path = paths[node_index].unwrap_or([])
+      stats.visited_nodes += 1UL
+      if source_flags[node_index] && source_stamps[node_index] != source_stamp {
+        source_stamps[node_index] = source_stamp
+        remaining -= 1
+      }
+      if remaining == 0 {
+        continue
+      }
+      for arc in incoming[node_index] {
+        stats.scanned_edges += 1UL
+        stats.relaxed_edges += 1UL
+        let next_path : Array[Float] = [arc.distance]
+        for part in current_path {
+          next_path.push(part)
+        }
+        reverse_relax_target(
+          heap,
+          paths,
+          arc.predecessor,
+          weight + arc.weight,
+          data.duration + arc.duration,
+          next_path,
+        )
+      }
+    }
+    for source in cell.get_source_nodes() {
+      if !allowed_nodes[source.reinterpret_as_int()] {
+        continue
+      }
+      let weights = cell.get_out_weight(source)
+      let durations = cell.get_out_duration(source)
+      let distances = cell.get_out_distance(source)
+      let slot = heap.index_if_was_inserted(source)
+      if slot != @ds.INVALID_HANDLE {
+        let data = heap.data_at(slot)
+        weights[destination_index] = @base.to_alias(
+          heap.weight_at(slot).to_int(),
+        )
+        durations[destination_index] = @base.to_alias(data.duration)
+        distances[destination_index] = @base.to_alias(data.distance)
+      }
+    }
+  }
+  true
 }
 
 ///|
@@ -256,6 +574,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
   id : @base.CellID,
   node_cells : ArrayView[@base.CellID],
   write_row : (@mld_data.Cell, @base.NodeID, Int32) -> Unit raise?,
+  stats~ : SearchStats? = None,
 ) -> Unit raise? {
   let cell = cells.get_cell(metric, level, id)
   let destinations = cell.get_destination_nodes()
@@ -263,6 +582,15 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
   // slot is settled at most once per search, so each match reduces remaining.
   let destination_count = destination_stamps.start(destinations, allowed_nodes)
   let stamp = destination_stamps.stamp
+  if destination_count == 0 {
+    for row, source in cell.get_source_nodes() {
+      if allowed_nodes[source.reinterpret_as_int()] {
+        heap.clear()
+        write_row(cell, source, row)
+      }
+    }
+    return
+  }
   for row, source in cell.get_source_nodes() {
     if !allowed_nodes[source.reinterpret_as_int()] {
       continue
@@ -279,12 +607,35 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
       let node = heap.node_at(slot)
       let weight = heap.weight_at(slot).to_int()
       let data = heap.data_at(slot)
-      self.relax_node(
-        graph, cells, allowed_nodes, metric, heap, level, node, weight, data, node_cells,
-      )
       let index = node.reinterpret_as_int()
-      if destination_stamps.stamps[index] == stamp {
+      let is_destination = destination_stamps.stamps[index] == stamp
+      match stats {
+        Some(stats) => stats.visited_nodes += 1UL
+        None => ()
+      }
+      // Once the final destination is settled, no outgoing edge can affect
+      // the matrix row. This keeps the settled-target exit exact while
+      // avoiding the final adjacency scan.
+      if is_destination && remaining == 1 {
         remaining -= 1
+      } else {
+        self.relax_node(
+          graph,
+          cells,
+          allowed_nodes,
+          metric,
+          heap,
+          level,
+          node,
+          weight,
+          data,
+          node_cells,
+          source,
+          stats~,
+        )
+        if is_destination {
+          remaining -= 1
+        }
       }
     }
     write_row(cell, source, row)
@@ -335,6 +686,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_cells(
   allowed_nodes : ArrayView[Bool],
   metric : @mld_data.CellMetric,
 ) -> Unit {
+  self.clear_search_stats()
   let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
   let destination_stamps = DestinationStamps::new(allowed_nodes.length())
   for level in 1..<self.partition.get_number_of_levels().to_int() {
@@ -398,6 +750,8 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
   weight : Int32,
   data : HeapData,
   node_cells : ArrayView[@base.CellID],
+  source : @base.NodeID,
+  stats~ : SearchStats? = None,
 ) -> Unit {
   let first_level = level == 1U.to_byte()
   let sublevel = level - 1U.to_byte()
@@ -427,12 +781,29 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
           data.distance + subcell_distances[index].value(),
           from_clique=true,
         )
+        match stats {
+          Some(stats) => stats.relaxed_edges += 1UL
+          None => ()
+        }
       }
     }
   }
   let edges = graph.internal_edges(level, node)
   for index in edges.start..<edges.end {
     let edge = edges.edge_id(index)
+    match stats {
+      Some(stats) => {
+        stats.scanned_edges += 1UL
+        match stats.first_source_by_edge.get(edge) {
+          Some(first_source) =>
+            if first_source != source {
+              stats.repeated_internal_edges += 1UL
+            }
+          None => stats.first_source_by_edge[edge] = source
+        }
+      }
+      None => ()
+    }
     let target = graph.target(edge)
     if !allowed_nodes[target.reinterpret_as_int()] {
       continue
@@ -448,6 +819,10 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
         data.distance + edge_data.distance.value(),
         from_clique=false,
       )
+      match stats {
+        Some(stats) => stats.relaxed_edges += 1UL
+        None => ()
+      }
     }
   }
 }

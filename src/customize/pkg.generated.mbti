@@ -17,9 +17,27 @@ import {
 pub struct CellCustomizer {
   // private fields
 }
+pub fn CellCustomizer::clear_search_stats(Self) -> Unit
 pub fn[Graph : CustomizerGraph] CellCustomizer::customize(Self, Graph, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData], @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl, Byte, UInt32) -> Unit
 pub fn[Graph : CustomizerGraph] CellCustomizer::customize_all(Self, Graph, @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl) -> Unit
 pub fn CellCustomizer::new(@mld_data.MultiLevelPartitionImpl) -> Self
+pub fn CellCustomizer::search_stats(Self) -> Array[CellSearchStats]
+
+#derive(Eq)
+pub(all) struct CellSearchStats {
+  level : Byte
+  cell_id : UInt32
+  source_count : UInt32
+  destination_count : UInt32
+  visited_nodes : UInt64
+  scanned_edges : UInt64
+  relaxed_edges : UInt64
+  repeated_internal_edges : UInt64
+  searches : UInt32
+  shared_search : Bool
+  skipped_empty_destinations : Bool
+  elapsed_microseconds : Int64
+}
 
 pub(all) struct CustomizationConfig {
   mut base_path : String
