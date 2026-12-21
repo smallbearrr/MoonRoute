@@ -44,39 +44,154 @@ pub fn find_segregated_nodes(
   factory : @ebg.NodeBasedGraphFactory,
   names : @model.StringTable,
 ) -> @hashset.HashSet[@base.EdgeID] raise @base.Exception {
-  let graph = factory.get_graph()
-  let annotations = factory.get_annotation_data()
-  let coordinates = factory.get_coordinates()
-  let extractor = @intersection.CoordinateExtractor::new(
-    graph,
+  find_segregated_nodes_in_graph(
+    factory.get_graph(),
+    factory.get_annotation_data(),
+    factory.get_coordinates(),
     factory.get_compressed_edges(),
-    coordinates,
+    names,
   )
+}
+
+///|
+// Optional work counts for differential measurements. The extractor passes None.
+priv struct SegregatedStats {
+  mut edges : Int32
+  mut long_edges : Int32
+  mut flagged : Int32
+  mut no_inbound : Int32
+  mut no_outbound : Int32
+  mut geometry_arrays : Int32
+  mut segments : Int32
+  mut neighbor_lists : Int32
+  mut neighbors : Int32
+  mut sorts : Int32
+  mut name_ids : Int32
+  mut names : Int32
+  mut angles : Int32
+  mut close_lookups : Int32
+}
+
+///|
+// Follow the forward geometry in order, omitting consecutive duplicate
+// coordinates. Visit the entire bucket even on long or circular roads so
+// invalid points and distance computations retain their bounds checks.
+fn segregated_edge_length(
+  coordinates : Array[@geo.Coordinate],
+  geometries : @model.CompressedEdgeContainer,
+  source : @base.NodeID,
+  edge : @base.EdgeID,
+  target : @base.NodeID,
+  stats : SegregatedStats?,
+) -> Double raise @base.Exception {
+  let mut previous = coordinates[source.reinterpret_as_int()]
+  if !geometries.has_entry_for_id(edge) {
+    if stats is Some(s) {
+      s.segments += 1
+    }
+    return @geo.great_circle_distance(
+      previous,
+      coordinates[target.reinterpret_as_int()],
+    )
+  }
+  let mut length = 0.0
+  for segment in geometries.get_bucket_reference(edge) {
+    let point = coordinates[segment.node_id.reinterpret_as_int()]
+    if point != previous {
+      length += @geo.great_circle_distance(previous, point)
+      if stats is Some(s) {
+        s.segments += 1
+      }
+      previous = point
+    }
+  }
+  length
+}
+
+///|
+fn find_segregated_nodes_in_graph(
+  graph : @model.NodeBasedDynamicGraph,
+  annotations : Array[@model.NodeBasedEdgeAnnotation],
+  coordinates : Array[@geo.Coordinate],
+  geometries : @model.CompressedEdgeContainer,
+  names : @model.StringTable,
+  stats? : SegregatedStats,
+) -> @hashset.HashSet[@base.EdgeID] raise @base.Exception {
+  let extractor = @intersection.CoordinateExtractor::new(
+    graph, geometries, coordinates,
+  )
+  let close_point = fn(
+    junction : @base.NodeID,
+    edge : @base.EdgeID,
+    target : @base.NodeID,
+    cache : Map[@base.EdgeID, @geo.Coordinate],
+  ) -> @geo.Coordinate raise @base.Exception {
+    if edge != @base.SPECIAL_EDGEID {
+      if cache.get(edge) is Some(point) {
+        return point
+      }
+    }
+    let point = extractor.get_coordinate_close_to_turn(
+      junction, edge, false, target,
+    )
+    if stats is Some(s) {
+      s.close_lookups += 1
+    }
+    if edge != @base.SPECIAL_EDGEID {
+      cache[edge] = point
+    }
+    point
+  }
   let get_angle = fn(
     from_node : @base.NodeID,
     from_edge : @base.EdgeID,
     to_edge : @base.EdgeID,
+    cache : Map[@base.EdgeID, @geo.Coordinate],
   ) -> Double raise @base.Exception {
     let junction = @model.get_target(graph, from_edge)
     let reverse_edge = @model.find_edge(graph, junction, from_node)
     let to_node = @model.get_target(graph, to_edge)
-    let after = extractor.get_coordinate_close_to_turn(
-      junction, to_edge, false, to_node,
-    )
-    let before = extractor.get_coordinate_close_to_turn(
-      junction, reverse_edge, false, from_node,
-    )
+    let after = close_point(junction, to_edge, to_node, cache)
+    let before = close_point(junction, reverse_edge, from_node, cache)
+    if stats is Some(s) {
+      s.angles += 1
+    }
     @geo.compute_angle(
       before,
       coordinates[junction.reinterpret_as_int()],
       after,
     )
   }
-  // Resolve the name while collecting edge information for each candidate.
-  let lookup_name = fn(data : @model.NodeBasedEdgeData) {
-    let name_id = annotations[data.annotation_data.reinterpret_as_int()].string_view_id
-    // The name ID is expected to be valid.
-    ignore(names.get_name_for_id(name_id))
+  // Preserve annotation indexing and first name resolution in traversal
+  // order, including reversed neighbors on rejected edges. The immutable
+  // table defines INVALID_STRINGVIEWID as the empty string.
+  let lookup_name = fn(
+    data : @model.NodeBasedEdgeData,
+    seen : Map[@base.StringViewID, Bool],
+  ) {
+    let id = annotations[data.annotation_data.reinterpret_as_int()].string_view_id
+    if stats is Some(s) {
+      s.name_ids += 1
+    }
+    if !seen.contains(id) {
+      ignore(names.get_name_for_id(id))
+      seen[id] = true
+      if stats is Some(s) {
+        s.names += 1
+      }
+    }
+  }
+  let check_names = fn(
+    node : @base.NodeID,
+    opposite : @base.NodeID,
+    seen : Map[@base.StringViewID, Bool],
+  ) {
+    for index in @model.begin_edges(graph, node)..<@model.end_edges(graph, node) {
+      let edge = index.reinterpret_as_uint()
+      if @model.get_target(graph, edge) != opposite {
+        lookup_name(@model.get_edge_data(graph, edge), seen)
+      }
+    }
   }
   let collect_neighbors = fn(node : @base.NodeID, opposite : @base.NodeID) {
     let neighbors : Array[(@base.NodeID, @base.EdgeID)] = []
@@ -84,9 +199,19 @@ pub fn find_segregated_nodes(
       let edge = index.reinterpret_as_uint()
       let target = @model.get_target(graph, edge)
       if target != opposite {
-        lookup_name(@model.get_edge_data(graph, edge))
         neighbors.push((target, edge))
       }
+    }
+    if stats is Some(s) {
+      s.neighbor_lists += 1
+      s.neighbors += neighbors.length()
+    }
+    if neighbors.length() < 2 {
+      return neighbors
+    }
+    // Filter before sorting. Equal targets can be reordered by sort_by.
+    if stats is Some(s) {
+      s.sorts += 1
     }
     neighbors.sort_by((left, right) => left.0.compare(right.0))
     let mut previous = None
@@ -112,53 +237,71 @@ pub fn find_segregated_nodes(
         continue
       }
       let target = @model.get_target(graph, edge)
-      let geometry = extractor.get_coordinates_along_road(
-        source, edge, false, target,
+      let length = segregated_edge_length(
+        coordinates, geometries, source, edge, target, stats,
       )
-      let length = @geo.get_length(geometry[:], @geo.great_circle_distance)
-      let source_neighbors = collect_neighbors(source, target)
-      let target_neighbors = collect_neighbors(target, source)
-      lookup_name(data)
-      if length > INTERNAL_LENGTH_MAX ||
-        data.flags.roundabout ||
-        data.flags.circular {
+      if stats is Some(s) {
+        s.edges += 1
+      }
+      let seen_names : Map[@base.StringViewID, Bool] = Map([])
+      check_names(source, target, seen_names)
+      check_names(target, source, seen_names)
+      lookup_name(data, seen_names)
+      if length > INTERNAL_LENGTH_MAX {
+        if stats is Some(s) {
+          s.long_edges += 1
+        }
+        continue
+      }
+      if data.flags.roundabout || data.flags.circular {
+        if stats is Some(s) {
+          s.flagged += 1
+        }
         continue
       }
 
+      let close_points : Map[@base.EdgeID, @geo.Coordinate] = Map([])
+
       let mut oneway_inbound = false
       let incoming_turns = @sorted_set.SortedSet([])
-      for neighbor in source_neighbors {
+      for neighbor in collect_neighbors(source, target) {
         let from_node = neighbor.0
         let inbound = @model.find_edge(graph, from_node, source)
         let inbound_data = @model.get_edge_data(graph, inbound)
         if inbound_data.reversed {
           continue
         }
-        let angle = get_angle(from_node, inbound, edge)
+        let angle = get_angle(from_node, inbound, edge, close_points)
         incoming_turns.insert(@model.getTurnDirection(angle))
         if is_oneway_crossing_turn(inbound_data.flags, angle) {
           oneway_inbound = true
         }
       }
       if !oneway_inbound {
+        if stats is Some(s) {
+          s.no_inbound += 1
+        }
         continue
       }
 
       let mut oneway_outbound = false
       let outgoing_turns = @sorted_set.SortedSet([])
-      for neighbor in target_neighbors {
+      for neighbor in collect_neighbors(target, source) {
         let outbound = neighbor.1
         let outbound_data = @model.get_edge_data(graph, outbound)
         if outbound_data.reversed {
           continue
         }
-        let angle = get_angle(source, edge, outbound)
+        let angle = get_angle(source, edge, outbound, close_points)
         outgoing_turns.insert(@model.getTurnDirection(angle))
         if is_oneway_crossing_turn(outbound_data.flags, angle) {
           oneway_outbound = true
         }
       }
       if !oneway_outbound {
+        if stats is Some(s) {
+          s.no_outbound += 1
+        }
         continue
       }
 
