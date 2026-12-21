@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/ref",
   "moonbitlang/core/math",
   "smallbearrr/moonroute/lib/flatbuffers",
   "smallbearrr/moonroute/lib/flatbuffers/fbresult",
@@ -11,3 +12,14 @@ import {
   "smallbearrr/moonroute/src/map_matching",
   "smallbearrr/moonroute/src/model",
 }
+
+import {
+  "moonbitlang/core/bench",
+  "moonbitlang/core/buffer",
+  "moonbitlang/core/compress/zlib",
+  "moonbitlang/core/encoding/base64",
+} for "wbtest"
+
+options(
+  "allow-experimental-packages": [ "moonbitlang/core/compress/zlib" ],
+)

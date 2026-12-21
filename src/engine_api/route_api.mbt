@@ -7,6 +7,45 @@ pub struct RouteAPI {
 }
 
 ///|
+priv struct RouteResponseMetrics {
+  mut overview_assemblies : Int32
+  mut geometry_encodings : Int32
+  mut json_geometry_builds : Int32
+  mut geojson_vectors : Int32
+}
+
+///|
+let route_response_metrics : @ref.Ref[RouteResponseMetrics?] = @ref.Ref(None)
+
+///|
+fn note_overview_assembly() -> Unit {
+  if route_response_metrics.val is Some(metrics) {
+    metrics.overview_assemblies += 1
+  }
+}
+
+///|
+fn note_geometry_encoding() -> Unit {
+  if route_response_metrics.val is Some(metrics) {
+    metrics.geometry_encodings += 1
+  }
+}
+
+///|
+fn note_json_geometry_build() -> Unit {
+  if route_response_metrics.val is Some(metrics) {
+    metrics.json_geometry_builds += 1
+  }
+}
+
+///|
+fn note_geojson_vector() -> Unit {
+  if route_response_metrics.val is Some(metrics) {
+    metrics.geojson_vectors += 1
+  }
+}
+
+///|
 pub fn RouteAPI::new(
   facade : &@engine_datafacade.BaseDataFacade,
   parameters : RouteParameters,
@@ -129,15 +168,17 @@ pub fn RouteAPI::make_fb_response(
         self.base.facade.get_weight_name(),
       )
       let legs_vector = builder.create_vector_offsets(leg_offsets)
-      let route_geometry = match self.make_overview(geometries[:]) {
-        Some(_) => {
+      let route_geometry : (Bool, @flatbuffers.Offset)? = match
+        self.parameters.overview {
+        OverviewType::False | OverviewType::ByLegs => None
+        OverviewType::Full | OverviewType::Simplified => {
+          note_overview_assembly()
           let overview = @engine_guidance.assembleOverview(
             geometries[:],
             self.parameters.overview == OverviewType::Simplified,
           )
           Some(self.flatbuffer_geometry(builder, overview[:]))
         }
-        None => None
       }
       let route_builder = @fbresult.RouteObjectBuilder::new(builder)
       route_builder.add_distance(Float::from_double(assembled.distance))
@@ -528,10 +569,18 @@ fn RouteAPI::flatbuffer_geometry(
   builder : @flatbuffers.Builder,
   coordinates : ArrayView[@geo.Coordinate],
 ) -> (Bool, @flatbuffers.Offset) {
-  let as_json = self.make_geometry(coordinates)
-  match as_json {
-    String(encoded) => (true, builder.create_string(encoded.value))
-    _ => {
+  note_geometry_encoding()
+  match self.parameters.geometries {
+    GeometriesType::Polyline => {
+      let encoded = make_polyline(coordinates)
+      (true, builder.create_string(encoded.value))
+    }
+    GeometriesType::Polyline6 => {
+      let encoded = make_polyline(coordinates, precision=1000000U)
+      (true, builder.create_string(encoded.value))
+    }
+    GeometriesType::GeoJSON => {
+      note_geojson_vector()
       let positions = coordinates.map(coordinate => {
         let floating = @geo.FloatCoordinate::from_coordinate(coordinate)
         @fbresult.Position::{
@@ -718,6 +767,7 @@ fn RouteAPI::make_geometry(
   self : RouteAPI,
   coordinates : ArrayView[@geo.Coordinate],
 ) -> @json.Value {
+  note_json_geometry_build()
   match self.parameters.geometries {
     GeometriesType::GeoJSON =>
       @json.Value::Object(make_geojson_geometry(coordinates))
