@@ -10,6 +10,7 @@ priv struct ContractTimings {
   work : Map[String, Int64]
   mut rounds : Int32
   mut parallel_rounds : Int32
+  sample : @ref.Ref[((String, Int32, Int32, Int64, Int64) -> Unit)?]
 }
 
 ///|
@@ -21,6 +22,7 @@ fn ContractTimings::new() -> ContractTimings {
     work: {},
     rounds: 0,
     parallel_rounds: 0,
+    sample: @ref.Ref(None),
   }
 }
 

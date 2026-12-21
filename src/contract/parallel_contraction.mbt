@@ -101,6 +101,7 @@ fn split_contraction_ranges(
 
 ///|
 fn update_priorities_serial(update : PriorityUpdate) -> Unit {
+  let serial_start = @bench.monotonic_clock_start()
   update.contraction.timings.begin()
   update.contraction.timings.add_work(
     "priority_nodes",
@@ -121,6 +122,19 @@ fn update_priorities_serial(update : PriorityUpdate) -> Unit {
     update.contraction.timings.add_work("priority_arc_relaxations", count.val)
   }
   update.contraction.timings.mark("priority_update")
+  if update.contraction.timings.sample.val is Some(sample) {
+    let arcs = match counter {
+      Some(count) => count.val
+      None => 0L
+    }
+    sample(
+      "serial-P",
+      0,
+      update.nodes.length(),
+      arcs,
+      @bench.monotonic_clock_end(serial_start).to_int64(),
+    )
+  }
 }
 
 ///|
@@ -355,7 +369,21 @@ fn contract_round_serial(
     (remaining.length() - independent.length()).to_int64(),
   )
   contraction.prepare_neighbours(independent[:])
+  let start = @bench.monotonic_clock_start()
+  let arcs = contraction.timings.work
+    .get("witness_arc_relaxations")
+    .unwrap_or(0L)
   contraction.collect_shortcuts(independent[:], inserted)
+  if contraction.timings.sample.val is Some(sample) {
+    sample(
+      "serial-W",
+      0,
+      independent.length(),
+      contraction.timings.work.get("witness_arc_relaxations").unwrap_or(0L) -
+      arcs,
+      @bench.monotonic_clock_end(start).to_int64(),
+    )
+  }
   contraction.timings.mark("witness_search")
   (independent, inserted)
 }
@@ -418,8 +446,21 @@ fn shortcut_count_bound(graph : ContractorGraph, node : @base.NodeID) -> Int64 {
       outgoing += 1L
     }
   }
-  // Every incoming/outgoing pair emits at most two directed records.
-  2L * incoming * outgoing
+  // Every incoming/outgoing pair emits at most two directed records. Saturate
+  // the estimate so malformed or very dense input cannot wrap the scheduler.
+  let max_weight = 9223372036854775807L
+  if incoming == 0L || outgoing == 0L {
+    0L
+  } else if outgoing > max_weight / 2L {
+    max_weight
+  } else {
+    let pair_factor = 2L * outgoing
+    if incoming > max_weight / pair_factor {
+      max_weight
+    } else {
+      pair_factor * incoming
+    }
+  }
 }
 
 ///|
