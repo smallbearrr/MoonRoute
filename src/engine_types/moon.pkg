@@ -5,3 +5,8 @@ import {
   "smallbearrr/moonroute/src/ds",
   "smallbearrr/moonroute/src/geo",
 }
+
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/sys",
+} for "wbtest"
