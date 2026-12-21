@@ -229,6 +229,116 @@ test "fixed sequence scalar combinations round trip" {
 }
 
 ///|
+test "growth preserves offsets and finished snapshots" {
+  let builder = Builder::new(initial_size=8)
+  let text = builder.create_string("stable")
+  let payload = Array::makei(10000, index => (index % 251).to_byte())
+  let vector = builder.create_vector_u8(payload)
+  builder.start_table()
+  builder.add_offset(0, text)
+  builder.add_offset(1, vector)
+  let root = builder.end_table()
+  builder.finish(root)
+  let snapshot = builder.finished_bytes()
+  let table = root_table(snapshot[:])
+  assert_eq(table.get_string(0), Some("stable"))
+  assert_eq(table.vector_u8(1), payload)
+  builder.reset()
+  let empty = builder.finished_bytes()
+  assert_eq(empty.length(), 0)
+  assert_true(snapshot.length() > 10000)
+  let snapshot_again = root_table(snapshot[:])
+  assert_eq(snapshot_again.get_string(0), Some("stable"))
+}
+
+///|
+test "public data is the logical message snapshot" {
+  let builder = Builder::new(initial_size=128)
+  assert_eq(builder.data.length(), 0)
+  let text = builder.create_string("logical")
+  assert_eq(builder.data.length(), builder.finished_size())
+  assert_eq(Bytes::from_array(builder.data[:]), builder.finished_bytes())
+  builder.start_table()
+  builder.add_offset(0, text)
+  let root = builder.end_table()
+  builder.finish(root)
+  assert_eq(builder.data.length(), builder.finished_size())
+  assert_eq(Bytes::from_array(builder.data[:]), builder.finished_bytes())
+  let first = builder.finished_bytes()
+  builder.finish(root)
+  let repeated = builder.finished_bytes()
+  assert_eq(root_table(first[:]).get_string(0), Some("logical"))
+  assert_eq(root_table(repeated[:]).get_string(0), Some("logical"))
+  builder.reset()
+  assert_eq(builder.data.length(), 0)
+  assert_eq(builder.finished_size(), 0)
+}
+
+///|
+test "expanded scalar struct and nested table offsets" {
+  let builder = Builder::new(initial_size=8)
+  let payload = builder.create_vector_u8(
+    Array::makei(2048, i => (i % 239).to_byte()),
+  )
+  let child_struct = Bytes::from_array(
+    [b'\x11', b'\x22', b'\x33', b'\x44', b'\x55', b'\x66', b'\x77', b'\x88'][:],
+  )
+  builder.start_table()
+  builder.add_u32(0, 0xfeedbeefU, 0U)
+  builder.add_struct(1, child_struct[:], 4)
+  let child = builder.end_table()
+  builder.start_table()
+  builder.add_offset(0, child)
+  builder.add_offset(1, payload)
+  builder.add_u64(2, 0x1122334455667788UL, 0UL)
+  let root = builder.end_table()
+  builder.finish(root)
+  let table = root_table(builder.finished_bytes()[:])
+  let nested = table.get_table(0).unwrap()
+  assert_eq(nested.get_u32(0, 0U), 0xfeedbeefU)
+  assert_eq(nested.get_struct_bytes(1, 8).unwrap(), child_struct)
+  assert_eq(table.vector_u8(1), Array::makei(2048, i => (i % 239).to_byte()))
+  assert_eq(table.get_u64(2, 0UL), 0x1122334455667788UL)
+}
+
+///|
+test "vtable reuse and distinct vtables survive growth" {
+  let build = fn(second_slot : Int32) {
+    let builder = Builder::new(initial_size=8)
+    let payload = builder.create_vector_u8(Array::make(1024, b'\x5a'))
+    builder.start_table()
+    builder.add_u32(0, 7U, 0U)
+    let first = builder.end_table()
+    builder.start_table()
+    if second_slot == 0 {
+      builder.add_u32(0, 9U, 0U)
+    } else {
+      builder.add_u32(1, 9U, 0U)
+    }
+    let second = builder.end_table()
+    let tables = builder.create_vector_offsets([first, second])
+    builder.start_table()
+    builder.add_offset(0, tables)
+    builder.add_offset(1, payload)
+    let root = builder.end_table()
+    builder.finish(root)
+    (builder.finished_bytes(), builder.finished_size())
+  }
+  let (same_bytes, same_size) = build(0)
+  let (distinct_bytes, distinct_size) = build(1)
+  assert_true(distinct_size >= same_size)
+  assert_true(same_bytes != distinct_bytes)
+  let same = root_table(same_bytes[:])
+  let same_tables = same.vector_tables(0)
+  assert_eq(same_tables[0].get_u32(0, 0U), 7U)
+  assert_eq(same_tables[1].get_u32(0, 0U), 9U)
+  let distinct = root_table(distinct_bytes[:])
+  let distinct_tables = distinct.vector_tables(0)
+  assert_eq(distinct_tables[0].get_u32(0, 0U), 7U)
+  assert_eq(distinct_tables[1].get_u32(1, 0U), 9U)
+}
+
+///|
 test "text fixture is embedded for black box tests" {
   assert_true(flatbuffer_fixture.contains("FlatBuffer fixture"))
   assert_true(flatbuffer_fixture.contains("路线 🚲"))

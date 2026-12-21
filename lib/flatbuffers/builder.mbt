@@ -49,6 +49,10 @@ fn i16_bytes(value : Int16) -> Bytes {
 ///|
 pub struct Builder {
   mut data : Array[Byte]
+  priv mut storage : Array[Byte]
+  priv mut cursor : Int32
+  priv mut expansion_count : Int32
+  priv mut moved_bytes : Int32
   mut fields : Array[FieldValue]
   mut vtables : Array[VtableEntry]
   mut object_start : Int32
@@ -59,16 +63,16 @@ pub struct Builder {
 
 ///|
 pub fn Builder::new(initial_size? : Int32) -> Builder {
-  let data : Array[Byte] = match initial_size {
-    Some(size) if size > 0 => {
-      let allocated = Array::make(size, b'\x00')
-      allocated.clear()
-      allocated
-    }
-    _ => []
+  let capacity = match initial_size {
+    Some(size) if size > 0 => size
+    _ => 64
   }
   {
-    data,
+    data: [],
+    storage: Array::make(capacity, b'\x00'),
+    cursor: capacity,
+    expansion_count: 0,
+    moved_bytes: 0,
     fields: [],
     vtables: [],
     object_start: 0,
@@ -79,21 +83,82 @@ pub fn Builder::new(initial_size? : Int32) -> Builder {
 }
 
 ///|
+fn Builder::size(self : Builder) -> Int32 {
+  self.storage.length() - self.cursor
+}
+
+///|
+fn Builder::ensure_space(self : Builder, count : Int32) -> Unit {
+  if count > self.cursor {
+    let used = self.size()
+    let required = used + count
+    let mut capacity = self.storage.length()
+    if capacity == 0 {
+      capacity = 64
+    }
+    while capacity < required {
+      capacity = capacity * 2
+    }
+    let next = Array::make(capacity, b'\x00')
+    for i in 0..<used {
+      next[capacity - used + i] = self.storage[self.cursor + i]
+    }
+    self.storage = next
+    self.cursor = capacity - used
+    self.expansion_count += 1
+    self.moved_bytes += used
+  }
+}
+
+///|
+fn Builder::reserve(self : Builder, count : Int32) -> Int32 {
+  self.ensure_space(count)
+  self.cursor = self.cursor - count
+  self.cursor
+}
+
+///|
+fn Builder::write_logical(self : Builder, at : Int32, byte : Byte) -> Unit {
+  self.storage[self.cursor + at] = byte
+}
+
+///|
+fn Builder::sync_data(self : Builder) -> Unit {
+  let size = self.size()
+  let result = Array::make(size, b'\x00')
+  for i in 0..<size {
+    result[i] = self.storage[self.cursor + i]
+  }
+  self.data = result
+}
+
+///|
 fn Builder::prepend_byte(self : Builder, byte : Byte) -> Unit {
-  self.data.insert(0, byte)
+  let at = self.reserve(1)
+  self.storage[at] = byte
 }
 
 ///|
 fn Builder::prepend_bytes(self : Builder, bytes : Bytes) -> Unit {
+  let at = self.reserve(bytes.length())
   for i in 0..<bytes.length() {
-    self.data.insert(i, bytes[i])
+    self.storage[at + i] = bytes[i]
+  }
+}
+
+///|
+fn Builder::prepend_bytes_view(self : Builder, bytes : BytesView) -> Unit {
+  let at = self.reserve(bytes.length())
+  for i in 0..<bytes.length() {
+    self.storage[at + i] = bytes[i]
   }
 }
 
 ///|
 fn Builder::pad(self : Builder, count : Int32) -> Unit {
-  for _ in 0..<count {
-    self.data.insert(0, 0)
+  let at = self.reserve(count)
+  for i in 0..<count {
+    self.storage[at + i] = 0
   }
 }
 
@@ -102,7 +167,7 @@ fn Builder::align(self : Builder, size : Int32, extra : Int32) -> Unit {
   if size > self.min_align {
     self.min_align = size
   }
-  let padding = (size - (self.data.length() + extra) % size) % size
+  let padding = (size - (self.size() + extra) % size) % size
   self.pad(padding)
 }
 
@@ -115,13 +180,16 @@ fn Builder::scalar(self : Builder, bytes : Bytes, alignment : Int32) -> Unit {
 ///|
 fn Builder::offset_value(self : Builder, target : Offset) -> Unit {
   self.align(4, 4)
-  let value = self.data.length().reinterpret_as_uint() - target.pos + 4
+  let value = self.size().reinterpret_as_uint() - target.pos + 4
   self.prepend_bytes(u32_bytes(value))
 }
 
 ///|
 pub fn Builder::reset(self : Builder) -> Unit {
+  self.cursor = self.storage.length()
   self.data = []
+  self.expansion_count = 0
+  self.moved_bytes = 0
   self.fields = []
   self.vtables = []
   self.object_start = 0
@@ -139,32 +207,41 @@ pub fn Builder::force_defaults(self : Builder, value : Bool) -> Unit {
 pub fn Builder::create_string(self : Builder, value : String) -> Offset {
   let bytes = @utf8.encode(value[:])
   self.align(4, bytes.length() + 5)
-  self.prepend_byte(0)
-  let mut i = bytes.length() - 1
-  while i >= 0 {
-    self.prepend_byte(bytes[i])
-    i = i - 1
+  let at = self.reserve(bytes.length() + 1)
+  for i in 0..<bytes.length() {
+    self.storage[at + i] = bytes[i]
   }
+  self.storage[at + bytes.length()] = 0
   self.prepend_bytes(u32_bytes(bytes.length().reinterpret_as_uint()))
-  { pos: self.data.length().reinterpret_as_uint(), }
+  self.sync_data()
+  { pos: self.size().reinterpret_as_uint(), }
 }
 
 ///|
 fn Builder::create_vector_raw(
   self : Builder,
-  values : Array[Bytes],
+  count : Int32,
   element_size : Int32,
   alignment : Int32,
+  write : (Int32, Int32) -> Unit,
 ) -> Offset {
-  self.align(4, values.length() * element_size)
-  self.align(alignment, values.length() * element_size)
-  let mut i = values.length() - 1
-  while i >= 0 {
-    self.prepend_bytes(values[i])
-    i = i - 1
+  let byte_count = count * element_size
+  self.align(4, byte_count)
+  self.align(alignment, byte_count)
+  let at = self.reserve(byte_count)
+  for i in 0..<count {
+    write(i, at + i * element_size)
   }
-  self.prepend_bytes(u32_bytes(values.length().reinterpret_as_uint()))
-  { pos: self.data.length().reinterpret_as_uint(), }
+  self.prepend_bytes(u32_bytes(count.reinterpret_as_uint()))
+  self.sync_data()
+  { pos: self.size().reinterpret_as_uint(), }
+}
+
+///|
+fn Builder::write_bytes_at(self : Builder, at : Int32, bytes : Bytes) -> Unit {
+  for i in 0..<bytes.length() {
+    self.storage[at + i] = bytes[i]
+  }
 }
 
 ///|
@@ -172,12 +249,9 @@ pub fn Builder::create_vector_bool(
   self : Builder,
   values : Array[Bool],
 ) -> Offset {
-  let bytes = values.map(value => if value { b'\x01' } else { b'\x00' })
-  self.create_vector_raw(
-    bytes.map(value => Bytes::from_array([value][:])),
-    1,
-    1,
-  )
+  self.create_vector_raw(values.length(), 1, 1, fn(i, at) {
+    self.storage[at] = if values[i] { b'\x01' } else { b'\x00' }
+  })
 }
 
 ///|
@@ -185,11 +259,9 @@ pub fn Builder::create_vector_u8(
   self : Builder,
   values : Array[Byte],
 ) -> Offset {
-  self.create_vector_raw(
-    values.map(value => Bytes::from_array([value][:])),
-    1,
-    1,
-  )
+  self.create_vector_raw(values.length(), 1, 1, fn(i, at) {
+    self.storage[at] = values[i]
+  })
 }
 
 ///|
@@ -197,7 +269,9 @@ pub fn Builder::create_vector_i16(
   self : Builder,
   values : Array[Int16],
 ) -> Offset {
-  self.create_vector_raw(values.map(value => i16_bytes(value)), 2, 2)
+  self.create_vector_raw(values.length(), 2, 2, fn(i, at) {
+    self.write_bytes_at(at, i16_bytes(values[i]))
+  })
 }
 
 ///|
@@ -205,7 +279,9 @@ pub fn Builder::create_vector_u16(
   self : Builder,
   values : Array[UInt16],
 ) -> Offset {
-  self.create_vector_raw(values.map(value => u16_bytes(value)), 2, 2)
+  self.create_vector_raw(values.length(), 2, 2, fn(i, at) {
+    self.write_bytes_at(at, u16_bytes(values[i]))
+  })
 }
 
 ///|
@@ -213,7 +289,9 @@ pub fn Builder::create_vector_u32(
   self : Builder,
   values : Array[UInt32],
 ) -> Offset {
-  self.create_vector_raw(values.map(value => u32_bytes(value)), 4, 4)
+  self.create_vector_raw(values.length(), 4, 4, fn(i, at) {
+    self.write_bytes_at(at, u32_bytes(values[i]))
+  })
 }
 
 ///|
@@ -221,7 +299,9 @@ pub fn Builder::create_vector_u64(
   self : Builder,
   values : Array[UInt64],
 ) -> Offset {
-  self.create_vector_raw(values.map(u64_bytes), 8, 8)
+  self.create_vector_raw(values.length(), 8, 8, fn(i, at) {
+    self.write_bytes_at(at, u64_bytes(values[i]))
+  })
 }
 
 ///|
@@ -229,7 +309,9 @@ pub fn Builder::create_vector_f32(
   self : Builder,
   values : Array[Float],
 ) -> Offset {
-  self.create_vector_raw(values.map(value => value.to_le_bytes()), 4, 4)
+  self.create_vector_raw(values.length(), 4, 4, fn(i, at) {
+    self.write_bytes_at(at, values[i].to_le_bytes())
+  })
 }
 
 ///|
@@ -237,7 +319,9 @@ pub fn Builder::create_vector_f64(
   self : Builder,
   values : Array[Double],
 ) -> Offset {
-  self.create_vector_raw(values.map(value => value.to_le_bytes()), 8, 8)
+  self.create_vector_raw(values.length(), 8, 8, fn(i, at) {
+    self.write_bytes_at(at, values[i].to_le_bytes())
+  })
 }
 
 ///|
@@ -252,7 +336,8 @@ pub fn Builder::create_vector_offsets(
     i = i - 1
   }
   self.prepend_bytes(u32_bytes(values.length().reinterpret_as_uint()))
-  { pos: self.data.length().reinterpret_as_uint(), }
+  self.sync_data()
+  { pos: self.size().reinterpret_as_uint(), }
 }
 
 ///|
@@ -269,19 +354,19 @@ pub fn Builder::create_vector_structs(
   }
   self.align(4, count * struct_size)
   self.align(align, count * struct_size)
-  let mut i = bytes.length() - 1
-  while i >= 0 {
-    self.prepend_byte(bytes[i])
-    i = i - 1
+  let at = self.reserve(bytes.length())
+  for i in 0..<bytes.length() {
+    self.storage[at + i] = bytes[i]
   }
   self.prepend_bytes(u32_bytes(count.reinterpret_as_uint()))
-  { pos: self.data.length().reinterpret_as_uint(), }
+  self.sync_data()
+  { pos: self.size().reinterpret_as_uint(), }
 }
 
 ///|
 pub fn Builder::start_table(self : Builder) -> Unit {
   self.fields = []
-  self.object_start = self.data.length()
+  self.object_start = self.size()
 }
 
 ///|
@@ -294,7 +379,8 @@ fn Builder::add_scalar(
 ) -> Unit {
   if self.force || !is_default {
     self.scalar(bytes, alignment)
-    self.fields.push({ slot, at: self.data.length(), })
+    self.fields.push({ slot, at: self.size(), })
+    self.sync_data()
   }
 }
 
@@ -391,7 +477,8 @@ pub fn Builder::add_offset(
 ) -> Unit {
   if value.pos != 0 {
     self.offset_value(value)
-    self.fields.push({ slot, at: self.data.length(), })
+    self.fields.push({ slot, at: self.size(), })
+    self.sync_data()
   }
 }
 
@@ -403,19 +490,16 @@ pub fn Builder::add_struct(
   alignment : Int32,
 ) -> Unit {
   self.align(alignment, bytes.length())
-  let mut i = bytes.length() - 1
-  while i >= 0 {
-    self.prepend_byte(bytes[i])
-    i = i - 1
-  }
-  self.fields.push({ slot, at: self.data.length(), })
+  self.prepend_bytes_view(bytes)
+  self.fields.push({ slot, at: self.size(), })
+  self.sync_data()
 }
 
 ///|
 pub fn Builder::end_table(self : Builder) -> Offset {
   self.align(4, 4)
   self.prepend_bytes(u32_bytes(0))
-  let object_size = self.data.length() - self.object_start
+  let object_size = self.size() - self.object_start
   let mut slots = 0
   for field in self.fields {
     if field.slot + 1 > slots {
@@ -424,7 +508,7 @@ pub fn Builder::end_table(self : Builder) -> Offset {
   }
   let entries = Array::make(slots, 0)
   for field in self.fields {
-    entries[field.slot] = self.data.length() - field.at
+    entries[field.slot] = self.size() - field.at
   }
   let vtable : Array[Byte] = []
   let put_u16 = fn(value : Int32) {
@@ -457,10 +541,7 @@ pub fn Builder::end_table(self : Builder) -> Offset {
   }
   let (offset_at, relative_offset) = match shared_pos {
     Some(pos) =>
-      (
-        0,
-        -(self.data.length().reinterpret_as_uint() - pos).reinterpret_as_int(),
-      )
+      (0, -(self.size().reinterpret_as_uint() - pos).reinterpret_as_int())
     None => {
       let mut i = vtable_size - 1
       while i >= 0 {
@@ -469,16 +550,17 @@ pub fn Builder::end_table(self : Builder) -> Offset {
       }
       self.vtables.push({
         bytes: vtable,
-        pos: self.data.length().reinterpret_as_uint(),
+        pos: self.size().reinterpret_as_uint(),
       })
       (vtable_size, vtable_size)
     }
   }
   let replacement = u32_bytes(relative_offset.reinterpret_as_uint())
   for i in 0..<4 {
-    self.data[offset_at + i] = replacement[i]
+    self.write_logical(offset_at + i, replacement[i])
   }
-  { pos: (self.data.length() - offset_at).reinterpret_as_uint(), }
+  self.sync_data()
+  { pos: (self.size() - offset_at).reinterpret_as_uint(), }
 }
 
 ///|
@@ -486,14 +568,17 @@ pub fn Builder::finish(self : Builder, root : Offset) -> Unit {
   self.align(self.min_align, 4)
   self.offset_value(root)
   self.finished = true
+  self.sync_data()
 }
 
 ///|
 pub fn Builder::finished_size(self : Builder) -> Int32 {
-  self.data.length()
+  self.sync_data()
+  self.size()
 }
 
 ///|
 pub fn Builder::finished_bytes(self : Builder) -> Bytes {
+  self.sync_data()
   Bytes::from_array(self.data[:])
 }
