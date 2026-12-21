@@ -627,8 +627,10 @@ pub fn Sol2ScriptingEnvironment::process_relation(
 ) -> Unit raise {
   let context = self.get_context()
   if context.has_relation_function && results.osmium_buffer is Some(buffer) {
-    for relation in buffer.relations() {
-      context.process_relation(relation, self.shared.relations_stash)
+    for item in buffer.iter() {
+      if item is Relation(relation) {
+        context.process_relation(relation, self.shared.relations_stash)
+      }
     }
   }
 }

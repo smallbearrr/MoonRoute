@@ -78,6 +78,7 @@ fn process_pbf_blocks(
   process : (@profile_api.ScriptingResults) -> Unit raise,
   consume : (@profile_api.ScriptingResults) -> Unit raise,
   profile_lua_microseconds : Ref[Double]?,
+  profile_merge_microseconds : Ref[Double]?,
 ) -> Unit raise {
   // Bound the number of decoded buffers and shared result storage in flight.
   let batch_size = (workers.min(PBF_BATCH_BLOCKS) * 2U)
@@ -97,6 +98,7 @@ fn process_pbf_blocks(
       consume,
       () => read_pbf_batch(read, batch_size),
       profile_lua_microseconds,
+      profile_merge_microseconds,
     )
     replayed += count
     continue next
@@ -120,6 +122,7 @@ fn process_pbf_batch(
   consume : (@profile_api.ScriptingResults) -> Unit raise,
   read_next : () -> PbfBatch raise,
   profile_lua_microseconds : Ref[Double]?,
+  profile_merge_microseconds : Ref[Double]?,
 ) -> (Int32, PbfBatch) raise {
   let count = batch.jobs.length()
   let shared = if count > 1 && workers > 1U {
@@ -186,6 +189,11 @@ fn process_pbf_batch(
   // current batch is joined and consumed in file order.
   let next = Ok(read_next()) catch { error => Err(error) }
   handle.wait()
+  let merge_start = if profile_merge_microseconds is Some(_) {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let mut replayed = 0
   let mut longest_worker_lua_microseconds = 0.0
   for index in 0..<count {
@@ -250,7 +258,12 @@ fn process_pbf_batch(
     }
   }
   match next {
-    Ok(batch) => (replayed, batch)
+    Ok(batch) => {
+      if merge_start is Some(start) && profile_merge_microseconds is Some(total) {
+        total.val += @bench.monotonic_clock_end(start)
+      }
+      (replayed, batch)
+    }
     Err(error) => raise error
   }
 }

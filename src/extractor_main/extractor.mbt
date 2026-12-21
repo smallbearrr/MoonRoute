@@ -76,7 +76,19 @@ pub fn Extractor::run_with_block_profile(
     scripting_environment, block_profile, stage_timing,
   )
   report_stage_elapsed("PBF reading", parsed.stage_times.pbf_read_microseconds)
+  report_stage_elapsed(
+    "PBF byte-source reads",
+    parsed.stage_times.pbf_source_microseconds,
+  )
+  report_stage_elapsed(
+    "PBF decode and entity materialization",
+    parsed.stage_times.pbf_decode_microseconds,
+  )
   report_stage_elapsed("Lua evaluation", parsed.stage_times.lua_microseconds)
+  report_stage_elapsed(
+    "Cross-process result merge",
+    parsed.stage_times.profile_merge_microseconds,
+  )
   report_stage_elapsed(
     "Node location updates",
     parsed.stage_times.node_location_microseconds,
@@ -299,6 +311,8 @@ struct ExtractorInput {
   reader : @io.FileReader
   size : Int64
   mut position : Int64
+  measure_reads : Bool
+  mut source_read_microseconds : Double
 }
 
 ///|
@@ -312,16 +326,27 @@ pub impl @osmium.ByteSource for ExtractorInput with fn read(self, maximum) {
   } else {
     remaining.to_int()
   }
+  let start = if self.measure_reads {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let bytes = self.reader.read_bytes(count)
+  if start is Some(started) {
+    self.source_read_microseconds += @bench.monotonic_clock_end(started)
+  }
   self.position += count.to_int64()
   Some(bytes)
 }
 
 ///|
-fn ExtractorInput::new(path : String) -> ExtractorInput raise {
+fn ExtractorInput::new(
+  path : String,
+  measure_reads : Bool,
+) -> ExtractorInput raise {
   let reader = @io.FileReader::new(path, @io.HasNoFingerprint)
   let size = reader.get_size()
-  { reader, size, position: 0L, }
+  { reader, size, position: 0L, measure_reads, source_read_microseconds: 0.0, }
 }
 
 ///|
@@ -350,7 +375,10 @@ priv struct ParsedOSMData {
 ///|
 priv struct ExtractorStageTimes {
   pbf_read_microseconds : Double
+  pbf_source_microseconds : Double
+  pbf_decode_microseconds : Double
   lua_microseconds : Double
+  profile_merge_microseconds : Double
   node_location_microseconds : Double
   extraction_microseconds : Double
   preparation_microseconds : Double
@@ -368,7 +396,7 @@ fn Extractor::parse_osm_data(
     scripting_environment,
   )
   let timestamp_path = self.config.get_path(".osrm.timestamp")
-  let header_input = ExtractorInput::new(self.config.input_path)
+  let header_input = ExtractorInput::new(self.config.input_path, stage_timing)
   defer (header_input.reader.close() catch { _ => () })
   let header_reader = @osmium.Reader::new(
     header_input,
@@ -420,15 +448,19 @@ fn Extractor::parse_osm_data(
         @osmium.TagMatcher::key_value("type", relation_type),
       )
     }
-    let relation_input = ExtractorInput::new(self.config.input_path)
+    let relation_input = ExtractorInput::new(
+      self.config.input_path,
+      stage_timing,
+    )
     defer (relation_input.reader.close() catch { _ => () })
     @osmium.for_each_relation_buffer(
       relation_input,
       workers~,
       read_meta=self.config.use_metadata,
       buffer => {
-        for relation in buffer.relations() {
-          if @osmium.match_any_of(relation.tags, relation_filter) {
+        for item in buffer.iter() {
+          if item is Relation(relation) &&
+            @osmium.match_any_of(relation.tags, relation_filter) {
             state.relations_stash.add_relation(relation)
           }
         }
@@ -445,7 +477,7 @@ fn Extractor::parse_osm_data(
     }
   }
 
-  let data_input = ExtractorInput::new(self.config.input_path)
+  let data_input = ExtractorInput::new(self.config.input_path, stage_timing)
   defer (data_input.reader.close() catch { _ => () })
   let parallel_profile = if workers > 1U &&
     @sys.shm_process_id() > 0 &&
@@ -476,6 +508,7 @@ fn Extractor::parse_osm_data(
   let mut way_count = 0
   let mut restriction_count = 0
   let mut pbf_read_microseconds = 0.0
+  let profile_merge_microseconds = Ref(0.0)
   let mut lua_microseconds = 0.0
   let mut node_location_microseconds = 0.0
   let mut extraction_microseconds = 0.0
@@ -552,8 +585,19 @@ fn Extractor::parse_osm_data(
   }
   if parallel_profile is Some(profile) {
     process_pbf_blocks(
-      read_pbf_block, workers, profile, state, prepare_block, process_block, consume_block,
+      read_pbf_block,
+      workers,
+      profile,
+      state,
+      prepare_block,
+      process_block,
+      consume_block,
       profile_lua_microseconds,
+      if stage_timing {
+        Some(profile_merge_microseconds)
+      } else {
+        None
+      },
     )
     if profile_lua_microseconds is Some(elapsed) {
       lua_microseconds += elapsed.val
@@ -566,6 +610,10 @@ fn Extractor::parse_osm_data(
       consume_block(results)
     }
   }
+  let pbf_source_microseconds = data_input.source_read_microseconds
+  let pbf_decode_microseconds = (pbf_read_microseconds - pbf_source_microseconds).max(
+    0.0,
+  )
 
   if area_manager.number_of_ways + area_manager.number_of_relations > 0 {
     let area_start = if stage_timing {
@@ -574,7 +622,7 @@ fn Extractor::parse_osm_data(
       None
     }
     area_manager.prepare_for_lookup()
-    let area_input = ExtractorInput::new(self.config.input_path)
+    let area_input = ExtractorInput::new(self.config.input_path, stage_timing)
     defer (area_input.reader.close() catch { _ => () })
     let area_reader = @osmium.Reader::new(
       area_input,
@@ -697,7 +745,10 @@ fn Extractor::parse_osm_data(
   {
     stage_times: {
       pbf_read_microseconds,
+      pbf_source_microseconds,
+      pbf_decode_microseconds,
       lua_microseconds,
+      profile_merge_microseconds: profile_merge_microseconds.val,
       node_location_microseconds,
       extraction_microseconds,
       preparation_microseconds,
