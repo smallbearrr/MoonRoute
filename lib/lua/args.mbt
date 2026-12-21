@@ -18,6 +18,19 @@ pub fn Args::count(self : Args) -> Int32 {
 }
 
 ///|
+/// Convert one native argument without constructing an Args value.
+pub fn[T : FromLua] from_lua_argument(
+  name : String,
+  i : Int32,
+  value : Value,
+) -> T raise LuaError {
+  FromLua::from_lua(value) catch {
+    err =>
+      raise binding_error("bad argument #\{i} to '\{name}' (\{err.message()})")
+  }
+}
+
+///|
 pub fn Args::value(self : Args, i : Int32) -> Value {
   if i < 1 {
     Value::Nil
@@ -28,9 +41,7 @@ pub fn Args::value(self : Args, i : Int32) -> Value {
 
 ///|
 pub fn[T : FromLua] Args::get(self : Args, i : Int32) -> T raise LuaError {
-  FromLua::from_lua(self.value(i)) catch {
-    err => raise self.error(i, err.message())
-  }
+  from_lua_argument(self.name, i, self.value(i))
 }
 
 ///|
@@ -81,9 +92,4 @@ pub fn Args::opt_bool(self : Args, i : Int32) -> Bool? raise LuaError {
 ///|
 pub fn Args::opt_int64(self : Args, i : Int32) -> Int64? raise LuaError {
   self.get(i)
-}
-
-///|
-fn Args::error(self : Args, i : Int32, message : String) -> LuaError {
-  binding_error("bad argument #\{i} to '\{self.name}' (\{message})")
 }

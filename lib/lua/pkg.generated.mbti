@@ -8,6 +8,8 @@ import {
 // Values
 pub fn error_trace(@vm.LuaError) -> String
 
+pub fn[T : FromLua] from_lua_argument(String, Int32, @vm.Value) -> T raise @vm.LuaError
+
 pub fn new_state() -> State
 
 pub fn table_entries(@vm.Table) -> Iter[(@vm.Value, @vm.Value)]
@@ -91,6 +93,9 @@ pub struct UserType[T] {
 pub fn[T, P] UserType::base(Self[T], Self[P], (T) -> P) -> Unit raise @vm.LuaError
 pub fn[T] UserType::constructors(Self[T], Array[Overload[Unit, T]]) -> Unit
 pub fn[T] UserType::method(Self[T], String, (T, Args) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn[T] UserType::method0(Self[T], String, (T) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn[T] UserType::method1(Self[T], String, (T, @vm.Value) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
+pub fn[T] UserType::method2(Self[T], String, (T, @vm.Value, @vm.Value) -> Array[@vm.Value] raise @vm.LuaError) -> Unit
 pub fn[T] UserType::new(State, String) -> Self[T]
 pub fn[T] UserType::overload(Self[T], String, Array[Overload[T, Array[@vm.Value]]]) -> Unit
 pub fn[T] UserType::parameter(Self[T]) -> Parameter
