@@ -350,6 +350,14 @@ pub impl @io.Bytewise for EdgeBasedEdge with fn byte_width() {
 }
 
 ///|
+fn packed_edge_duration(data : EdgeData) -> UInt32 {
+  let duration = data.duration.value().reinterpret_as_uint() & 0x3fffffffU
+  let flags = (if data.forward { 1U << 30 } else { 0U }) |
+    (if data.backward { 1U << 31 } else { 0U })
+  duration | flags
+}
+
+///|
 pub impl @io.Bytewise for EdgeBasedEdge with fn to_bytes(value) {
   let writer = @io.BufferWriter::new()
   writer.write_from(value.source)
@@ -357,10 +365,7 @@ pub impl @io.Bytewise for EdgeBasedEdge with fn to_bytes(value) {
   writer.write_from(value.data.turn_id)
   writer.write_from(value.data.weight.value())
   writer.write_from(value.data.distance.value())
-  let duration = value.data.duration.value().reinterpret_as_uint() & 0x3fffffffU
-  let flags = (if value.data.forward { 1U << 30 } else { 0U }) |
-    (if value.data.backward { 1U << 31 } else { 0U })
-  writer.write_from(duration | flags)
+  writer.write_from(packed_edge_duration(value.data))
   writer.get_buffer()
 }
 
@@ -376,10 +381,7 @@ pub impl @io.Bytewise for EdgeBasedEdge with fn encode(
   target.write_uint_le(value.data.turn_id)
   target.write_int_le(value.data.weight.value())
   target.write_float_le(value.data.distance.value())
-  let duration = value.data.duration.value().reinterpret_as_uint() & 0x3fffffffU
-  let flags = (if value.data.forward { 1U << 30 } else { 0U }) |
-    (if value.data.backward { 1U << 31 } else { 0U })
-  target.write_uint_le(duration | flags)
+  target.write_uint_le(packed_edge_duration(value.data))
 }
 
 ///|
@@ -1395,8 +1397,15 @@ pub fn read_edge_based_graph(
     let node_count : UInt32 = reader.read_one(
       "/common/number_of_edge_based_nodes",
     )
-    let edges : Array[EdgeBasedEdge] = []
-    @io.read_tar_array(reader, "/common/edge_based_edge_list", edges)
+    let name = "/common/edge_based_edge_list"
+    let count = reader.read_element_count64(name)
+    guard count <= 2147483647UL else {
+      raise @base.exception("vector exceeds array capacity")
+    }
+    let edges : Array[EdgeBasedEdge] = reader.read_into(
+      name,
+      count=count.to_int(),
+    )
     let checksum : UInt32 = reader.read_one("/common/connectivity_checksum")
     (node_count, edges, checksum)
   } catch {
@@ -1424,11 +1433,33 @@ pub fn write_edge_based_graph(
     writer.write_one(
       "/common/number_of_edge_based_nodes", number_of_edge_based_nodes,
     )
-    @io.write_tar_array(
-      writer,
-      "/common/edge_based_edge_list",
-      edge_based_edge_list.to_owned(),
-    )
+    let name = "/common/edge_based_edge_list"
+    let count = edge_based_edge_list.length()
+    writer.write_element_count64(name, count.to_uint64())
+    // Bound the temporary payload and retain streaming for large entries.
+    if count <= 32 * 1024 * 1024 / 24 {
+      let bytes = FixedArray::make(count * 24, b'\x00')
+      for i, edge in edge_based_edge_list {
+        let data = edge.data
+        let offset = i * 24
+        // Each record owns six words within the checked payload.
+        bytes.unsafe_write_uint32_le(offset, edge.source)
+        bytes.unsafe_write_uint32_le(offset + 4, edge.target)
+        bytes.unsafe_write_uint32_le(offset + 8, data.turn_id)
+        bytes.unsafe_write_uint32_le(
+          offset + 12,
+          data.weight.value().reinterpret_as_uint(),
+        )
+        bytes.unsafe_write_uint32_le(
+          offset + 16,
+          data.distance.value().reinterpret_as_uint(),
+        )
+        bytes.unsafe_write_uint32_le(offset + 20, packed_edge_duration(data))
+      }
+      writer.write_bytes_entry(name, Bytes::from_array(bytes))
+    } else {
+      writer.write_from(name, edge_based_edge_list)
+    }
     writer.write_element_count64("/common/connectivity_checksum", 1UL)
     writer.write_one("/common/connectivity_checksum", connectivity_checksum)
   } catch {

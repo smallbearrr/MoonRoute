@@ -9,5 +9,6 @@ import {
 }
 
 import {
+  "moonbitlang/core/bench",
   "smallbearrr/moonroute/lib/sys",
 } for "test"
