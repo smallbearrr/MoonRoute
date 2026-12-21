@@ -459,9 +459,8 @@ fn[P : TableProbe] pop_mld_table_heap(
 }
 
 ///|
-fn[P : TableProbe] update_mld_table_heap(
+fn update_mld_table_heap(
   heap : @engine_types.ManyToManyMLDQueryHeap,
-  probe : P,
   node : @base.NodeID,
   weight : Int32,
   parent : @base.NodeID,
@@ -470,8 +469,6 @@ fn[P : TableProbe] update_mld_table_heap(
   distance : Float,
   approach : @base.EdgeWeight,
 ) -> Unit {
-  probe.heap_start(heap)
-  defer probe.heap_end(heap)
   let index = heap.index_if_was_inserted(node)
   if index != @ds.INVALID_HANDLE {
     let current_weight = heap.weight_at(index).value()
@@ -571,9 +568,10 @@ fn[
       .to_int()
     @base.assertion(node_weight + turn_weight > 0, "Invalid edge weight")
     probe.visit(Border, level)
+    // Bracket the call, including rejected updates, without capturing the heap.
+    probe.heap_start(heap)
     update_mld_table_heap(
       heap,
-      probe,
       to,
       weight + turn_weight,
       node,
@@ -582,6 +580,7 @@ fn[
       distance + node_distance,
       data.approach,
     )
+    probe.heap_end(heap)
   }
 }
 
@@ -743,9 +742,9 @@ fn[
       let shortcut_weight = weights[index].value()
       if shortcut_weight != invalid_weight && node != to {
         probe.visit(Clique, level)
+        probe.heap_start(heap)
         update_mld_table_heap(
           heap,
-          probe,
           to,
           weight + shortcut_weight,
           node,
@@ -754,6 +753,7 @@ fn[
           distance + distances[index].value(),
           data.approach,
         )
+        probe.heap_end(heap)
       }
     }
   }
@@ -979,13 +979,31 @@ fn[
 }
 
 ///|
+#valtype
+priv struct BucketSpan {
+  first : Int32
+  last : Int32
+}
+
+///|
+// A white-box layout can replay the sorted search with the same heap,
+// relaxation order and matrix updates as the production layout.
+priv trait MLDBucketLayout {
+  fn prepare(Self, Array[TableBucket]) -> Unit
+  fn lookup(Self, Array[TableBucket], @base.NodeID, Int32) -> BucketSpan
+  fn matches(Self, @base.NodeID, @base.NodeID) -> Bool
+}
+
+///|
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
   P : TableProbe,
+  B : MLDBucketLayout,
 ] bidirectional_many_to_many_search_mld(
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
   probe : P,
+  layout : B,
   candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
   start_indices : ArrayView[Int32],
   end_indices : ArrayView[Int32],
@@ -1048,7 +1066,7 @@ fn[
     }
   }
   probe.buckets(buckets)
-  sort_table_buckets(buckets, false, probe)
+  layout.prepare(buckets)
   let start_count = start_indices.length()
   let end_count = end_indices.length()
   for row, index in start_indices {
@@ -1068,10 +1086,11 @@ fn[
       let approach = data.approach.value()
       let duration = data.duration.value()
       let distance = data.distance.value()
-      for index in first_table_bucket(buckets, node, probe)..<buckets.length() {
+      let span = layout.lookup(buckets, node, row)
+      for index in span.first..<span.last {
         probe.count(BucketScan)
         let bucket = buckets[index]
-        if bucket.node != node {
+        if !layout.matches(bucket.node, node) {
           break
         }
         let path_weight = weight + bucket.weight
@@ -1118,7 +1137,7 @@ pub fn[
   target_indices : ArrayView[Int32],
   calculate_distance : Bool,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
-  search_mld_table(
+  search_mld_table_with_layout(
     engine_working_data,
     facade,
     candidates_list,
@@ -1126,6 +1145,7 @@ pub fn[
     target_indices,
     calculate_distance,
     (),
+    MLDBucketIndex::{ slots: [], },
     use_index=true,
   )
 }
@@ -1134,7 +1154,8 @@ pub fn[
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
   P : TableProbe,
-] search_mld_table(
+  B : MLDBucketLayout,
+] search_mld_table_with_layout(
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
   candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
@@ -1142,6 +1163,7 @@ fn[
   target_indices : ArrayView[Int32],
   calculate_distance : Bool,
   probe : P,
+  layout : B,
   use_index~ : Bool,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
   if source_indices.length() == 1 {
@@ -1173,6 +1195,7 @@ fn[
       engine_working_data,
       facade,
       probe,
+      layout,
       candidates_list,
       target_indices,
       source_indices,
@@ -1184,6 +1207,7 @@ fn[
       engine_working_data,
       facade,
       probe,
+      layout,
       candidates_list,
       source_indices,
       target_indices,
