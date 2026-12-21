@@ -100,6 +100,108 @@ fn split_contraction_ranges(
 }
 
 ///|
+// Split a set of graph-local ranges by estimated search work. Ranges stay
+// contiguous within each graph so selection and shortcut insertion retain the
+// original graph order while a batch can combine small filters.
+fn split_weighted_contraction_ranges(
+  counts : Array[Int32],
+  weights : Array[Array[Int64]],
+  workers : Int32,
+) -> (Array[ContractionRange], Int32, Int32) {
+  let mut total = 0L
+  let graph_weights = Array::makei(counts.length(), index => {
+    let count = counts[index]
+    let values = if index < weights.length() { weights[index] } else { [] }
+    let mut graph_total = 0L
+    for position in 0..<count {
+      let weight = if position < values.length() {
+        values[position].max(1L)
+      } else {
+        1L
+      }
+      graph_total += weight
+    }
+    total += graph_total
+    graph_total
+  })
+  let worker_count = workers.min(
+    (total / SPMD_MIN_NODES_PER_WORKER.to_int64())
+    .max(2L)
+    .min(@int.MAX_VALUE.to_int64())
+    .to_int(),
+  )
+  let chunks_per_graph = Array::make(counts.length(), 0)
+  let mut range_count = 0
+  for index, count in counts {
+    if count == 0 {
+      continue
+    }
+    let chunks = (graph_weights[index] * worker_count.to_int64() / total)
+      .to_int()
+      .max(1)
+      .min(count)
+    chunks_per_graph[index] = chunks
+    range_count += chunks
+  }
+  while range_count < worker_count {
+    let mut best = -1
+    for index, count in counts {
+      let chunks = chunks_per_graph[index]
+      if count > 0 &&
+        chunks < count &&
+        (
+          best < 0 ||
+          graph_weights[index] * chunks_per_graph[best].to_int64() >
+          graph_weights[best] * chunks.to_int64()
+        ) {
+        best = index
+      }
+    }
+    if best < 0 {
+      break
+    }
+    chunks_per_graph[best] += 1
+    range_count += 1
+  }
+  let ranges = Array(capacity=range_count)
+  let mut largest = 0
+  for index, chunks in chunks_per_graph {
+    let count = counts[index]
+    if chunks == 0 {
+      continue
+    }
+    let values = if index < weights.length() { weights[index] } else { [] }
+    let prefix = Array::make(count + 1, 0L)
+    for position in 0..<count {
+      let weight = if position < values.length() {
+        values[position].max(1L)
+      } else {
+        1L
+      }
+      prefix[position + 1] = prefix[position] + weight
+    }
+    let mut start = 0
+    for chunk in 0..<chunks {
+      let target = prefix[count] * (chunk + 1).to_int64() / chunks.to_int64()
+      let end = if chunk + 1 == chunks {
+        count
+      } else {
+        let mut position = start + 1
+        while position < count - (chunks - chunk - 1) &&
+              prefix[position] < target {
+          position += 1
+        }
+        position
+      }
+      ranges.push({ contraction_index: index, start, end, })
+      largest = largest.max(end - start)
+      start = end
+    }
+  }
+  (ranges, worker_count, largest)
+}
+
+///|
 fn update_priorities_serial(update : PriorityUpdate) -> Unit {
   let serial_start = @bench.monotonic_clock_start()
   update.contraction.timings.begin()
@@ -148,25 +250,45 @@ fn update_priorities(
     }
     return
   }
+  let total_nodes = updates.fold(init=0, (total, update) => {
+    total + update.nodes.length()
+  })
+  let combine_small = updates.length() > 1 &&
+    total_nodes >= workers * SPMD_MIN_NODES_PER_WORKER
   let counts = updates.map(update => {
     if (
         update.contraction.remaining.length() >= MIN_PARALLEL_NODES ||
         (
           updates.length() > 1 &&
-          update.contraction.remaining.length() >= MIN_PARALLEL_FILTER_NODES
+          (
+            combine_small ||
+            update.contraction.remaining.length() >= MIN_PARALLEL_FILTER_NODES
+          )
         )
       ) &&
-      update.nodes.length() >= NODES_PER_WORKER {
+      update.nodes.length() > 0 &&
+      (update.nodes.length() >= NODES_PER_WORKER || combine_small) {
       update.nodes.length()
     } else {
       0
     }
   })
-  let (ranges, worker_count, largest) = split_contraction_ranges(
-    counts,
-    index => updates[index].contraction.remaining.length() >= MIN_PARALLEL_NODES,
-    workers,
-  )
+  let weights = updates.map(update => {
+    update.nodes.map(node => {
+      shortcut_count_bound(update.contraction.graph, node).max(1L)
+    })
+  })
+  let (ranges, worker_count, largest) = if updates.length() > 1 && combine_small {
+    split_weighted_contraction_ranges(counts, weights, workers)
+  } else {
+    split_contraction_ranges(
+      counts,
+      index => {
+        updates[index].contraction.remaining.length() >= MIN_PARALLEL_NODES
+      },
+      workers,
+    )
+  }
   if ranges.length() <= 1 ||
     (largest.to_int64() * 4L + 8L) * ranges.length().to_int64() >
     @int.MAX_VALUE.to_int64() {
@@ -239,9 +361,12 @@ fn update_priorities(
       }
     }
   } catch {
-    @base.Exception(_) as err => raise err
-    err =>
-      raise @base.exception("could not update contraction priorities: \{err}")
+    _ =>
+      // No graph state is published by the worker callback. Recompute every
+      // update in the owner after a failed batch so a retry cannot mix results.
+      for update in updates {
+        update_priorities_serial(update)
+      }
   }
 }
 
@@ -571,20 +696,38 @@ fn contract_rounds(
   if workers <= 1 {
     return contractions.map(contract_round_serial)
   }
+  let total_count = contractions.fold(init=0, (total, contraction) => {
+    total + contraction.remaining.length()
+  })
+  let combine_small = contractions.length() > 1 &&
+    total_count >= workers * SPMD_MIN_NODES_PER_WORKER
   let counts = contractions.map(contraction => {
     let count = contraction.remaining.length()
     if count >= MIN_PARALLEL_NODES ||
-      (contractions.length() > 1 && count >= MIN_PARALLEL_FILTER_NODES) {
+      (
+        contractions.length() > 1 &&
+        (combine_small || count >= MIN_PARALLEL_FILTER_NODES)
+      ) {
       count
     } else {
       0
     }
   })
-  let (ranges, worker_count, largest) = split_contraction_ranges(
-    counts,
-    index => counts[index] >= MIN_PARALLEL_NODES,
-    workers,
-  )
+  let weights = contractions.map(contraction => {
+    contraction.remaining.map(node => {
+      shortcut_count_bound(contraction.graph, node).max(1L)
+    })
+  })
+  let (ranges, worker_count, largest) = if contractions.length() > 1 &&
+    combine_small {
+    split_weighted_contraction_ranges(counts, weights, workers)
+  } else {
+    split_contraction_ranges(
+      counts,
+      index => counts[index] >= MIN_PARALLEL_NODES,
+      workers,
+    )
+  }
   if ranges.length() <= 1 ||
     bitmap_size(largest).to_int64() * ranges.length().to_int64() >
     @int.MAX_VALUE.to_int64() {
