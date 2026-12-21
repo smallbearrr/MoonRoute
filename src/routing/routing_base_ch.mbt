@@ -50,7 +50,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade, Data] stall_at_ch_node(
       continue
     }
     let edge = offset.reinterpret_as_uint()
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     if is_ch_edge_in_direction(data, !direction) {
       // CH search edges have positive weights.
       let to = @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge)
@@ -98,7 +98,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_ch_node(
       continue
     }
     let edge = offset.reinterpret_as_uint()
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     if !is_ch_edge_in_direction(data, direction) {
       continue
     }
@@ -200,7 +200,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] routing_step_ch_into(
           continue
         }
         let edge = offset.reinterpret_as_uint()
-        let data = facade.get_edge_data_value(edge)
+        let data = facade.get_routing_edge_data_value(edge)
         if is_ch_edge_in_direction(data, direction) &&
           @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) ==
           node {
@@ -253,7 +253,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] find_smallest_ch_edge_to(
       continue
     }
     let edge = offset.reinterpret_as_uint()
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     let traversable = if forward {
       data.forward != 0
     } else {
@@ -283,7 +283,7 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] unpack_path_ch_with_ca
   while stack.pop() is Some((from, to)) {
     let edge = find_ch_path_edge(facade, from, to)
     // A packed path references existing edges with finite weights.
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     if data.shortcut {
       stack.push((data.turn_id, to))
       stack.push((from, data.turn_id))
@@ -321,7 +321,7 @@ pub fn[
       VisitEdge(from, to) => {
         let edge = find_ch_path_edge(facade, from, to)
         // A packed path references existing edges with finite weights.
-        let data = @engine_datafacade.CHAlgorithmDataFacade::get_edge_data_value(
+        let data = @engine_datafacade.CHAlgorithmDataFacade::get_routing_edge_data_value(
           facade, edge,
         )
         if data.shortcut {
@@ -592,7 +592,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] get_loop_metric_by(
       continue
     }
     let edge = offset.reinterpret_as_uint()
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     if data.forward != 0 &&
       @engine_datafacade.AlgorithmDataFacade::get_target(facade, edge) == node {
       let value = if duration { data.duration } else { data.weight }

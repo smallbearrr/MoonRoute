@@ -1096,6 +1096,14 @@ pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade
 }
 
 ///|
+pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_routing_edge_data_value(
+  self,
+  edge,
+) {
+  self.graph.edge_value(edge)
+}
+
+///|
 pub impl CHAlgorithmDataFacade for ContiguousInternalMemoryCHAlgorithmDataFacade with fn get_ch_edge_span(
   self,
   node,
@@ -1511,6 +1519,13 @@ pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for Contiguous
   Algorithm,
 ] with fn get_edge_data_value(self, edge) {
   CHAlgorithmDataFacade::get_edge_data_value(self.algorithm, edge)
+}
+
+///|
+pub impl[Algorithm : CHAlgorithmDataFacade] CHAlgorithmDataFacade for ContiguousInternalMemoryDataFacade[
+  Algorithm,
+] with fn get_routing_edge_data_value(self, edge) {
+  CHAlgorithmDataFacade::get_routing_edge_data_value(self.algorithm, edge)
 }
 
 ///|

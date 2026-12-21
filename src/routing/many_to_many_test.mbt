@@ -15,6 +15,7 @@ fn table_phantom(node : @base.NodeID) -> @engine_types.PhantomNode {
 ///|
 test "CH table uses a loop when approach masks negative graph weight" {
   let facade : CHTestFacade = {
+    fast_routing_read: false,
     graph: @ds.FilteredGraphView::new(
       @ds.StaticGraph::new(2, [
         ch_test_edge(0, 0, 20, 20, 20.0),
