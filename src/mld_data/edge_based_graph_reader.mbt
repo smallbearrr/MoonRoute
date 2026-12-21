@@ -165,7 +165,7 @@ pub fn graph_to_edges(
         if turn >= edges.length() {
           // Reserve geometrically for increasing sparse IDs.
           let capacity = edges.capacity()
-          if capacity <= 0x3fffffff {
+          if turn >= capacity && capacity <= 0x3fffffff {
             edges.reserve_capacity((turn + 1).max(capacity * 2))
           }
           edges.resize(turn + 1, empty)
