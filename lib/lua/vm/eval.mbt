@@ -1085,7 +1085,7 @@ fn State::eval_field(
   }
   frame.call.line = line
   if target is Table(table) && table.metatable is None {
-    return table.get_bytes_operand(key)
+    return table.get_field_operand(key)
   }
   self.index_bytes_operand(target, key, origin=frame.closure, expression=object)
 }

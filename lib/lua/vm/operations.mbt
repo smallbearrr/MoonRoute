@@ -52,7 +52,7 @@ pub fn State::get_metatable(self : State, value : Value) -> Table? {
 ///|
 fn State::metafield(self : State, value : Value, name : Bytes) -> Value {
   match self.get_metatable(value) {
-    Some(table) => table.get_bytes(name)
+    Some(table) => table.get_field_operand(name).to_value()
     None => Nil
   }
 }
@@ -131,7 +131,7 @@ fn State::index_bytes_operand(
   let mut target = object
   for _ in 0..<2000 {
     if target is Table(table) {
-      let value = table.get_bytes_operand(key)
+      let value = table.get_field_operand(key)
       if !value.is_nil() {
         return value
       }
