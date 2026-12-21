@@ -143,9 +143,11 @@ pub fn Extractor::run_with_block_profile(
   parsed.edge_list.clear()
   parsed.edge_list.shrink_to_fit()
   let names = @model.read_names(self.config.get_path(".osrm.names"))
+  report_stage("Node-based graph preparation and name loading")
   let segregated_edges = @guidance_analysis.find_segregated_nodes(
     node_factory, names,
   )
+  report_stage("Segregated intersection classification")
   let coordinates = node_factory.get_coordinates()
   @model.write_nodes(
     self.config.get_path(".osrm.nbg_nodes"),
