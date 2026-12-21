@@ -20,6 +20,11 @@ import {
 
 import {
   "moonbitlang/core/bench",
+  "moonbitlang/core/buffer",
+} for "wbtest"
+
+import {
+  "moonbitlang/core/bench",
 } for "test"
 
 import {
@@ -47,5 +52,6 @@ options(
     "scripting_environment_lua_native_test.mbt": [ "native" ],
     "turn_purity_parallel_native_test.mbt": [ "native" ],
     "way_benchmark_native_test.mbt": [ "native" ],
+    "way_stages_native_wbtest.mbt": [ "native" ],
   },
 )
