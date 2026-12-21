@@ -79,99 +79,165 @@ const INVALID_LEVEL : Level = 0xFFFFFFFF
 type LevelGraph = FixedArray[Level]
 
 ///|
-type FlowEndpoint = (@base.NodeID, @base.NodeID)
+// Compact adjacency in view order. After a split the backing edge ranges can
+// have gaps and need not be ordered by their absolute edge IDs.
+priv struct DinicIndex {
+  offsets : FixedArray[Int32]
+  targets : FixedArray[@base.NodeID]
+  slots : FixedArray[Int32]
+  slot_count : Int32
+}
 
 ///|
-// A residual edge is one logical endpoint pair. Keeping the active state in a
-// map preserves the old parallel-edge merging semantics without allocating a
-// node-sized bitset for every source that is touched.
+fn DinicIndex::new(view : BisectionGraphView) -> Self {
+  let nodes = view.nodes()
+  let count = nodes.length()
+  let offsets = FixedArray::make(count + 1, 0)
+  for i, node in nodes {
+    offsets[i + 1] = offsets[i] + (node.edges_end - node.edges_begin)
+  }
+  let edge_count = offsets[count]
+  let targets = FixedArray::make(edge_count, 0U)
+  let slots = FixedArray::make(edge_count, 0)
+  // Bucket both orientations by the smaller endpoint. Temporarily store
+  // each source in slots, leaving the traversal order in targets intact.
+  let heads = FixedArray::make(count, -1)
+  let next = FixedArray::make(edge_count, -1)
+  for source, node in nodes {
+    for i, edge in view.edges_of_node(node) {
+      let id = offsets[source] + i
+      let target = edge.value.target
+      let lower = source.min(target.reinterpret_as_int())
+      targets[id] = target
+      slots[id] = source
+      next[id] = heads[lower]
+      heads[lower] = id
+    }
+  }
+
+  let pair = FixedArray::make(count, -1)
+  let mut slot_count = 0
+  for head in heads {
+    // Entries older than the current bucket belong to a different pair.
+    let first_slot = slot_count
+    let mut id = head
+    while id != -1 {
+      let source = slots[id]
+      let target = targets[id].reinterpret_as_int()
+      let upper = source.max(target)
+      if pair[upper] < first_slot {
+        pair[upper] = slot_count
+        slot_count += 2
+      }
+      slots[id] = pair[upper] + (if source > target { 1 } else { 0 })
+      id = next[id]
+    }
+  }
+  { offsets, targets, slots, slot_count, }
+}
+
+///|
+// Independent calls may reuse a workspace even after a remap in place.
+// Compare the complete local adjacency, including row boundaries.
+fn DinicIndex::matches(self : DinicIndex, view : BisectionGraphView) -> Bool {
+  if self.offsets.length() != view.number_of_nodes() + 1 {
+    return false
+  }
+  for i, node in view.nodes() {
+    let start = self.offsets[i]
+    if self.offsets[i + 1] - start != node.edges_end - node.edges_begin {
+      return false
+    }
+    for j, edge in view.edges_of_node(node) {
+      if self.targets[start + j] != edge.value.target {
+        return false
+      }
+    }
+  }
+  true
+}
+
+///|
 priv struct FlowNeighbors {
-  states : Map[FlowEndpoint, Bool]
-  touched : Array[FlowEndpoint]
+  mut index : DinicIndex?
+  // Zero means untouched, one active and two cancelled since the last reset.
+  mut states : FixedArray[Byte]
+  touched : Array[Int32]
+  mut collect_metrics : Bool
   mut allocations : Int32
   mut reset_touched : Int32
   mut edge_checks : Int64
+  mut writes : Int64
   mut peak_states : Int32
 }
 
 ///|
 fn FlowNeighbors::new() -> Self {
   {
-    states: Map([]),
+    index: None,
+    states: [],
     touched: [],
+    collect_metrics: false,
     allocations: 0,
     reset_touched: 0,
     edge_checks: 0L,
+    writes: 0L,
     peak_states: 0,
   }
 }
 
 ///|
-fn FlowNeighbors::clear(self : FlowNeighbors) -> Unit {
-  self.reset_touched += self.touched.length()
-  for endpoint in self.touched {
-    self.states.remove(endpoint)
+fn FlowNeighbors::prepare(
+  self : FlowNeighbors,
+  view : BisectionGraphView,
+) -> DinicIndex {
+  if self.index is Some(index) && index.matches(view) {
+    return index
+  }
+  let index = DinicIndex::new(view)
+  self.index = Some(index)
+  index
+}
+
+///|
+fn FlowNeighbors::clear(self : FlowNeighbors, slot_count : Int32) -> Unit {
+  if self.collect_metrics {
+    self.reset_touched += self.touched.length()
+  }
+  for slot in self.touched {
+    self.states[slot] = 0
   }
   self.touched.clear()
-}
-
-///|
-fn FlowNeighbors::contains(
-  self : FlowNeighbors,
-  from : @base.NodeID,
-  to : @base.NodeID,
-) -> Bool {
-  match self.states.get((from, to)) {
-    Some(active) => active
-    None => false
+  if self.states.length() != slot_count {
+    self.states = FixedArray::make(slot_count, 0)
   }
 }
 
 ///|
-fn FlowNeighbors::insert(
-  self : FlowNeighbors,
-  from : @base.NodeID,
-  to : @base.NodeID,
-) -> Unit {
-  let endpoint : FlowEndpoint = (from, to)
-  if self.states.get(endpoint) is None {
-    self.touched.push(endpoint)
-    self.allocations += 1
-    self.peak_states = self.peak_states.max(self.touched.length())
+fn FlowNeighbors::contains_slot(self : FlowNeighbors, slot : Int32) -> Bool {
+  if self.collect_metrics {
+    self.edge_checks += 1L
   }
-  self.states[endpoint] = true
+  self.states[slot] == 1
 }
 
 ///|
-fn FlowNeighbors::remove(
-  self : FlowNeighbors,
-  from : @base.NodeID,
-  to : @base.NodeID,
-) -> Bool {
-  let endpoint : FlowEndpoint = (from, to)
-  if self.contains(from, to) {
-    self.states[endpoint] = false
-    true
+fn FlowNeighbors::augment(self : FlowNeighbors, slot : Int32) -> Unit {
+  let reverse = slot ^ 1
+  if self.contains_slot(reverse) {
+    self.states[reverse] = 2
   } else {
-    false
+    if self.states[slot] == 0 {
+      self.touched.push(slot)
+      if self.collect_metrics {
+        self.allocations += 1
+        self.peak_states = self.peak_states.max(self.touched.length())
+      }
+    }
+    self.states[slot] = 1
   }
-}
-
-///|
-priv struct DinicMetrics {
-  allocations : Int32
-  reset_touched : Int32
-  edge_checks : Int64
-  peak_states : Int32
-}
-
-///|
-fn FlowNeighbors::metrics(self : FlowNeighbors) -> DinicMetrics {
-  {
-    allocations: self.allocations,
-    reset_touched: self.reset_touched,
-    edge_checks: self.edge_checks,
-    peak_states: self.peak_states,
+  if self.collect_metrics {
+    self.writes += 1L
   }
 }
 
@@ -183,7 +249,7 @@ priv struct DinicWorkspace {
   border_sources : Array[@base.NodeID]
   border_sinks : Array[@base.NodeID]
   path : Array[@base.NodeID]
-  stack : Array[DinicSearchFrame]
+  cursors : Array[Int32]
 }
 
 ///|
@@ -195,7 +261,7 @@ fn DinicWorkspace::new(node_count : Int32) -> Self {
     border_sources: [],
     border_sinks: [],
     path: [],
-    stack: [],
+    cursors: [],
   }
 }
 
@@ -245,26 +311,26 @@ fn dinic_call_with_workspace(
   sink_nodes : SourceSinkNodes,
   workspace : DinicWorkspace,
 ) -> MinCut {
-  dinic_call_with_workspace_metrics(view, source_nodes, sink_nodes, workspace).0
+  let index = workspace.flow.prepare(view)
+  dinic_run(index, source_nodes, sink_nodes, workspace, false)
 }
 
 ///|
-// The test-facing variant exposes counters from the same workspace used by
-// production. This keeps instrumentation out of the public API while making
-// sparse-state and reset behavior observable in package tests.
-fn dinic_call_with_workspace_metrics(
-  view : BisectionGraphView,
+fn dinic_run(
+  index : DinicIndex,
   source_nodes : SourceSinkNodes,
   sink_nodes : SourceSinkNodes,
   workspace : DinicWorkspace,
-) -> (MinCut, DinicMetrics) {
-  workspace.flow.clear()
-  border_nodes(view, source_nodes, workspace.border_sources)
-  border_nodes(view, sink_nodes, workspace.border_sinks)
+  collect_metrics : Bool,
+) -> MinCut {
+  workspace.flow.collect_metrics = collect_metrics
+  workspace.flow.clear(index.slot_count)
+  border_nodes(index, source_nodes, workspace.border_sources)
+  border_nodes(index, sink_nodes, workspace.border_sinks)
   let mut flow_value = 0
   for ;; {
     let levels = compute_level_graph(
-      view,
+      index,
       workspace.border_sources,
       source_nodes,
       sink_nodes,
@@ -279,35 +345,32 @@ fn dinic_call_with_workspace_metrics(
       for source in source_nodes.ordered {
         levels[source.reinterpret_as_int()] = 0
       }
-      let cut = make_cut(levels, flow_value)
-      return (cut, workspace.flow.metrics())
+      return make_cut(levels, flow_value)
     }
     flow_value += blocking_flow(
       workspace.flow,
       levels,
-      view,
+      index,
       source_nodes,
       workspace.border_sinks,
       workspace.path,
-      workspace.stack,
+      workspace.cursors,
     )
   }
 }
 
 ///|
 fn border_nodes(
-  view : BisectionGraphView,
+  index : DinicIndex,
   terminals : SourceSinkNodes,
   border : Array[@base.NodeID],
 ) -> Unit {
   border.clear()
   for node in terminals.ordered {
-    let first_edge = view.begin_edges(node)
-    let end_edge = view.end_edges(node)
+    let first_edge = index.offsets[node.reinterpret_as_int()]
+    let end_edge = index.offsets[node.reinterpret_as_int() + 1]
     for edge_id in first_edge..<end_edge {
-      if !terminals.contains(
-          view.edge(edge_id.reinterpret_as_uint()).value.target,
-        ) {
+      if !terminals.contains(index.targets[edge_id]) {
         border.push(node)
         break
       }
@@ -329,18 +392,8 @@ fn make_cut(levels : LevelGraph, flow_value : Int32) -> MinCut {
 }
 
 ///|
-fn edge_has_flow(
-  flow : FlowNeighbors,
-  from : @base.NodeID,
-  to : @base.NodeID,
-) -> Bool {
-  flow.edge_checks += 1L
-  flow.contains(from, to)
-}
-
-///|
 fn compute_level_graph(
-  view : BisectionGraphView,
+  index : DinicIndex,
   border_sources : Array[@base.NodeID],
   source_nodes : SourceSinkNodes,
   sink_nodes : SourceSinkNodes,
@@ -348,15 +401,16 @@ fn compute_level_graph(
   levels : LevelGraph,
   queue : Array[@base.NodeID],
 ) -> LevelGraph {
-  for index in 0..<levels.length() {
-    levels[index] = INVALID_LEVEL
+  for i in 0..<levels.length() {
+    levels[i] = INVALID_LEVEL
   }
   queue.clear()
   for source in border_sources {
-    levels[source.reinterpret_as_int()] = 0
+    let id = source.reinterpret_as_int()
+    levels[id] = 0
     queue.push(source)
-    for edge_id in view.begin_edges(source)..<view.end_edges(source) {
-      let target = view.edge(edge_id.reinterpret_as_uint()).value.target
+    for edge_id in index.offsets[id]..<index.offsets[id + 1] {
+      let target = index.targets[edge_id]
       if source_nodes.contains(target) {
         levels[target.reinterpret_as_int()] = 0
       }
@@ -368,11 +422,12 @@ fn compute_level_graph(
     if sink_nodes.contains(node) {
       continue
     }
-    let next_level = levels[node.reinterpret_as_int()] + 1
-    for edge_id in view.begin_edges(node)..<view.end_edges(node) {
-      let target = view.edge(edge_id.reinterpret_as_uint()).value.target
-      if !edge_has_flow(flow, node, target) &&
-        levels[target.reinterpret_as_int()] > next_level {
+    let id = node.reinterpret_as_int()
+    let next_level = levels[id] + 1
+    for edge_id in index.offsets[id]..<index.offsets[id + 1] {
+      let target = index.targets[edge_id]
+      if levels[target.reinterpret_as_int()] > next_level &&
+        !flow.contains_slot(index.slots[edge_id]) {
         levels[target.reinterpret_as_int()] = next_level
         queue.push(target)
       }
@@ -385,30 +440,23 @@ fn compute_level_graph(
 fn blocking_flow(
   flow : FlowNeighbors,
   levels : LevelGraph,
-  view : BisectionGraphView,
+  index : DinicIndex,
   source_nodes : SourceSinkNodes,
   border_sinks : Array[@base.NodeID],
   path : Array[@base.NodeID],
-  stack : Array[DinicSearchFrame],
+  cursors : Array[Int32],
 ) -> Int32 {
   let mut flow_increase = 0
   for sink in border_sinks {
     if levels[sink.reinterpret_as_int()] == INVALID_LEVEL {
       continue
     }
-    for ;; {
-      get_augmenting_path(levels, sink, view, flow, source_nodes, path, stack)
-      if path.is_empty() {
-        break
-      }
-      for i in 1..<path.length() {
-        let from = path[i - 1]
-        let to = path[i]
-        // Cancel existing flow on the reverse edge before sending flow forward.
-        if flow.remove(to, from) {
-          continue
-        }
-        flow.insert(from, to)
+    while get_augmenting_path(
+            levels, sink, index, flow, source_nodes, path, cursors,
+          ) {
+      // Each cursor has advanced past the chosen edge in the reverse search.
+      for i = cursors.length() - 1; i >= 0; i = i - 1 {
+        flow.augment(index.slots[cursors[i] - 1] ^ 1)
       }
       flow_increase += 1
     }
@@ -417,53 +465,43 @@ fn blocking_flow(
 }
 
 ///|
-priv struct DinicSearchFrame {
-  mut next_edge : Int32
-  end_edge : Int32
-}
-
-///|
 fn get_augmenting_path(
   levels : LevelGraph,
   sink : @base.NodeID,
-  view : BisectionGraphView,
+  index : DinicIndex,
   flow : FlowNeighbors,
   source_nodes : SourceSinkNodes,
   path : Array[@base.NodeID],
-  stack : Array[DinicSearchFrame],
-) -> Unit {
+  cursors : Array[Int32],
+) -> Bool {
   // Search from the sink along descending levels. Keep a cursor per node
   // so backtracking resumes at the next edge in adjacency order.
   path.clear()
-  stack.clear()
+  cursors.clear()
   path.push(sink)
-  stack.push({
-    next_edge: view.begin_edges(sink),
-    end_edge: view.end_edges(sink),
-  })
-  while stack.last() is Some(frame) {
-    let node = path[path.length() - 1]
-    if frame.next_edge == frame.end_edge {
-      levels[node.reinterpret_as_int()] = INVALID_LEVEL
+  cursors.push(index.offsets[sink.reinterpret_as_int()])
+  while !path.is_empty() {
+    let depth = path.length() - 1
+    let node = path[depth].reinterpret_as_int()
+    let edge_id = cursors[depth]
+    if edge_id == index.offsets[node + 1] {
+      levels[node] = INVALID_LEVEL
       ignore(path.pop())
-      ignore(stack.pop())
+      ignore(cursors.pop())
       continue
     }
-
-    let target = view.edge(frame.next_edge.reinterpret_as_uint()).value.target
-    frame.next_edge += 1
-    if !edge_has_flow(flow, target, node) &&
-      levels[target.reinterpret_as_int()] + 1 ==
-      levels[node.reinterpret_as_int()] {
-      path.push(target)
+    cursors[depth] = edge_id + 1
+    let target = index.targets[edge_id]
+    let id = target.reinterpret_as_int()
+    // The forward slot exists even when only the reverse arc is listed.
+    if levels[id] + 1 == levels[node] &&
+      !flow.contains_slot(index.slots[edge_id] ^ 1) {
       if source_nodes.contains(target) {
-        path.rev_in_place()
-        return
+        return true
       }
-      stack.push({
-        next_edge: view.begin_edges(target),
-        end_edge: view.end_edges(target),
-      })
+      path.push(target)
+      cursors.push(index.offsets[id])
     }
   }
+  false
 }

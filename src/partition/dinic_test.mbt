@@ -67,6 +67,7 @@ test "dinic residual state keeps view-local endpoints with a nonzero offset" {
   let coordinates = Array::make(5, partition_test_coordinate(0, 0, 0.01))
   let edges : Array[@partition.BisectionInputEdge] = []
   // Underlying node 0 is outside the view. Targets remain view-local IDs.
+  push_partition_test_edge(edges, 0, 0)
   push_partition_test_edge(edges, 1, 1)
   push_partition_test_edge(edges, 2, 0)
   push_partition_test_edge(edges, 2, 2)
@@ -75,6 +76,7 @@ test "dinic residual state keeps view-local endpoints with a nonzero offset" {
   push_partition_test_edge(edges, 4, 2)
   let graph = make_partition_test_graph(coordinates, edges)
   let view = @partition.BisectionGraphView::new_range(graph, 1, 5)
+  assert_true(view.begin_edges(0) > 0)
   let sources = @partition.SourceSinkNodes::new(view.number_of_nodes())
   let sinks = @partition.SourceSinkNodes::new(view.number_of_nodes())
   sources.insert(0)
@@ -87,6 +89,89 @@ test "dinic residual state keeps view-local endpoints with a nonzero offset" {
   assert_eq(cut.num_edges, baseline.num_edges)
   assert_eq(cut.num_nodes_source, baseline.num_nodes_source)
   assert_eq(cut.flags, baseline.flags)
+}
+
+///|
+test "dinic uses only retained edges of an interleaved subgraph" {
+  let graph = make_split_test_graph(0.01)
+  let state = @partition.RecursiveBisectionState::new(graph)
+  let flags = [false, true, true, true, false, true, true, true]
+  let split = state.apply_bisection(0, 8, 0, flags[:])
+  let view = @partition.BisectionGraphView::new_range(graph, split, 8)
+  assert_eq(view.number_of_nodes(), 6)
+  assert_true(view.begin_edges(3) > view.end_edges(2))
+  let sources = @partition.SourceSinkNodes::new(6)
+  let sinks = @partition.SourceSinkNodes::new(6)
+  sources.insert(0)
+  sinks.insert(5)
+  let cut = @partition.DinicMaxFlow::new().call(view, sources, sinks)
+  let baseline = legacy_dinic_call(view, sources, sinks)
+  assert_eq(cut.num_edges, 2)
+  assert_eq(cut.num_edges, baseline.num_edges)
+  assert_eq(cut.num_nodes_source, baseline.num_nodes_source)
+  assert_eq(cut.flags, baseline.flags)
+}
+
+///|
+test "reverse search uses a logical slot even without forward adjacency" {
+  let edges : Array[@partition.BisectionInputEdge] = []
+  // The sink can descend through node 2 even though 2 has no edge to 3.
+  for (from, to) in [(0, 1), (0, 2), (1, 0), (1, 3), (2, 0), (3, 2), (3, 1)] {
+    push_partition_test_edge(edges, from, to)
+  }
+  let graph = make_partition_test_graph(
+    Array::make(4, partition_test_coordinate(0, 0, 0.01)),
+    edges,
+  )
+  let view = @partition.BisectionGraphView::new(graph)
+  let sources = @partition.SourceSinkNodes::new(4)
+  let sinks = @partition.SourceSinkNodes::new(4)
+  sources.insert(0)
+  sinks.insert(3)
+  let cut = @partition.DinicMaxFlow::new().call(view, sources, sinks)
+  let baseline = legacy_dinic_call(view, sources, sinks)
+  assert_eq(cut.num_edges, 2)
+  assert_eq(cut.num_edges, baseline.num_edges)
+  assert_eq(cut.num_nodes_source, baseline.num_nodes_source)
+  assert_eq(cut.flags, baseline.flags)
+}
+
+///|
+test "dinic endpoint slots match the legacy residual state on random graphs" {
+  let mut seed = 0x12345678U
+  for node_count in 6..<38 {
+    let coordinates = Array::make(
+      node_count,
+      partition_test_coordinate(0, 0, 0.01),
+    )
+    let edges : Array[@partition.BisectionInputEdge] = []
+    for source in 0..<node_count {
+      for _ in 0..<3 {
+        seed = seed * 1664525U + 1013904223U
+        let target = ((seed >> 8) % node_count.reinterpret_as_uint()).reinterpret_as_int()
+        push_partition_test_edge(edges, source, target)
+        push_partition_test_edge(edges, target, source)
+      }
+    }
+    for node in 0..<(node_count - 1) {
+      push_partition_test_edge(edges, node, node + 1)
+      push_partition_test_edge(edges, node + 1, node)
+    }
+    let graph = make_partition_test_graph(coordinates, edges)
+    let view = @partition.BisectionGraphView::new(graph)
+    let sources = @partition.SourceSinkNodes::new(node_count)
+    let sinks = @partition.SourceSinkNodes::new(node_count)
+    sources.insert(0)
+    sources.insert(1)
+    sinks.insert((node_count - 2).reinterpret_as_uint())
+    sinks.insert((node_count - 1).reinterpret_as_uint())
+    let cut = @partition.DinicMaxFlow::new().call(view, sources, sinks)
+    let baseline = legacy_dinic_call(view, sources, sinks)
+    assert_true(cut.num_edges > 0)
+    assert_eq(cut.num_edges, baseline.num_edges)
+    assert_eq(cut.num_nodes_source, baseline.num_nodes_source)
+    assert_eq(cut.flags, baseline.flags)
+  }
 }
 
 // This is the baseline residual representation from the previous implementation. It
