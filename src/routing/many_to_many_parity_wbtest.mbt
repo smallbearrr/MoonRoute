@@ -21,7 +21,9 @@ fn[T : @io.Bytewise] mld_table_test_block(
 }
 
 ///|
-fn mld_table_test_facade() -> @engine_datafacade.ContiguousInternalMemoryDataFacade[
+fn mld_table_test_facade(
+  ring_size~ : Int32 = 0,
+) -> @engine_datafacade.ContiguousInternalMemoryDataFacade[
   @engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade,
 ] raise {
   let path = ".mld-table-\{@sys.shm_process_id()}.leaf"
@@ -53,9 +55,9 @@ fn mld_table_test_facade() -> @engine_datafacade.ContiguousInternalMemoryDataFac
     ),
   }
   let nodes : Array[@model.EdgeBasedNode] = [
-    for id in 0U..<6U => {
+    for id in 0U..<ring_size.max(6).reinterpret_as_uint() => {
       {
-        geometry_id: @base.GeometryID::new(id, true),
+        geometry_id: @base.GeometryID::new(id % 6, true),
         component_id: { id: 1, is_tiny: false, },
         annotation_id: 0,
         segregated: false,
@@ -202,6 +204,13 @@ fn mld_table_test_facade() -> @engine_datafacade.ContiguousInternalMemoryDataFac
       3,
     ]),
   )
+  let blocks = if ring_size > 0 {
+    let common = blocks.filter(block => !block.0.has_prefix("/mld/"))
+    common.append(mld_ring_blocks(ring_size))
+    common
+  } else {
+    blocks
+  }
   let layout = @io.ContiguousDataLayout::new()
   for (name, count, bytes) in blocks {
     layout.set_block(
@@ -258,7 +267,7 @@ test "MLD table preserves duration and distance bytes for seeded coordinates" {
   let engine = @engine_types.MLDSearchEngineData::new()
   assert_true(engine.many_to_many_heap is None)
   let all = [0, 1, 2, 3, 4, 5]
-  let (durations, distances) = @routing.many_to_many_search_mld(
+  let (durations, distances) = many_to_many_search_mld(
     engine, facade, candidates, all, all, true,
   )
   let heap = engine.many_to_many_heap.unwrap()
@@ -280,9 +289,59 @@ test "MLD table preserves duration and distance bytes for seeded coordinates" {
     1141159423U, invalid, invalid, invalid, invalid, 0U, invalid, invalid, invalid,
     invalid, invalid, 1107370352U, 0U,
   ])
+  // One start plus six candidates exercises the scan. Repeating the same
+  // six columns or rows uses the index without changing the endpoint set.
+  let repeated = Array::makei(100, i => i % all.length())
+  for
+    (sources, targets) in [
+      (repeated, repeated),
+      ([0], repeated),
+      (repeated, [4]),
+    ] {
+    compare_mld_table("road", facade, candidates, sources, targets)
+    let (reference_times, reference_distances) = many_to_many_search_mld(
+      engine,
+      facade,
+      candidates,
+      if sources.length() == 1 {
+        sources
+      } else {
+        all
+      },
+      if targets.length() == 1 {
+        targets
+      } else {
+        all
+      },
+      true,
+    )
+    let samples = []
+    for _ in 0..<3 {
+      let start = @bench.monotonic_clock_start()
+      let (times, lengths) = many_to_many_search_mld(
+        engine, facade, candidates, sources, targets, true,
+      )
+      samples.push(@bench.monotonic_clock_end(start))
+      let stride = targets.length().min(all.length())
+      for row in 0..<sources.length() {
+        for col in 0..<targets.length() {
+          let actual = row * targets.length() + col
+          let expected = row % all.length() * stride + col % all.length()
+          assert_eq(times[actual].value(), reference_times[expected].value())
+          assert_eq(
+            lengths[actual].value().reinterpret_as_uint(),
+            reference_distances[expected].value().reinterpret_as_uint(),
+          )
+        }
+      }
+    }
+    println(
+      "MLD road \{sources.length()}x\{targets.length()} us \{samples[0]} \{samples[1]} \{samples[2]}",
+    )
+  }
   // Use a fresh heap to exercise first-query indexing without direct matches.
   let one_to_many = @engine_types.MLDSearchEngineData::new()
-  let (row, _) = @routing.many_to_many_search_mld(
+  let (row, _) = many_to_many_search_mld(
     one_to_many,
     facade,
     candidates,
@@ -292,7 +351,7 @@ test "MLD table preserves duration and distance bytes for seeded coordinates" {
   )
   assert_eq(row.map(value => value.value()), [21, 61])
   let many_to_one = @engine_types.MLDSearchEngineData::new()
-  let (column, _) = @routing.many_to_many_search_mld(
+  let (column, _) = many_to_many_search_mld(
     many_to_one,
     facade,
     candidates,
@@ -301,7 +360,7 @@ test "MLD table preserves duration and distance bytes for seeded coordinates" {
     false,
   )
   assert_eq(column.map(value => value.value()), [61, 40])
-  let _ = @routing.many_to_many_search_mld(
+  let _ = many_to_many_search_mld(
     engine,
     facade,
     candidates,

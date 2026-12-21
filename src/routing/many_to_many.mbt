@@ -45,8 +45,13 @@ fn append_table_bucket_batch(
 }
 
 ///|
-fn sort_table_buckets(buckets : Array[TableBucket], ch : Bool) -> Unit {
+fn[P : TableProbe] sort_table_buckets(
+  buckets : Array[TableBucket],
+  ch : Bool,
+  probe : P,
+) -> Unit {
   buckets.sort_by((a, b) => {
+    probe.count(BucketSort)
     let by_node = a.node.compare(b.node)
     if by_node != 0 {
       by_node
@@ -61,11 +66,13 @@ fn sort_table_buckets(buckets : Array[TableBucket], ch : Bool) -> Unit {
 }
 
 ///|
-fn first_table_bucket(
+fn[P : TableProbe] first_table_bucket(
   buckets : Array[TableBucket],
   node : @base.NodeID,
+  probe : P,
 ) -> Int32 {
   for lo = 0, hi = buckets.length(); lo < hi; {
+    probe.count(BucketBinary)
     let mid = lo + (hi - lo) / 2
     if buckets[mid].node < node {
       continue mid + 1, hi
@@ -328,7 +335,7 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch
       append_table_bucket_batch(buckets, batch, count)
     }
   }
-  sort_table_buckets(buckets, true)
+  sort_table_buckets(buckets, true, ())
   for row, source_index in source_indices {
     heap.clear()
     insert_source_in_heap(heap, candidates_list[source_index])
@@ -337,7 +344,7 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch
       let node = heap.node_at(slot)
       let weight = heap.weight_at(slot).value()
       let data = heap.data_at(slot)
-      for index in first_table_bucket(buckets, node)..<buckets.length() {
+      for index in first_table_bucket(buckets, node, ())..<buckets.length() {
         let bucket = buckets[index]
         if bucket.node != node {
           break
@@ -366,8 +373,95 @@ pub fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] many_to_many_search_ch
 }
 
 ///|
-fn update_mld_table_heap(
+// The unit implementation is specialized away in ordinary searches. Only
+// white-box queries supply an observer, scoped to a single table.
+priv trait TableProbe {
+  fn count(Self, TableWork) -> Unit
+  fn visit(Self, TableVisit, @base.LevelID) -> Unit
+  fn boundary(Self, @mld_data.ConstCell, @base.NodeID, Bool, @base.LevelID) -> Unit
+  fn heap_start(Self, @engine_types.ManyToManyMLDQueryHeap) -> Unit
+  fn heap_end(Self, @engine_types.ManyToManyMLDQueryHeap) -> Unit
+  fn endpoints(Self, Array[@base.NodeID]) -> Unit
+  fn buckets(Self, Array[TableBucket]) -> Unit
+}
+
+///|
+priv enum TableWork {
+  LinearEndpoint
+  EndpointSort
+  EndpointBinary
+  EndpointNeighbor
+  BucketSort
+  BucketBinary
+  BucketScan
+  DirectSeed
+}
+
+///|
+priv enum TableVisit {
+  Settled
+  Border
+  Clique
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn count(_, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn visit(_, _, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn boundary(_, _, _, _, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn heap_start(_, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn heap_end(_, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn endpoints(_, _) {
+  ()
+}
+
+///|
+#inline
+impl TableProbe for Unit with fn buckets(_, _) {
+  ()
+}
+
+///|
+#inline
+fn[P : TableProbe] pop_mld_table_heap(
   heap : @engine_types.ManyToManyMLDQueryHeap,
+  probe : P,
+) -> Int32 {
+  probe.heap_start(heap)
+  let slot = heap.delete_min_index()
+  probe.heap_end(heap)
+  slot
+}
+
+///|
+fn[P : TableProbe] update_mld_table_heap(
+  heap : @engine_types.ManyToManyMLDQueryHeap,
+  probe : P,
   node : @base.NodeID,
   weight : Int32,
   parent : @base.NodeID,
@@ -376,6 +470,8 @@ fn update_mld_table_heap(
   distance : Float,
   approach : @base.EdgeWeight,
 ) -> Unit {
+  probe.heap_start(heap)
+  defer probe.heap_end(heap)
   let index = heap.index_if_was_inserted(node)
   if index != @ds.INVALID_HANDLE {
     let current_weight = heap.weight_at(index).value()
@@ -418,8 +514,10 @@ fn update_mld_table_heap(
 ///|
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  P : TableProbe,
 ] relax_many_to_many_mld_border(
   facade : Facade,
+  probe : P,
   heap : @engine_types.ManyToManyMLDQueryHeap,
   node : @base.NodeID,
   weight : Int32,
@@ -472,8 +570,10 @@ fn[
       .value()
       .to_int()
     @base.assertion(node_weight + turn_weight > 0, "Invalid edge weight")
+    probe.visit(Border, level)
     update_mld_table_heap(
       heap,
+      probe,
       to,
       weight + turn_weight,
       node,
@@ -486,10 +586,96 @@ fn[
 }
 
 ///|
+priv struct MLDQueryLevelIndex {
+  partition : @mld_data.MultiLevelPartitionView
+  endpoint_nodes : Array[@base.NodeID]
+}
+
+///|
+fn[P : TableProbe] MLDQueryLevelIndex::new(
+  partition : @mld_data.MultiLevelPartitionView,
+  candidates : ArrayView[@engine_types.PhantomNodeCandidates],
+  start_index : Int32,
+  indices : ArrayView[Int32],
+  probe : P,
+) -> MLDQueryLevelIndex? {
+  let endpoint_nodes : Array[@base.NodeID] = []
+  fn add_phantom(phantom : @engine_types.PhantomNode) -> Unit {
+    if phantom.forward_segment_id.enabled {
+      endpoint_nodes.push(phantom.forward_segment_id.id)
+    }
+    if phantom.reverse_segment_id.enabled {
+      endpoint_nodes.push(phantom.reverse_segment_id.id)
+    }
+  }
+  // The start list is included in every query, alongside the selected end lists.
+  for phantom in candidates[start_index] {
+    add_phantom(phantom)
+  }
+  for candidate_index in indices {
+    for phantom in candidates[candidate_index] {
+      add_phantom(phantom)
+    }
+  }
+  if endpoint_nodes.length() < 8 {
+    return None
+  }
+  let partition_ids = @mld_data.PartitionStorage::partition(partition)
+  probe.endpoints(endpoint_nodes)
+  endpoint_nodes.sort_by((left, right) => {
+    probe.count(EndpointSort)
+    partition_ids[left.reinterpret_as_int()].compare(
+      partition_ids[right.reinterpret_as_int()],
+    )
+  })
+  Some({ partition, endpoint_nodes, })
+}
+
+///|
+// Higher levels occupy more significant bits. All IDs sharing a prefix
+// form one interval, so a longest shared prefix is attained by a neighbor
+// of the lower bound. Equal IDs give level zero, including duplicates.
+fn[P : TableProbe] MLDQueryLevelIndex::level(
+  self : MLDQueryLevelIndex,
+  node : @base.NodeID,
+  probe : P,
+) -> @base.LevelID {
+  let partition = self.partition
+  let partition_ids = @mld_data.PartitionStorage::partition(partition)
+  let node_partition = partition_ids[node.reinterpret_as_int()]
+  let endpoints = self.endpoint_nodes
+  for lo = 0, hi = endpoints.length(); lo < hi; {
+    probe.count(EndpointBinary)
+    let mid = lo + (hi - lo) / 2
+    if partition_ids[endpoints[mid].reinterpret_as_int()] < node_partition {
+      continue mid + 1, hi
+    }
+    continue lo, mid
+  } nobreak {
+    let mut level = @base.INVALID_LEVEL_ID
+    if lo > 0 {
+      probe.count(EndpointNeighbor)
+      level = level.min(
+        partition.get_highest_different_level(node, endpoints[lo - 1]),
+      )
+    }
+    if lo < endpoints.length() {
+      probe.count(EndpointNeighbor)
+      level = level.min(
+        partition.get_highest_different_level(node, endpoints[lo]),
+      )
+    }
+    level
+  }
+}
+
+///|
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  P : TableProbe,
 ] relax_many_to_many_mld(
   facade : Facade,
+  probe : P,
   heap : @engine_types.ManyToManyMLDQueryHeap,
   node : @base.NodeID,
   weight : Int32,
@@ -497,12 +683,17 @@ fn[
   query : MLDQuery,
   maximal_level : @base.LevelID,
   direction~ : Bool,
+  indexed_endpoints~ : MLDQueryLevelIndex? = None,
 ) -> Unit {
   @base.assertion(
     !@engine_datafacade.BaseDataFacade::exclude_node(facade, node),
     "Excluded search node",
   )
-  let level = get_node_query_level(facade, node, query)
+  let level = match indexed_endpoints {
+    Some(index) => index.level(node, probe)
+    None => get_node_query_level(facade, node, query, probe)
+  }
+  probe.visit(Settled, level)
   if level >= maximal_level {
     return
   }
@@ -518,6 +709,7 @@ fn[
     )
     let cell = cells.get_cell(metric, level, partition.get_cell(level, node))
     let forward = direction == FORWARD_DIRECTION
+    probe.boundary(cell, node, forward, level)
     let nodes = if forward {
       cell.get_destination_nodes()
     } else {
@@ -550,8 +742,10 @@ fn[
       let to = nodes[index]
       let shortcut_weight = weights[index].value()
       if shortcut_weight != invalid_weight && node != to {
+        probe.visit(Clique, level)
         update_mld_table_heap(
           heap,
+          probe,
           to,
           weight + shortcut_weight,
           node,
@@ -565,6 +759,7 @@ fn[
   }
   relax_many_to_many_mld_border(
     facade,
+    probe,
     heap,
     node,
     weight,
@@ -682,9 +877,12 @@ fn many_to_many_mld_finish_at_node(
 ///|
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  P : TableProbe,
 ] one_to_many_search_mld(
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
+  probe : P,
+  use_index : Bool,
   candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
   start_index : Int32,
   end_indices : ArrayView[Int32],
@@ -717,6 +915,7 @@ fn[
         node, false, duration, distance, approach,
       )
       if targets.contains(node) {
+        probe.count(DirectSeed)
         // A direct match can be unreachable until the search returns via a loop.
         many_to_many_mld_finish_at_node(
           targets,
@@ -727,6 +926,7 @@ fn[
         )
         relax_many_to_many_mld_border(
           facade,
+          probe,
           heap,
           node,
           weight.value(),
@@ -740,14 +940,31 @@ fn[
     },
   )
   let query = IndexedCandidates(candidates_list, start_index, end_indices)
+  if heap.empty() || targets.is_empty() {
+    return table.result()
+  }
+  let indexed_endpoints = if use_index {
+    MLDQueryLevelIndex::new(
+      @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
+        facade,
+      ),
+      candidates_list,
+      start_index,
+      end_indices,
+      probe,
+    )
+  } else {
+    None
+  }
   while !heap.empty() && !targets.is_empty() {
-    let settled = heap.delete_min_index()
+    let settled = pop_mld_table_heap(heap, probe)
     let node = heap.node_at(settled)
     let weight = heap.weight_at(settled).value()
     let data = heap.data_at(settled)
     many_to_many_mld_finish_at_node(targets, table, node, weight, data)
     relax_many_to_many_mld(
       facade,
+      probe,
       heap,
       node,
       weight,
@@ -755,6 +972,7 @@ fn[
       query,
       @base.INVALID_LEVEL_ID,
       direction~,
+      indexed_endpoints~,
     )
   }
   table.result()
@@ -763,9 +981,11 @@ fn[
 ///|
 fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  P : TableProbe,
 ] bidirectional_many_to_many_search_mld(
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
+  probe : P,
   candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
   start_indices : ArrayView[Int32],
   end_indices : ArrayView[Int32],
@@ -799,7 +1019,7 @@ fn[
     while !heap.empty() {
       let mut count = 0
       while count < batch.length() && !heap.empty() {
-        let slot = heap.delete_min_index()
+        let slot = pop_mld_table_heap(heap, probe)
         let node = heap.node_at(slot)
         let weight = heap.weight_at(slot).value()
         let data = heap.data_at(slot)
@@ -814,6 +1034,7 @@ fn[
         count += 1
         relax_many_to_many_mld(
           facade,
+          probe,
           heap,
           node,
           weight,
@@ -826,7 +1047,8 @@ fn[
       append_table_bucket_batch(buckets, batch, count)
     }
   }
-  sort_table_buckets(buckets, false)
+  probe.buckets(buckets)
+  sort_table_buckets(buckets, false, probe)
   let start_count = start_indices.length()
   let end_count = end_indices.length()
   for row, index in start_indices {
@@ -839,14 +1061,15 @@ fn[
     }
     let query = Candidates(candidates[:])
     while !heap.empty() {
-      let settled = heap.delete_min_index()
+      let settled = pop_mld_table_heap(heap, probe)
       let node = heap.node_at(settled)
       let weight = heap.weight_at(settled).value()
       let data = heap.data_at(settled)
       let approach = data.approach.value()
       let duration = data.duration.value()
       let distance = data.distance.value()
-      for index in first_table_bucket(buckets, node)..<buckets.length() {
+      for index in first_table_bucket(buckets, node, probe)..<buckets.length() {
+        probe.count(BucketScan)
         let bucket = buckets[index]
         if bucket.node != node {
           break
@@ -869,6 +1092,7 @@ fn[
       }
       relax_many_to_many_mld(
         facade,
+        probe,
         heap,
         node,
         weight,
@@ -894,10 +1118,38 @@ pub fn[
   target_indices : ArrayView[Int32],
   calculate_distance : Bool,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
+  search_mld_table(
+    engine_working_data,
+    facade,
+    candidates_list,
+    source_indices,
+    target_indices,
+    calculate_distance,
+    (),
+    use_index=true,
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  P : TableProbe,
+] search_mld_table(
+  engine_working_data : @engine_types.MLDSearchEngineData,
+  facade : Facade,
+  candidates_list : ArrayView[@engine_types.PhantomNodeCandidates],
+  source_indices : ArrayView[Int32],
+  target_indices : ArrayView[Int32],
+  calculate_distance : Bool,
+  probe : P,
+  use_index~ : Bool,
+) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
   if source_indices.length() == 1 {
     one_to_many_search_mld(
       engine_working_data,
       facade,
+      probe,
+      use_index,
       candidates_list,
       source_indices[0],
       target_indices,
@@ -908,6 +1160,8 @@ pub fn[
     one_to_many_search_mld(
       engine_working_data,
       facade,
+      probe,
+      use_index,
       candidates_list,
       target_indices[0],
       source_indices,
@@ -918,6 +1172,7 @@ pub fn[
     bidirectional_many_to_many_search_mld(
       engine_working_data,
       facade,
+      probe,
       candidates_list,
       target_indices,
       source_indices,
@@ -928,6 +1183,7 @@ pub fn[
     bidirectional_many_to_many_search_mld(
       engine_working_data,
       facade,
+      probe,
       candidates_list,
       source_indices,
       target_indices,
