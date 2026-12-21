@@ -163,6 +163,35 @@ test "empty graph and sparse repeated turns after graph edits" {
 }
 
 ///|
+test "sparse turn growth respects existing capacity and preserves records" {
+  let input = [
+    archive_edge(0, 10, 10, 1),
+    archive_edge(1, 11, 11, 2),
+    archive_edge(2, 12, 12, 3),
+    archive_edge(3, 13, 13, 4),
+    archive_edge(4, 14, 14, 5),
+    archive_edge(5, 15, 15, 6),
+    archive_edge(6, 16, 16, 7),
+    archive_edge(7, 17, 17, 8),
+    archive_edge(8, 18, 16, 9),
+  ]
+  let graph = check_edge_archive(19, input)
+  let records = @mld_data.graph_to_edges(graph)
+
+  assert_eq(records.length(), 18)
+  assert_true(records.capacity() <= records.length() * 2)
+  assert_eq(records[10].source, 0U)
+  assert_eq(records[10].target, 10U)
+  assert_eq(records[16].source, 8U)
+  assert_eq(records[16].target, 18U)
+  assert_eq(records[16].data.weight.value(), 9)
+  assert_true(records[0].data == @model.EdgeData::new())
+  assert_true(records[1].data == @model.EdgeData::new())
+  records[0].data.turn_id = 99U
+  assert_eq(records[1].data.turn_id, 0U)
+}
+
+///|
 test "graph loader rejects inconsistent record widths, counts, and missing checksum" {
   let path = "invalid-graph.ebg"
   defer (@sys.fileio_remove(path) catch { _ => () })
