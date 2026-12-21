@@ -156,6 +156,9 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   if max_entries == 0 {
     return
   }
+  let node_cells_by_level = Array::makei(plans.length(), index => {
+    self.make_subcell_index(graph, (index + 1).to_byte())
+  })
   // The parent materializes all rows. A child only needs the matrices of
   // subcells inside the cells that it will search at the next level.
   let child_inputs : Array[Array[Array[Int32]]] = []
@@ -223,6 +226,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
             filtered.metric,
             level,
             id.reinterpret_as_uint(),
+            node_cells_by_level[index][:],
             (cell, _, row) => {
               let destinations = cell.get_destination_nodes()
               let row_start = cell_start +
@@ -290,6 +294,10 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_sequential(
 ) -> Unit {
   let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
   let stamps = DestinationStamps::new(graph.number_of_nodes())
+  let node_cells_by_level = Array::makei(
+    self.partition.get_number_of_levels().to_int() - 1,
+    index => self.make_subcell_index(graph, (index + 1).to_byte()),
+  )
   for filtered in filtered_metrics {
     for level in 1..<self.partition.get_number_of_levels().to_int() {
       let level_id = level.to_byte()
@@ -305,6 +313,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_sequential(
         filtered.metric,
         level_id,
         count,
+        node_cells_by_level[level - 1][:],
       )
     }
   }
@@ -340,6 +349,7 @@ fn[Graph : CellGraph] CellCustomizer::try_customize_level_in_parallel(
   if entries_per_filter == 0 {
     return false
   }
+  let node_cells = self.make_subcell_index(graph, level)
   // Workers own disjoint cells in every filter. Each filter has its own span
   // of results, split into blocks to keep byte offsets within 32 bits.
   let filter_stride = entries_per_filter.to_int64()
@@ -382,6 +392,7 @@ fn[Graph : CellGraph] CellCustomizer::try_customize_level_in_parallel(
             filtered.metric,
             level,
             id.reinterpret_as_uint(),
+            node_cells[:],
             (cell, _, row) => {
               let destinations = cell.get_destination_nodes()
               let row_start = cell_start +

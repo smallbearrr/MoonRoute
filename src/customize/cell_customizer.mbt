@@ -172,6 +172,10 @@ pub fn[Graph : CustomizerGraph] CellCustomizer::customize(
   level : @base.LevelID,
   id : @base.CellID,
 ) -> Unit {
+  let node_cells = self.make_subcell_index(
+    CustomizerGraphView::{ graph, },
+    level,
+  )
   self.customize_cell(
     CustomizerGraphView::{ graph, },
     heap,
@@ -181,7 +185,25 @@ pub fn[Graph : CustomizerGraph] CellCustomizer::customize(
     metric,
     level,
     id,
+    node_cells[:],
   )
+}
+
+///|
+fn[Graph : CellGraph] CellCustomizer::make_subcell_index(
+  self : CellCustomizer,
+  graph : Graph,
+  level : @base.LevelID,
+) -> Array[@base.CellID] {
+  // Packed partition IDs are otherwise decoded once for every settled node and edge target.
+  if level == 1U.to_byte() {
+    []
+  } else {
+    let sublevel = level - 1U.to_byte()
+    Array::makei(graph.number_of_nodes(), node => {
+      self.partition.get_cell(sublevel, node.reinterpret_as_uint())
+    })
+  }
 }
 
 ///|
@@ -195,6 +217,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
   metric : @mld_data.CellMetric,
   level : @base.LevelID,
   id : @base.CellID,
+  node_cells : ArrayView[@base.CellID],
 ) -> Unit {
   self.customize_rows(
     graph,
@@ -205,6 +228,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
     metric,
     level,
     id,
+    node_cells,
     (cell, source, _) => {
       let weights = cell.get_out_weight(source)
       let durations = cell.get_out_duration(source)
@@ -230,6 +254,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
   metric : @mld_data.CellMetric,
   level : @base.LevelID,
   id : @base.CellID,
+  node_cells : ArrayView[@base.CellID],
   write_row : (@mld_data.Cell, @base.NodeID, Int32) -> Unit raise?,
 ) -> Unit raise? {
   let cell = cells.get_cell(metric, level, id)
@@ -255,7 +280,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
       let weight = heap.weight_at(slot).to_int()
       let data = heap.data_at(slot)
       self.relax_node(
-        graph, cells, allowed_nodes, metric, heap, level, node, weight, data,
+        graph, cells, allowed_nodes, metric, heap, level, node, weight, data, node_cells,
       )
       let index = node.reinterpret_as_int()
       if destination_stamps.stamps[index] == stamp {
@@ -317,8 +342,17 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_cells(
     let number_of_cells = self.partition
       .get_number_of_cells(level_id)
       .reinterpret_as_int()
+    let node_cells = self.make_subcell_index(graph, level_id)
     self.customize_level(
-      graph, heap, destination_stamps, cells, allowed_nodes, metric, level_id, number_of_cells,
+      graph,
+      heap,
+      destination_stamps,
+      cells,
+      allowed_nodes,
+      metric,
+      level_id,
+      number_of_cells,
+      node_cells[:],
     )
   }
 }
@@ -334,6 +368,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_level(
   metric : @mld_data.CellMetric,
   level : @base.LevelID,
   number_of_cells : Int32,
+  node_cells : ArrayView[@base.CellID],
 ) -> Unit {
   for id in 0..<number_of_cells {
     self.customize_cell(
@@ -345,6 +380,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_level(
       metric,
       level,
       id.reinterpret_as_uint(),
+      node_cells[:],
     )
   }
 }
@@ -361,13 +397,14 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
   node : @base.NodeID,
   weight : Int32,
   data : HeapData,
+  node_cells : ArrayView[@base.CellID],
 ) -> Unit {
   let first_level = level == 1U.to_byte()
   let sublevel = level - 1U.to_byte()
   let subcell_id = if first_level {
     @base.INVALID_CELL_ID
   } else {
-    self.partition.get_cell(sublevel, node)
+    node_cells[node.reinterpret_as_int()]
   }
   if !first_level && !data.from_clique {
     let subcell = cells.get_cell(metric, sublevel, subcell_id)
@@ -402,7 +439,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
     }
     let edge_data = graph.edge_data(edge)
     if edge_data.forward &&
-      (first_level || subcell_id != self.partition.get_cell(sublevel, target)) {
+      (first_level || subcell_id != node_cells[target.reinterpret_as_int()]) {
       relax_target(
         heap,
         target,

@@ -79,7 +79,7 @@ test "multilevel metric archives are identical with one, two, and eight workers"
   assert_true(across.value() > 0 && across != @base.invalid_edge_weight)
   @mld_data.write_cell_metrics(path, Map([("weight", serial)]))
   let expected = read_metric_bytes(path)
-  for workers in [2U, 8U] {
+  for workers in [2U, 4U, 8U] {
     let parallel = customize_filtered_metrics(
       graph, storage, customizer, filters, workers,
     )
