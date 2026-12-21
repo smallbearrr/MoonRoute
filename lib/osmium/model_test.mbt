@@ -180,6 +180,7 @@ test "protobuf dense node arrays decode with compression" {
   assert_eq(nodes[0].user, "Ada")
   assert_true(nodes[0].visible)
   assert_eq(nodes[0].tags.get_value_by_key("name"), Some("Cafe"))
+  assert_eq(nodes[1].tags.size(), 0)
   assert_eq(nodes[1].id, 2L)
   assert_false(nodes[1].visible)
 }

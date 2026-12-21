@@ -1,6 +1,9 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+let empty_dense_tags : TagList = { values: [], }
+
+///|
 fn PrimitiveBlock::read_dense(
   self : PrimitiveBlock,
   bytes : BytesView,
@@ -56,23 +59,32 @@ fn PrimitiveBlock::read_dense(
     id = checked_add(id, zigzag(ids[i]))
     lat = checked_add(lat, zigzag(lats[i]))
     lon = checked_add(lon, zigzag(lons[i]))
-    let tags = []
+    let mut tags = empty_dense_tags
     if has_tags {
-      while true {
-        if tag_index >= flat_tags.length() {
-          raise OsmError("missing DenseNodes tag separator")
-        }
-        let key = flat_tags[tag_index]
+      if tag_index >= flat_tags.length() {
+        raise OsmError("missing DenseNodes tag separator")
+      }
+      if flat_tags[tag_index] == 0UL {
         tag_index += 1
-        if key == 0UL {
-          break
+      } else {
+        let values = []
+        while true {
+          if tag_index >= flat_tags.length() {
+            raise OsmError("missing DenseNodes tag separator")
+          }
+          let key = flat_tags[tag_index]
+          tag_index += 1
+          if key == 0UL {
+            break
+          }
+          if tag_index >= flat_tags.length() {
+            raise OsmError("missing DenseNodes tag value")
+          }
+          let value = flat_tags[tag_index]
+          tag_index += 1
+          values.push(Tag::{ key: self.string(key), value: self.string(value), })
         }
-        if tag_index >= flat_tags.length() {
-          raise OsmError("missing DenseNodes tag value")
-        }
-        let value = flat_tags[tag_index]
-        tag_index += 1
-        tags.push(Tag::{ key: self.string(key), value: self.string(value), })
+        tags = { values, }
       }
     }
     let meta = Metadata::new()
@@ -102,7 +114,7 @@ fn PrimitiveBlock::read_dense(
     if !info[5].is_empty() {
       meta.visible = info[5][i] != 0UL
     }
-    push_node(buffer, id, meta, { values: tags, }, self.location(lon, lat))
+    push_node(buffer, id, meta, tags, self.location(lon, lat))
   }
   if tag_index != flat_tags.length() {
     raise OsmError("extra DenseNodes tag data")
