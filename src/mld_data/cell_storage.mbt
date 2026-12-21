@@ -620,47 +620,15 @@ fn CellStorageImpl::from_parts(
 }
 
 ///|
-fn insert_boundary_group(
-  storage : CellStorageImpl,
-  level_offset : UInt64,
-  pairs : Array[(UInt32, @base.NodeID)],
-  source : Bool,
-) -> Unit {
-  let mut begin = 0
-  while begin < pairs.length() {
-    let cell_id = pairs[begin].0
-    let mut end = begin + 1
-    while end < pairs.length() && pairs[end].0 == cell_id {
-      end += 1
-    }
-    let cell_index = (level_offset + cell_id.to_uint64()).to_int()
-    let cell = storage.cells[cell_index]
-    if source {
-      let updated = {
-        ..cell,
-        source_boundary_offset: storage.source_boundary.size().to_uint64(),
-        num_source_nodes: (end - begin).reinterpret_as_uint(),
-      }
-      for index in begin..<end {
-        storage.source_boundary.push(pairs[index].1)
-      }
-      storage.cells[cell_index] = updated
-    } else {
-      let updated = {
-        ..cell,
-        destination_boundary_offset: storage.destination_boundary
-        .size()
-        .to_uint64(),
-        num_destination_nodes: (end - begin).reinterpret_as_uint(),
-      }
-      for index in begin..<end {
-        storage.destination_boundary.push(pairs[index].1)
-      }
-      storage.cells[cell_index] = updated
-    }
-    begin = end
-  }
+#valtype
+priv struct BoundaryNode {
+  node : UInt32
+  cell : Int32
+  source : Bool
+  destination : Bool
 }
+
+///|
 
 ///|
 pub(open) trait CellStorageGraph {
@@ -685,11 +653,12 @@ pub impl CellStorageGraph for DynamicEdgeBasedGraph with fn for_each_adjacent_ed
   node,
   visit,
 ) {
-  let range = self.get_adjacent_edge_range(node)
-  for index in range.first..<range.last {
-    let edge = index.reinterpret_as_uint()
-    let data = self.get_edge_data(edge).base
-    visit(self.get_target(edge), data.forward, data.backward)
+  let adjacency = self.graph.node_array[node.reinterpret_as_int()]
+  let slots = self.graph.edge_list
+  for index in adjacency.first_edge..<(adjacency.first_edge + adjacency.edges) {
+    let slot = slots[index]
+    let data = slot.data.unwrap().base
+    visit(slot.target, data.forward, data.backward)
   }
 }
 
@@ -698,70 +667,130 @@ pub fn[Graph : CellStorageGraph] CellStorageImpl::from_partition(
   partition : MultiLevelPartition,
   graph : Graph,
 ) -> CellStorageImpl raise @base.Exception {
-  let storage = CellStorageImpl::new()
+  let offsets : Array[UInt64] = []
   let mut number_of_cells = 0UL
   let levels = partition.get_number_of_levels().to_int()
   for level in 1..<levels {
-    storage.level_to_cell_offset.push(number_of_cells)
+    offsets.push(number_of_cells)
     number_of_cells += partition
       .get_number_of_cells(level.to_byte())
       .to_uint64()
   }
-  storage.level_to_cell_offset.push(number_of_cells)
+  offsets.push(number_of_cells)
   guard number_of_cells <= 2147483647UL else {
     raise @base.exception("cell storage exceeds array capacity")
   }
-  for _ in 0..<number_of_cells.to_int() {
-    storage.cells.push(CellData::new())
+  let cells = Array::makei(number_of_cells.to_int(), _ => CellData::new())
+  if levels <= 1 {
+    return CellStorageImpl::from_parts([], [], cells, offsets)
   }
 
-  let mut unconnected = 0UL
-  for level_index in 1..<levels {
-    let level = level_index.to_byte()
-    let level_offset = storage.level_to_cell_offset[level_index - 1]
-    let source_pairs : Array[(UInt32, @base.NodeID)] = []
-    let destination_pairs : Array[(UInt32, @base.NodeID)] = []
-    for node in 0..<graph.get_number_of_nodes() {
-      let node_id = node.reinterpret_as_uint()
-      let cell_id = partition.get_cell(level, node_id)
-      let mut is_source = false
-      let mut is_destination = false
-      let mut is_boundary = false
-      graph.for_each_adjacent_edge(node_id, (other, forward, backward) => {
-        let same_cell = partition.get_cell(level, other) == cell_id
-        if !same_cell {
-          is_boundary = true
-        } else {
-          is_source = is_source || forward
-          is_destination = is_destination || backward
-        }
-      })
-      if is_boundary {
-        if is_source {
-          source_pairs.push((cell_id, node_id))
-        }
-        if is_destination || !is_source {
-          destination_pairs.push((cell_id, node_id))
-        }
-        if !is_source && !is_destination {
-          unconnected += 1UL
-          @base.Log::new(@base.LogWarning)
-          .write(
-            "Found unconnected boundary node \{node_id}(\{cell_id}) on level \{level_index}",
-          )
-          .flush()
+  // A bit per level records whether any edge leaves the cell or gives
+  // the node an internal forward/backward connection at that level.
+  let boundaries : FixedArray[Array[BoundaryNode]] = FixedArray::makei(
+    levels - 1,
+    _ => [],
+  )
+  let masks = partition.level_data.lidx_to_mask
+  let packed = partition.partition
+  let all_levels = (1U << (levels - 1)) - 1U
+  let mut current = 0UL
+  let mut outside = 0U
+  let mut sources = 0U
+  let mut destinations = 0U
+  fn visit(other : UInt32, forward : Bool, backward : Bool) -> Unit {
+    let difference = current ^ packed[other.reinterpret_as_int()]
+    let mut internal = all_levels
+    if difference != 0UL {
+      for level in 0..<(levels - 1) {
+        if (difference & masks[level]) != 0UL {
+          internal = internal ^ (1U << level)
         }
       }
+      outside = outside | (all_levels ^ internal)
     }
-    // Nodes are collected in node ID order. Keep that order within each cell.
-    source_pairs
-    .mut_view()
-    .stable_sort_by((left, right) => left.0.compare(right.0))
-    destination_pairs
-    .mut_view()
-    .stable_sort_by((left, right) => left.0.compare(right.0))
-    insert_boundary_group(storage, level_offset, source_pairs, true)
-    insert_boundary_group(storage, level_offset, destination_pairs, false)
+    if forward {
+      sources = sources | internal
+    }
+    if backward {
+      destinations = destinations | internal
+    }
+  }
+  for node in 0..<graph.get_number_of_nodes() {
+    current = packed[node]
+    outside = 0U
+    sources = 0U
+    destinations = 0U
+    let node_id = node.reinterpret_as_uint()
+    graph.for_each_adjacent_edge(node_id, visit)
+    while outside != 0U {
+      let level = outside.ctz()
+      outside = outside & (outside - 1U)
+      let cell_id = partition.get_cell((level + 1).to_byte(), node_id)
+      let index = offsets[level].to_int() + cell_id.reinterpret_as_int()
+      let source = (sources & (1U << level)) != 0U
+      let destination = (destinations & (1U << level)) != 0U
+      boundaries[level].push({
+        node: node_id,
+        cell: index,
+        source,
+        destination,
+      })
+      if source {
+        cells[index].num_source_nodes += 1U
+      }
+      if destination || !source {
+        cells[index].num_destination_nodes += 1U
+      }
+    }
+  }
+
+  // Prefix sums give each cell a contiguous slice. Replay nodes in their
+  // original order, using the counts as cursors, leaving empty offsets invalid.
+  let mut value_offset = 0UL
+  let mut source_count = 0
+  let mut destination_count = 0
+  for cell in cells {
+    cell.value_offset = value_offset
+    value_offset += cell.num_source_nodes.to_uint64() *
+      cell.num_destination_nodes.to_uint64()
+    if cell.num_source_nodes != 0U {
+      cell.source_boundary_offset = source_count.to_uint64()
+      source_count += cell.num_source_nodes.reinterpret_as_int()
+      cell.num_source_nodes = 0U
+    }
+    if cell.num_destination_nodes != 0U {
+      cell.destination_boundary_offset = destination_count.to_uint64()
+      destination_count += cell.num_destination_nodes.reinterpret_as_int()
+      cell.num_destination_nodes = 0U
+    }
+  }
+  let source_boundary = Array::make(source_count, 0U)
+  let destination_boundary = Array::make(destination_count, 0U)
+  let mut unconnected = 0UL
+  for level, entries in boundaries {
+    for entry in entries {
+      let cell = cells[entry.cell]
+      if entry.source {
+        source_boundary[cell.source_boundary_offset.to_int() +
+        cell.num_source_nodes.reinterpret_as_int()] = entry.node
+        cell.num_source_nodes += 1U
+      }
+      if entry.destination || !entry.source {
+        destination_boundary[cell.destination_boundary_offset.to_int() +
+        cell.num_destination_nodes.reinterpret_as_int()] = entry.node
+        cell.num_destination_nodes += 1U
+      }
+      if !entry.source && !entry.destination {
+        unconnected += 1UL
+        let cell_id = entry.cell - offsets[level].to_int()
+        @base.Log::new(@base.LogWarning)
+        .write(
+          "Found unconnected boundary node \{entry.node}(\{cell_id}) on level \{level + 1}",
+        )
+        .flush()
+      }
+    }
   }
   if unconnected > 0UL {
     @base.Log::new(@base.LogWarning)
@@ -770,14 +799,9 @@ pub fn[Graph : CellStorageGraph] CellStorageImpl::from_partition(
     )
     .flush()
   }
-  let mut value_offset = 0UL
-  for index in 0..<storage.cells.size() {
-    let cell = storage.cells[index]
-    storage.cells[index] = { ..cell, value_offset, }
-    value_offset += cell.num_source_nodes.to_uint64() *
-      cell.num_destination_nodes.to_uint64()
-  }
-  storage
+  CellStorageImpl::from_parts(
+    source_boundary, destination_boundary, cells, offsets,
+  )
 }
 
 ///|

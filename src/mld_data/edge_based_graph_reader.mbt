@@ -11,18 +11,7 @@ pub impl EdgeBasedGraphReaderOutput for @model.EdgeBasedEdge with fn from_edge(
   target,
   data,
 ) {
-  @model.EdgeBasedEdge::with_data(
-    source,
-    target,
-    @model.EdgeData::with_values(
-      data.turn_id,
-      data.weight,
-      data.distance,
-      data.duration,
-      data.forward,
-      data.backward,
-    ),
-  )
+  @model.EdgeBasedEdge::with_data(source, target, { ..data, })
 }
 
 ///|
@@ -31,11 +20,7 @@ pub impl EdgeBasedGraphReaderOutput for DynamicEdgeBasedGraphEdge with fn from_e
   target,
   data,
 ) {
-  dynamic_edge_based_graph_edge(
-    source,
-    target,
-    data=EdgeBasedGraphEdgeData::from_base(data),
-  )
+  { source, target, data: EdgeBasedGraphEdgeData::from_base(data), }
 }
 
 ///|
@@ -159,39 +144,55 @@ pub fn[OutputEdge : EdgeBasedGraphReaderOutput] prepare_edges_for_usage_in_graph
 pub fn graph_to_edges(
   edge_based_graph : DynamicEdgeBasedGraph,
 ) -> Array[@model.EdgeBasedEdge] {
+  let graph = edge_based_graph.graph
+  let empty = @model.EdgeBasedEdge::new()
+  // Most turns contribute two adjacency entries. Grow only for sparse IDs
+  // and defer constructing independent defaults until we know the holes.
+  let edges = Array::make(graph.number_of_edges / 2, empty)
   let mut max_turn_id = 0U
-  for node in 0..<edge_based_graph.get_number_of_nodes() {
-    let node_id = node.reinterpret_as_uint()
-    let range = edge_based_graph.get_adjacent_edge_range(node_id)
-    for edge in range.first..<range.last {
-      let edge_id = edge.reinterpret_as_uint()
-      let data = edge_based_graph.get_edge_data(edge_id)
-      max_turn_id = max_turn_id.max(data.base.turn_id)
-    }
-  }
-
-  let edges = Array::makei(max_turn_id.reinterpret_as_int() + 1, _ => {
-    @model.EdgeBasedEdge::new()
-  })
-  for node in 0..<edge_based_graph.get_number_of_nodes() {
-    let node_id = node.reinterpret_as_uint()
-    let range = edge_based_graph.get_adjacent_edge_range(node_id)
-    for edge in range.first..<range.last {
-      let edge_id = edge.reinterpret_as_uint()
-      let data = edge_based_graph.get_edge_data(edge_id)
-      if data.base.forward {
-        let target = edge_based_graph.get_target(edge_id)
-        let edge_record = @model.EdgeBasedEdge::with_values(
-          node_id,
-          target,
-          data.base.turn_id,
-          data.base.weight,
-          data.base.duration,
-          data.base.distance,
+  let mut filled = 0
+  for node in 0..<graph.number_of_nodes {
+    let adjacency = graph.node_array[node]
+    for index in adjacency.first_edge..<(adjacency.first_edge + adjacency.edges) {
+      let slot = graph.edge_list[index]
+      let data = slot.data.unwrap().base
+      max_turn_id = max_turn_id.max(data.turn_id)
+      if data.forward {
+        let turn = data.turn_id.reinterpret_as_int()
+        guard turn >= 0 && turn < 0x7fffffff else {
+          abort("turn index out of bounds")
+        }
+        if turn >= edges.length() {
+          // Reserve geometrically for increasing sparse IDs.
+          let capacity = edges.capacity()
+          if capacity <= 0x3fffffff {
+            edges.reserve_capacity((turn + 1).max(capacity * 2))
+          }
+          edges.resize(turn + 1, empty)
+        }
+        if physical_equal(edges[turn], empty) {
+          filled += 1
+        }
+        edges[turn] = @model.EdgeBasedEdge::with_values(
+          node.reinterpret_as_uint(),
+          slot.target,
+          data.turn_id,
+          data.weight,
+          data.duration,
+          data.distance,
           true,
           false,
         )
-        edges[data.base.turn_id.reinterpret_as_int()] = edge_record
+      }
+    }
+  }
+  let length = (max_turn_id.reinterpret_as_int() + 1).max(0)
+  guard length > 0 || filled == 0 else { abort("turn index out of bounds") }
+  edges.resize(length, empty)
+  if filled < length {
+    for i in 0..<length {
+      if physical_equal(edges[i], empty) {
+        edges[i] = @model.EdgeBasedEdge::new()
       }
     }
   }
@@ -199,13 +200,208 @@ pub fn graph_to_edges(
 }
 
 ///|
+/// Only the first two fields participate in sorting. Keep both directions
+/// in input order before sorting, including loops, to preserve tie selection.
+#valtype
+priv struct DirectedOrder {
+  endpoints : UInt64
+  priority : UInt32
+  record : UInt32
+}
+
+///|
+fn directed_order(
+  source : UInt32,
+  target : UInt32,
+  weight : UInt32,
+  forward : Bool,
+  backward : Bool,
+  index : Int32,
+) -> DirectedOrder {
+  // Normalized weights fit in 31 bits, as do array indices.
+  {
+    endpoints: (source.to_uint64() << 32) | target.to_uint64(),
+    priority: if forward {
+      weight
+    } else {
+      weight | 0x80000000U
+    },
+    record: (index.reinterpret_as_uint() << 1) |
+    (if backward { 1U } else { 0U }),
+  }
+}
+
+///|
+fn DirectedOrder::append_to(
+  self : DirectedOrder,
+  slots : Array[DynamicEdgeBasedGraphEdge],
+  input : Array[@model.EdgeBasedEdge],
+  merge : Bool,
+) -> Unit {
+  let edge = input[(self.record >> 1).reinterpret_as_int()]
+  let target = self.endpoints.to_uint()
+  let backward = merge || (self.record & 1U) != 0U
+  // The reader owns the original record. Only the mirrored slot needs
+  // another mutable payload. Its flags come entirely from the order key.
+  let data = if target == edge.target {
+    edge.data.backward = backward
+    edge.data
+  } else {
+    { ..edge.data, forward: self.priority < 0x80000000U, backward, }
+  }
+  slots.push({
+    source: (self.endpoints >> 32).to_uint(),
+    target,
+    data: { base: data, },
+  })
+}
+
+///|
+fn compare_directed(left : DirectedOrder, right : DirectedOrder) -> Int32 {
+  if left.endpoints != right.endpoints {
+    left.endpoints.compare(right.endpoints)
+  } else {
+    left.priority.compare(right.priority)
+  }
+}
+
+///|
+/// Count by source, then sort the short runs of a sparse graph locally.
+/// Equal keys can select different turn metadata under a local sort. In
+/// that case redo the original full sort with its exact input sequence.
+fn directed_edges_in_order(
+  edges : Array[@model.EdgeBasedEdge],
+  nodes : Int32,
+) -> FixedArray[DirectedOrder] {
+  let positions = FixedArray::make(nodes.max(0), 0)
+  let mut valid = 0
+  let mut group_by_source = true
+  for edge in edges {
+    if edge.data.weight == @base.invalid_edge_weight {
+      continue
+    }
+    valid += 1
+    let source = edge.source.reinterpret_as_int()
+    let target = edge.target.reinterpret_as_int()
+    if source < 0 || source >= nodes || target < 0 || target >= nodes {
+      group_by_source = false
+    } else {
+      positions[source] += 1
+      positions[target] += 1
+    }
+  }
+  guard valid <= 0x3fffffff else { abort("directed edge index out of bounds") }
+  let order = FixedArray::make(valid * 2, DirectedOrder::{
+    endpoints: 0UL,
+    priority: 0U,
+    record: 0U,
+  })
+  if group_by_source {
+    let mut start = 0
+    for i, count in positions {
+      positions[i] = start
+      start += count
+    }
+  }
+  fn fill(grouped : Bool) -> Unit {
+    let mut next = 0
+    fn place(item : DirectedOrder) -> Unit {
+      if grouped {
+        let source = (item.endpoints >> 32).to_int()
+        order[positions[source]] = item
+        positions[source] += 1
+      } else {
+        order[next] = item
+        next += 1
+      }
+    }
+    for index, edge in edges {
+      let data = edge.data
+      if data.weight == @base.invalid_edge_weight {
+        continue
+      }
+      let weight = data.weight.value().max(1)
+      data.weight = @base.to_alias(weight)
+      place(
+        directed_order(
+          edge.source,
+          edge.target,
+          weight.reinterpret_as_uint(),
+          data.forward,
+          data.backward,
+          index,
+        ),
+      )
+      place(
+        directed_order(
+          edge.target,
+          edge.source,
+          weight.reinterpret_as_uint(),
+          data.backward,
+          data.forward,
+          index,
+        ),
+      )
+    }
+  }
+  if group_by_source {
+    fill(true)
+    let mut start = 0
+    for end in positions {
+      if end - start > 1 {
+        order.mut_view(start~, end~).sort_by(compare_directed)
+      }
+      for i in (start + 1)..<end {
+        if compare_directed(order[i - 1], order[i]) == 0 &&
+          order[i].endpoints.to_uint() != (order[i].endpoints >> 32).to_uint() {
+          group_by_source = false
+          break
+        }
+      }
+      if !group_by_source {
+        break
+      }
+      start = end
+    }
+    if group_by_source {
+      return order
+    }
+  }
+  fill(false)
+  order.sort_by(compare_directed)
+  order
+}
+
+///|
 pub fn load_edge_based_graph(path : String) -> DynamicEdgeBasedGraph raise {
-  let (number_of_nodes, edges, checksum) = @model.read_edge_based_graph(path)
-  let directed = split_bidirectional_edges(edges[:])
-  let prepared = prepare_edges_for_usage_in_graph(directed[:])
-  DynamicEdgeBasedGraph::from_edges(
-    number_of_nodes,
-    prepared[:],
-    connectivity_checksum=checksum,
-  )
+  let (node_count, edges, checksum) = @model.read_edge_based_graph(path)
+  let order = directed_edges_in_order(edges, node_count.reinterpret_as_int())
+  let slots : Array[DynamicEdgeBasedGraphEdge] = Array(capacity=order.length())
+  let mut begin = 0
+  while begin < order.length() {
+    let first = order[begin]
+    let source = (first.endpoints >> 32).to_uint()
+    let mut end = begin + 1
+    let mut backward = if (first.record & 1U) != 0U { begin } else { -1 }
+    while end < order.length() && order[end].endpoints == first.endpoints {
+      if backward < 0 && (order[end].record & 1U) != 0U {
+        backward = end
+      }
+      end += 1
+    }
+    if first.endpoints.to_uint() != source {
+      let merge = backward > begin &&
+        (first.priority & 0x7fffffffU) ==
+        (order[backward].priority & 0x7fffffffU)
+      first.append_to(slots, edges, merge)
+      if backward > begin && !merge {
+        order[backward].append_to(slots, edges, false)
+      }
+    }
+    begin = end
+  }
+  {
+    graph: @ds.DynamicGraph::from_edges(node_count, slots),
+    connectivity_checksum: checksum,
+  }
 }
