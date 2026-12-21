@@ -38,6 +38,20 @@ fn random_cell_metric_graph(
 }
 
 ///|
+test "same-weight paths keep duration then distance ordering" {
+  let heap : CellHeap[Int32] = @ds.QueryHeap::new(4)
+  heap.insert(1U, 5, { from_clique: false, duration: 10, distance: 7.0F, })
+  relax_target(heap, 1U, 5, 9, 8.0F, from_clique=false)
+  let first = heap.get_data(1U)
+  assert_eq(first.duration, 9)
+  assert_eq(first.distance, 8.0F)
+  relax_target(heap, 1U, 5, 9, 9.0F, from_clique=false)
+  let second = heap.get_data(1U)
+  assert_eq(second.duration, 9)
+  assert_eq(second.distance, 8.0F)
+}
+
+///|
 fn read_metric_bytes(path : String) -> Bytes raise {
   let reader = @io.FileReader::new(path, @io.HasNoFingerprint)
   defer reader.close()

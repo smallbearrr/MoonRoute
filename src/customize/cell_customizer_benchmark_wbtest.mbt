@@ -73,6 +73,29 @@ test "single worker cell customization benchmark" {
   customization_times.sort()
   println("prepare edges median: \{preparation_times[3]} us")
   println("customize two filters median: \{customization_times[3]} us")
+  let stats = customizer.search_stats()
+  let mut visited_nodes = 0UL
+  let mut scanned_edges = 0UL
+  let mut relaxed_edges = 0UL
+  let mut repeated_internal_edges = 0UL
+  let mut multi_source_cells = 0
+  let mut shared_cells = 0
+  for stat in stats {
+    visited_nodes += stat.visited_nodes
+    scanned_edges += stat.scanned_edges
+    relaxed_edges += stat.relaxed_edges
+    repeated_internal_edges += stat.repeated_internal_edges
+    if stat.source_count > 1U {
+      multi_source_cells += 1
+    }
+    if stat.shared_search {
+      shared_cells += 1
+    }
+  }
+  println(
+    "cell search stats: cells=\{stats.length()}, multi-source=\{multi_source_cells}, shared=\{shared_cells}, visited=\{visited_nodes}, scanned=\{scanned_edges}, relaxed=\{relaxed_edges}, repeated=\{repeated_internal_edges}",
+  )
+  assert_true(multi_source_cells > 0)
   assert_true(
     metric_fingerprint == 0xeb134246947c3d6dUL,
     msg="fixed-seed metric bytes differ from the baseline",

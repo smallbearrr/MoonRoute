@@ -117,6 +117,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   filtered_metrics : ArrayView[FilteredCellMetric],
   workers : UInt32,
 ) -> Unit raise {
+  self.clear_search_stats()
   if filtered_metrics.is_empty() {
     return
   }
