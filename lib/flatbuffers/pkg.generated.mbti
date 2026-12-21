@@ -18,6 +18,7 @@ pub struct Builder {
   mut min_align : Int32
   mut force : Bool
   mut finished : Bool
+  // private fields
 }
 pub fn Builder::add_bool(Self, Int32, Bool, Bool) -> Unit
 pub fn Builder::add_f32(Self, Int32, Float, Float) -> Unit
