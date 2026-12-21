@@ -119,16 +119,75 @@ pub fn[T] UserType::method(
 ) -> Unit {
   let extractor = self.binding.extractor
   let callable = Value::native(name, (vm, values) => {
-    let receiver = values.get(0).unwrap_or(Value::Nil)
-    let obj = extractor.read(vm, receiver) catch {
-      _ =>
-        raise binding_error(
-          "bad self to '\{name}' (\{extractor.name} expected, use ':' or pass the receiver)",
-        )
-    }
+    let obj = read_method_receiver(extractor, name, vm, values)
     f(obj, Args::new(name, values[1:].to_owned()))
   })
   self.binding.members.set(name_bytes(name), Method(callable))
+}
+
+///|
+/// Register a method that does not inspect its explicit arguments.
+pub fn[T] UserType::method0(
+  self : UserType[T],
+  name : String,
+  f : (T) -> Array[Value] raise LuaError,
+) -> Unit {
+  let extractor = self.binding.extractor
+  let callable = Value::native(name, (vm, values) => {
+    let obj = read_method_receiver(extractor, name, vm, values)
+    f(obj)
+  })
+  self.binding.members.set(name_bytes(name), Method(callable))
+}
+
+///|
+/// Register a method with one raw Lua argument, avoiding an Args allocation.
+pub fn[T] UserType::method1(
+  self : UserType[T],
+  name : String,
+  f : (T, Value) -> Array[Value] raise LuaError,
+) -> Unit {
+  let extractor = self.binding.extractor
+  let callable = Value::native(name, (vm, values) => {
+    let obj = read_method_receiver(extractor, name, vm, values)
+    f(obj, values.get(1).unwrap_or(Value::Nil))
+  })
+  self.binding.members.set(name_bytes(name), Method(callable))
+}
+
+///|
+/// Register a method with two raw Lua arguments, avoiding an Args allocation.
+pub fn[T] UserType::method2(
+  self : UserType[T],
+  name : String,
+  f : (T, Value, Value) -> Array[Value] raise LuaError,
+) -> Unit {
+  let extractor = self.binding.extractor
+  let callable = Value::native(name, (vm, values) => {
+    let obj = read_method_receiver(extractor, name, vm, values)
+    f(
+      obj,
+      values.get(1).unwrap_or(Value::Nil),
+      values.get(2).unwrap_or(Value::Nil),
+    )
+  })
+  self.binding.members.set(name_bytes(name), Method(callable))
+}
+
+///|
+fn[T] read_method_receiver(
+  extractor : Extractor[T],
+  name : String,
+  vm : @vm.State,
+  values : Array[Value],
+) -> T raise LuaError {
+  let receiver = values.get(0).unwrap_or(Value::Nil)
+  extractor.read(vm, receiver) catch {
+    _ =>
+      raise binding_error(
+        "bad self to '\{name}' (\{extractor.name} expected, use ':' or pass the receiver)",
+      )
+  }
 }
 
 ///|

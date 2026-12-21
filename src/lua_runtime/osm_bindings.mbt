@@ -71,47 +71,37 @@ fn bind_object(state : @lua.State) -> @lua.UserType[&@osmium.OsmObject] {
   let object : @lua.UserType[&@osmium.OsmObject] = @lua.UserType::new(
     state, "OSMObject",
   )
-  object.method("id", (obj, _) => [Integer(obj.id())])
-  object.method("type", (obj, _) => {
+  object.method0("id", obj => [Integer(obj.id())])
+  object.method0("type", obj => {
     [@lua.ToLua::to_lua(item_type_number(obj.item_type()))]
   })
-  object.method("version", (obj, _) => [Integer(obj.version().to_int64())])
-  object.method("get_value_by_key", (obj, args) => {
-    let tag = obj.tags().get_value_by_key(args.string(1))
+  object.method0("version", obj => [Integer(obj.version().to_int64())])
+  object.method2("get_value_by_key", (obj, key_value, default_value) => {
+    let key : String = @lua.from_lua_argument("get_value_by_key", 1, key_value)
+    let tag = obj.tags().get_value_by_key(key)
     let value = match tag {
       Some(_) => tag
-      None => args.opt_string(2)
+      None => @lua.from_lua_argument("get_value_by_key", 2, default_value)
     }
     [@lua.ToLua::to_lua(if value == Some("") { None } else { value })]
   })
-  object.method("has_key", (obj, args) => {
-    [
-      Boolean(
-        obj.tags().get_value_by_key(args.string(1)) is Some(value) &&
-        value != "",
-      ),
-    ]
+  object.method1("has_key", (obj, key_value) => {
+    let key : String = @lua.from_lua_argument("has_key", 1, key_value)
+    [Boolean(obj.tags().get_value_by_key(key) is Some(value) && value != "")]
   })
-  object.method("has_tag", (obj, args) => {
-    [
-      Boolean(
-        obj.tags().get_value_by_key(args.string(1)) == Some(args.string(2)),
-      ),
-    ]
+  object.method2("has_tag", (obj, key_value, tag_value) => {
+    let key : String = @lua.from_lua_argument("has_tag", 1, key_value)
+    let actual = obj.tags().get_value_by_key(key)
+    let expected : String = @lua.from_lua_argument("has_tag", 2, tag_value)
+    [Boolean(actual == Some(expected))]
   })
-  object.method("has_true_tag", (obj, args) => {
-    [
-      Boolean(
-        @profile_api.is_true_value(obj.tags().get_value_by_key(args.string(1))),
-      ),
-    ]
+  object.method1("has_true_tag", (obj, key_value) => {
+    let key : String = @lua.from_lua_argument("has_true_tag", 1, key_value)
+    [Boolean(@profile_api.is_true_value(obj.tags().get_value_by_key(key)))]
   })
-  object.method("has_false_tag", (obj, args) => {
-    [
-      Boolean(
-        @profile_api.is_false_value(obj.tags().get_value_by_key(args.string(1))),
-      ),
-    ]
+  object.method1("has_false_tag", (obj, key_value) => {
+    let key : String = @lua.from_lua_argument("has_false_tag", 1, key_value)
+    [Boolean(@profile_api.is_false_value(obj.tags().get_value_by_key(key)))]
   })
   object
 }
