@@ -15,13 +15,34 @@ import {
 
 // Types and methods
 pub struct CellCustomizer {
+  mut collect_search_stats : Bool
+  mut enable_shared_reverse_search : Bool
   // private fields
 }
 pub fn CellCustomizer::clear_search_stats(Self) -> Unit
 pub fn[Graph : CustomizerGraph] CellCustomizer::customize(Self, Graph, @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], HeapData], @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl, Byte, UInt32) -> Unit
 pub fn[Graph : CustomizerGraph] CellCustomizer::customize_all(Self, Graph, @mld_data.CellStorageImpl, ArrayView[Bool], @mld_data.CellMetricImpl) -> Unit
+pub fn CellCustomizer::enable_search_stats(Self) -> Unit
+pub fn CellCustomizer::enable_shared_reverse_search(Self) -> Unit
 pub fn CellCustomizer::new(@mld_data.MultiLevelPartitionImpl) -> Self
+pub fn CellCustomizer::search_diagnostics(Self) -> Array[CellSearchDiagnostics]
 pub fn CellCustomizer::search_stats(Self) -> Array[CellSearchStats]
+pub fn CellCustomizer::set_search_stats_enabled(Self, Bool) -> Unit
+pub fn CellCustomizer::set_shared_reverse_search_enabled(Self, Bool) -> Unit
+
+#derive(Eq)
+pub(all) struct CellSearchDiagnostics {
+  level : Byte
+  cell_id : UInt32
+  visited_nodes : UInt64
+  scanned_edges : UInt64
+  shared_search_attempted : Bool
+  shared_search_failed_scans : UInt64
+  shared_scratch_nodes : UInt64
+  shared_scratch_bytes : UInt64
+  shared_path_copies : UInt64
+  shared_path_copy_bytes : UInt64
+}
 
 #derive(Eq)
 pub(all) struct CellSearchStats {
