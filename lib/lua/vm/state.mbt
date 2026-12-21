@@ -493,14 +493,53 @@ fn State::invoke(
   let returned = self.dispatch(
     request, depth, results, runtime_results, first_result, discard,
   ) catch {
-    LuaError(value, trace) => {
-      let trace = if trace == "" { self.traceback() } else { trace }
-      self.pop_calls(depth)
-      raise LuaError(value, trace)
-    }
+    error => raise self.unwind_call(depth, error)
   }
   self.pop_calls(depth)
   returned
+}
+
+///|
+fn State::unwind_call(
+  self : State,
+  depth : Int32,
+  error : LuaError,
+) -> LuaError {
+  let LuaError(value, trace) = error
+  let trace = if trace == "" { self.traceback() } else { trace }
+  self.pop_calls(depth)
+  LuaError(value, trace)
+}
+
+///|
+fn State::call_native(
+  self : State,
+  invocation : Invocation,
+  native : NativeFunctionRecord,
+  args : Array[Value],
+  depth : Int32,
+) -> Array[Value] raise LuaError {
+  let args = match invocation.runtime_arguments {
+    Some(values) => values.map(value => value.to_value())
+    None =>
+      match invocation.inline_arguments {
+        Some(inline) => [inline.first.to_value(), inline.second.to_value()]
+        None => args
+      }
+  }
+  let name = Some(invocation.site.display_name().unwrap_or(native.name))
+  let is_method = invocation.site is MethodCall(_)
+  if native.preserves_call_frames {
+    self.mark_calls_exposed()
+    // The host may keep this frame. Leave the reusable frame at this depth
+    // for a later unobserved call.
+    self.calls.push({ chunk: None, name, is_method, values: args, line: 0, })
+  } else {
+    self.calls.push(self.take_call_frame(depth, None, name, is_method, args, 0))
+    self.unexposed_call_count += 1
+  }
+  self.call_exposed.push(native.preserves_call_frames)
+  (native.f)(self, args)
 }
 
 ///|
@@ -572,31 +611,7 @@ fn State::dispatch_once(
   }
   match target {
     Function(Native(native)) => {
-      let args = match invocation.runtime_arguments {
-        Some(values) => values.map(value => value.to_value())
-        None =>
-          match invocation.inline_arguments {
-            Some(inline) => [inline.first.to_value(), inline.second.to_value()]
-            None => args
-          }
-      }
-      if native.preserves_call_frames {
-        self.mark_calls_exposed()
-      }
-      let context = self.take_call_frame(
-        depth,
-        None,
-        Some(invocation.site.display_name().unwrap_or(native.name)),
-        invocation.site is MethodCall(_),
-        args,
-        0,
-      )
-      self.calls.push(context)
-      self.call_exposed.push(native.preserves_call_frames)
-      if !native.preserves_call_frames {
-        self.unexposed_call_count += 1
-      }
-      let returned = (native.f)(self, args)
+      let returned = self.call_native(invocation, native, args, depth)
       if first_result is Some(first) {
         first.val = RuntimeValue::from_value(argument(returned, 0))
       }
@@ -676,13 +691,6 @@ fn State::dispatch_once(
       }
     }
     _ => raise self.failure("'__call' chain too long; possible loop")
-  }
-}
-
-///|
-fn State::set_line(self : State, line : Int32) -> Unit {
-  if self.calls.get(self.calls.length() - 1) is Some(frame) {
-    frame.line = line
   }
 }
 

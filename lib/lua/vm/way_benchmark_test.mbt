@@ -36,9 +36,13 @@ test "way processing benchmark" {
     #|end
     #|return total
   let process_ways = state.load(@utf8.encode(script), "=way-benchmark")
-  let start = @bench.monotonic_clock_start()
-  let result = state.call(process_ways, [])
-  let elapsed_ms = @bench.monotonic_clock_end(start) / 1000.0
-  assert_eq(result[0].as_int(), Some(1000000L))
-  println("20,000 ways: \{elapsed_ms} ms")
+  let samples = []
+  for _ in 0..<5 {
+    let start = @bench.monotonic_clock_start()
+    let result = state.call(process_ways, [])
+    samples.push(@bench.monotonic_clock_end(start) / 1000.0)
+    assert_eq(result[0].as_int(), Some(1000000L))
+  }
+  samples.sort()
+  println("20,000 ways: \{samples[2]} ms median, samples: \{Repr(samples)}")
 }

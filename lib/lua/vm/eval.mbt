@@ -33,6 +33,7 @@ priv enum Flow {
 ///|
 priv struct Frame {
   closure : LuaClosure
+  call : CallFrame
   slots : FixedArray[RuntimeValue]
   mut captured : FixedArray[Cell?]?
   mut numeric_slot : Int32
@@ -226,6 +227,7 @@ fn State::execute(
   let slots = self.take_slots(depth, count)
   let frame : Frame = {
     closure,
+    call: self.calls[depth],
     slots,
     captured: None,
     numeric_slot: -1,
@@ -281,7 +283,7 @@ fn State::execute_block(
   let mut position = 0
   while position < body.length() {
     let statement = body[position]
-    self.set_line(statement_line(statement))
+    frame.call.line = statement_line(statement)
     match self.execute_stmt(frame, statement) {
       Continue => position += 1
       Jump(target) => {
@@ -379,14 +381,14 @@ fn State::execute_stmt(
         } else {
           nil_operand
         }
-        self.set_line(line)
+        frame.call.line = line
         frame.bind_local(self, locals[0], value)
         return Continue
       }
       let values = self.take_values()
       try {
         self.eval_runtime_list(frame, expressions, values)
-        self.set_line(line)
+        frame.call.line = line
         let mut at = 0
         while at < locals.length() {
           let binding = locals[at]
@@ -411,7 +413,7 @@ fn State::execute_stmt(
       if variables.length() == 1 && expressions.length() == 1 {
         let target = self.destination(frame, variables[0])
         let value = self.eval_operand(frame, expressions[0])
-        self.set_line(line)
+        frame.call.line = line
         self.assign(frame, target, value)
         return Continue
       }
@@ -427,7 +429,7 @@ fn State::execute_stmt(
       let values = self.take_values()
       try {
         self.eval_runtime_list(frame, expressions, values)
-        self.set_line(line)
+        frame.call.line = line
         for at = targets.length() - 1; at >= 0; at = at - 1 {
           self.assign(frame, targets[at], runtime_argument(values, at))
         }
@@ -442,7 +444,7 @@ fn State::execute_stmt(
     }
     @syntax.Stmt::FunctionStmt(expression, proto, line) => {
       let target = self.destination(frame, expression)
-      self.set_line(line)
+      frame.call.line = line
       self.assign(
         frame,
         target,
@@ -514,7 +516,7 @@ fn State::execute_stmt(
         Some(expression) => self.eval_one(frame, expression)
         None => Integer(1L)
       }
-      self.set_line(line)
+      frame.call.line = line
       self.numeric_for(frame, slot, initial, limit, step, body)
     }
     @syntax.Stmt::GenericFor(variables, expressions, body, line, _) => {
@@ -529,33 +531,29 @@ fn State::execute_stmt(
         if truthy(runtime_argument(values, 3).to_value()) {
           raise self.failure("to-be-closed variables are not supported")
         }
+        let sequential = physical_equal(iterator, self.ipairs_iterator)
         while true {
-          self.set_line(line)
-          let mut args = empty_call_values
-          let mut runtime_arguments = None
-          if iterator is Function(Native(_)) {
-            args = [context.to_value(), key.to_value()]
+          frame.call.line = line
+          // Only the built-in iterator on a plain table can advance without
+          // calling Lua. The body can change both the table and the depth limit.
+          if sequential &&
+            context.fallback is Table(table) &&
+            table.metatable is None &&
+            key.kind is IntOperand &&
+            self.calls.length() < self.max_call_depth {
+            key = RuntimeValue::integer(key.bits + 1L)
+            let value = table.get_operand(Integer(key.bits))
+            if value.is_nil() {
+              break
+            }
+            results.push(key)
+            results.push(value)
           } else {
-            let args = self.take_values()
-            args.push(context)
-            args.push(key)
-            runtime_arguments = Some(args)
-          }
-          ignore(
-            self.invoke(
-              {
-                target: iterator,
-                arguments: args,
-                runtime_arguments,
-                inline_arguments: None,
-                site: IteratorCall,
-              },
-              runtime_results=results,
-            ),
-          )
-          key = runtime_argument(results, 0)
-          if key.is_nil() {
-            break
+            self.advance_iterator(iterator, context, key, results)
+            key = runtime_argument(results, 0)
+            if key.is_nil() {
+              break
+            }
           }
           let mut at = 0
           while at < variables.length() {
@@ -585,6 +583,38 @@ fn State::execute_stmt(
       exit_flow
     }
   }
+}
+
+///|
+fn State::advance_iterator(
+  self : State,
+  iterator : Value,
+  context : RuntimeValue,
+  key : RuntimeValue,
+  results : Array[RuntimeValue],
+) -> Unit raise LuaError {
+  let mut args = empty_call_values
+  let mut runtime_arguments = None
+  if iterator is Function(Native(_)) {
+    args = [context.to_value(), key.to_value()]
+  } else {
+    let values = self.take_values()
+    values.push(context)
+    values.push(key)
+    runtime_arguments = Some(values)
+  }
+  ignore(
+    self.invoke(
+      {
+        target: iterator,
+        arguments: args,
+        runtime_arguments,
+        inline_arguments: None,
+        site: IteratorCall,
+      },
+      runtime_results=results,
+    ),
+  )
 }
 
 ///|
@@ -851,6 +881,19 @@ fn State::invoke_first(
   request : Invocation,
 ) -> RuntimeValue raise LuaError {
   let depth = self.calls.length()
+  // A native function returns its own list and cannot produce a tail call.
+  // Consume its first value directly, keeping the ordinary frame and unwind.
+  if request.target is Function(Native(native)) &&
+    request.runtime_arguments is None {
+    if depth >= self.max_call_depth {
+      raise self.failure("stack overflow")
+    }
+    let values = self.call_native(request, native, request.arguments, depth) catch {
+      error => raise self.unwind_call(depth, error)
+    }
+    self.pop_calls(depth)
+    return RuntimeValue::from_value(argument(values, 0))
+  }
   let results = self.scratch.first_results
   while results.length() <= depth {
     results.push({ val: nil_operand, })
@@ -886,8 +929,11 @@ fn State::prepare_call(
       )
     }
     @syntax.Expr::MethodCall(object, name, key, expressions, line) => {
-      let receiver = self.eval_one(frame, object)
-      self.set_line(line)
+      let receiver = match object {
+        @syntax.Expr::Var(Local(slot), _) => frame.read(slot)
+        _ => self.eval_one(frame, object)
+      }
+      frame.call.line = line
       let target = if receiver is String(_) && self.string_metatable is None {
         Nil
       } else {
@@ -899,6 +945,20 @@ fn State::prepare_call(
           expression=object,
         )
         .to_value()
+      }
+      // A single literal never expands. Resolve the method anew before
+      // choosing the native argument layout, including after __index calls.
+      if target is Function(Native(_)) &&
+        expressions.length() == 1 &&
+        expressions[0] is @syntax.Expr::String(bytes, _) {
+        frame.call.line = line
+        return {
+          target,
+          arguments: [receiver, String(bytes)],
+          runtime_arguments: None,
+          inline_arguments: None,
+          site: MethodCall(name),
+        }
       }
       self.prepare_arguments(
         frame,
@@ -940,7 +1000,7 @@ fn State::prepare_arguments(
     } else {
       nil_operand
     }
-    self.set_line(line)
+    frame.call.line = line
     return {
       target,
       arguments: empty_call_values,
@@ -955,7 +1015,7 @@ fn State::prepare_arguments(
       arguments.push(value)
     }
     self.eval_list_into(frame, expressions, arguments)
-    self.set_line(line)
+    frame.call.line = line
     {
       target,
       arguments,
@@ -974,7 +1034,7 @@ fn State::prepare_arguments(
         raise error
       }
     }
-    self.set_line(line)
+    frame.call.line = line
     {
       target,
       arguments: empty_call_values,
@@ -1008,6 +1068,29 @@ fn variable_info(origin : LuaClosure?, expression : @syntax.Expr?) -> String {
 }
 
 ///|
+// Fuse a named field with its receiver load. Only the syntax is fixed:
+// each use reads the current slot, environment and metatable.
+fn State::eval_field(
+  self : State,
+  frame : Frame,
+  object : @syntax.Expr,
+  key : Bytes,
+  line : Int32,
+) -> RuntimeValue raise LuaError {
+  let target = match object {
+    @syntax.Expr::Var(Local(slot), _) => frame.read(slot)
+    @syntax.Expr::Var(Upvalue(slot), _) =>
+      frame.closure.upvalues[slot].value.to_value()
+    _ => self.eval_one(frame, object)
+  }
+  frame.call.line = line
+  if target is Table(table) && table.metatable is None {
+    return table.get_bytes_operand(key)
+  }
+  self.index_bytes_operand(target, key, origin=frame.closure, expression=object)
+}
+
+///|
 fn State::eval_one(
   self : State,
   frame : Frame,
@@ -1025,7 +1108,7 @@ fn State::eval_one(
         @syntax.VariableRef::Upvalue(slot) =>
           frame.closure.upvalues[slot].value.to_value()
         @syntax.VariableRef::Global(_, key) => {
-          self.set_line(line)
+          frame.call.line = line
           self
           .index_bytes_operand(
             frame.closure.environment.value.to_value(),
@@ -1042,7 +1125,7 @@ fn State::eval_one(
       self.eval_unary_arithmetic(frame, op, inner, line).to_value()
     @syntax.Expr::Unary(op, inner, line) => {
       let value = self.eval_one(frame, inner)
-      self.set_line(line)
+      frame.call.line = line
       match op {
         @syntax.UnaryOp::Not => Value::bool(!truthy(value))
         @syntax.UnaryOp::Length =>
@@ -1057,7 +1140,7 @@ fn State::eval_one(
         right is @syntax.Expr::Number(@syntax.Number::Int(divisor), _) &&
         divisor != 0L &&
         frame.read_pending_integer(left) is Some(dividend) {
-        self.set_line(line)
+        frame.call.line = line
         return Integer(
           self.integer_division(
             if op is @syntax.BinaryOp::Modulo {
@@ -1083,7 +1166,7 @@ fn State::eval_one(
         return lhs
       }
       let rhs = self.eval_one(frame, right)
-      self.set_line(line)
+      frame.call.line = line
       match op {
         @syntax.BinaryOp::And | @syntax.BinaryOp::Or => rhs
         @syntax.BinaryOp::Concat =>
@@ -1103,10 +1186,12 @@ fn State::eval_one(
         _ => abort("arithmetic expression handled above")
       }
     }
+    @syntax.Expr::Index(object, String(key, _), line) =>
+      self.eval_field(frame, object, key, line).to_value()
     @syntax.Expr::Index(object, key, line) => {
       let target = self.eval_one(frame, object)
       let index = self.eval_one(frame, key)
-      self.set_line(line)
+      frame.call.line = line
       self.index_named(target, index, origin=frame.closure, expression=object)
     }
     @syntax.Expr::Table(fields, _) => Table(self.construct_table(frame, fields))
@@ -1142,6 +1227,10 @@ fn State::eval_operand(
   expr : @syntax.Expr,
 ) -> RuntimeValue raise LuaError {
   match expr {
+    @syntax.Expr::Nil(_) => nil_operand
+    @syntax.Expr::Boolean(flag, _) =>
+      RuntimeValue::from_value(Value::bool(flag))
+    @syntax.Expr::String(bytes, _) => RuntimeValue::from_value(String(bytes))
     @syntax.Expr::Vararg(_) => frame.varargs.get(0).unwrap_or(nil_operand)
     @syntax.Expr::Number(@syntax.Number::Int(value), _) =>
       RuntimeValue::integer(value)
@@ -1161,17 +1250,19 @@ fn State::eval_operand(
     @syntax.Expr::Var(@syntax.VariableRef::Upvalue(slot), _) =>
       frame.closure.upvalues[slot].value
     @syntax.Expr::Var(@syntax.VariableRef::Global(_, key), line) => {
-      self.set_line(line)
+      frame.call.line = line
       self.index_bytes_operand(
         frame.closure.environment.value.to_value(),
         key,
         origin=frame.closure,
       )
     }
+    @syntax.Expr::Index(object, String(key, _), line) =>
+      self.eval_field(frame, object, key, line)
     @syntax.Expr::Index(object, key, line) => {
       let target = self.eval_one(frame, object)
       let index = self.eval_one(frame, key)
-      self.set_line(line)
+      frame.call.line = line
       self.index_operand(target, index, origin=frame.closure, expression=object)
     }
     @syntax.Expr::Call(_, _, _, _) | @syntax.Expr::MethodCall(_, _, _, _, _) =>
@@ -1189,7 +1280,7 @@ fn State::eval_unary_arithmetic(
   line : Int32,
 ) -> RuntimeValue raise LuaError {
   let value = self.eval_operand(frame, inner)
-  self.set_line(line)
+  frame.call.line = line
   self.arith_operands(
     if op is Negate {
       Negate
@@ -1215,7 +1306,7 @@ fn State::eval_binary_arithmetic(
 ) -> RuntimeValue raise LuaError {
   let lhs = self.eval_operand(frame, left)
   let rhs = self.eval_operand(frame, right)
-  self.set_line(line)
+  frame.call.line = line
   self.arith_operands(
     op,
     lhs,
@@ -1242,6 +1333,29 @@ fn State::construct_table(
     at += 1
   }
   let table = Table::with_capacity(array_size, fields.length() - array_size)
+  // A list-only constructor cannot overwrite a pending list element via a
+  // keyed field. Fill its private sequence directly, keeping expansion of the
+  // final call or vararg on the ordinary path. This also avoids scanning the
+  // unfilled suffix for the length after every store.
+  if array_size == fields.length() {
+    for i, field in fields {
+      if field is @syntax.TableField::ArrayField(expression) {
+        if i == array_size - 1 && expands_in_list(expression) {
+          let values = self.take_values()
+          defer self.recycle_values(values)
+          self.eval_runtime_many(frame, expression, values)
+          ignore(flush_array_fields(table, values, i.to_int64() + 1L))
+        } else {
+          let value = self.eval_operand(frame, expression)
+          table.sequence[i] = value
+          if !value.is_nil() {
+            table.boundary = i.to_int64() + 1L
+          }
+        }
+      }
+    }
+    return table
+  }
   let pending = if array_size > 0 { Some(self.take_values()) } else { None }
   let mut index = 1L
   try {
@@ -1262,7 +1376,7 @@ fn State::construct_table(
         @syntax.TableField::KeyField(key, expression, line) => {
           let key = self.eval_one(frame, key)
           let value = self.eval_operand(frame, expression)
-          self.set_line(line)
+          frame.call.line = line
           table.set_operand(key, value) catch {
             err => raise self.failure(err.message())
           }
