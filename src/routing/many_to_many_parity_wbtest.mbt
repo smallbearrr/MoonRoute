@@ -23,6 +23,7 @@ fn[T : @io.Bytewise] mld_table_test_block(
 ///|
 fn mld_table_test_facade(
   ring_size~ : Int32 = 0,
+  isolated_nodes~ : Int32 = 0,
 ) -> @engine_datafacade.ContiguousInternalMemoryDataFacade[
   @engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade,
 ] raise {
@@ -54,8 +55,9 @@ fn mld_table_test_facade(
       @geo.FixedLatitude(0),
     ),
   }
+  let road_size = 6 + isolated_nodes
   let nodes : Array[@model.EdgeBasedNode] = [
-    for id in 0U..<ring_size.max(6).reinterpret_as_uint() => {
+    for id in 0U..<ring_size.max(road_size).reinterpret_as_uint() => {
       {
         geometry_id: @base.GeometryID::new(id % 6, true),
         component_id: { id: 1, is_tiny: false, },
@@ -99,6 +101,11 @@ fn mld_table_test_facade(
   }
   let packed_metrics = Bytes::from_array(packed_metrics[:])
 
+  // Extra nodes have no edges and share the final cell of the road.
+  let partition = [0UL, 1UL, 1UL, 1UL, 2UL, 2UL]
+  partition.resize(road_size, 2UL)
+  let first_edges = [0U, 1U, 3U, 5U, 7U, 9U, 10U]
+  first_edges.resize(road_size + 1, 10U)
   let blocks = [
     mld_table_test_block("/common/properties", [properties]),
     mld_table_test_block("/mld/connectivity_checksum", [0U]),
@@ -133,9 +140,7 @@ fn mld_table_test_facade(
       0,
     ]),
     ("/mld/multilevelpartition/level_data", 1UL, Bytes::from_array(levels[:])),
-    mld_table_test_block("/mld/multilevelpartition/partition", [
-      0UL, 1UL, 1UL, 1UL, 2UL, 2UL,
-    ]),
+    mld_table_test_block("/mld/multilevelpartition/partition", partition),
     mld_table_test_block("/mld/cellstorage/source_boundary", [1U]),
     mld_table_test_block("/mld/cellstorage/destination_boundary", [3U]),
     ("/mld/cellstorage/cells", 3UL, Bytes::from_array(cells[:])),
@@ -143,9 +148,7 @@ fn mld_table_test_facade(
     mld_table_test_block("/mld/metrics/duration/exclude/0/weights", [18]),
     mld_table_test_block("/mld/metrics/duration/exclude/0/durations", [20]),
     mld_table_test_block("/mld/metrics/duration/exclude/0/distances", [222.0F]),
-    mld_table_test_block("/mld/multilevelgraph/node_array", [
-      0U, 1U, 3U, 5U, 7U, 9U, 10U,
-    ]),
+    mld_table_test_block("/mld/multilevelgraph/node_array", first_edges),
     (
       "/mld/multilevelgraph/edge_array",
       10UL,
@@ -159,15 +162,16 @@ fn mld_table_test_facade(
     ),
     mld_table_test_block(
       "/mld/multilevelgraph/node_weights",
-      Array::make(6, 10),
+      Array::make(road_size, 10),
     ),
     mld_table_test_block(
       "/mld/multilevelgraph/node_durations",
-      Array::make(6, 10),
+      Array::make(road_size, 10),
     ),
-    mld_table_test_block("/mld/multilevelgraph/node_distances", [
-      111.0F, 111.0F, 111.0F, 111.0F, 111.0F, 111.0F,
-    ]),
+    mld_table_test_block(
+      "/mld/multilevelgraph/node_distances",
+      Array::make(road_size, 111.0F),
+    ),
     (
       "/mld/multilevelgraph/is_forward_edge",
       10UL,
