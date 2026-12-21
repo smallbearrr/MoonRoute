@@ -50,6 +50,21 @@ pub(all) struct CellSearchStats {
 }
 
 ///|
+#derive(Eq)
+pub(all) struct CellSearchDiagnostics {
+  pub level : @base.LevelID
+  pub cell_id : @base.CellID
+  pub visited_nodes : UInt64
+  pub scanned_edges : UInt64
+  pub shared_search_attempted : Bool
+  pub shared_search_failed_scans : UInt64
+  pub shared_scratch_nodes : UInt64
+  pub shared_scratch_bytes : UInt64
+  pub shared_path_copies : UInt64
+  pub shared_path_copy_bytes : UInt64
+}
+
+///|
 priv struct ReverseArc {
   predecessor : @base.NodeID
   weight : Int32
@@ -63,6 +78,11 @@ priv struct SearchStats {
   mut scanned_edges : UInt64
   mut relaxed_edges : UInt64
   mut repeated_internal_edges : UInt64
+  mut shared_search_failed_scans : UInt64
+  mut shared_scratch_nodes : UInt64
+  mut shared_scratch_bytes : UInt64
+  mut shared_path_copies : UInt64
+  mut shared_path_copy_bytes : UInt64
   first_source_by_edge : Map[@base.EdgeID, @base.NodeID]
 }
 
@@ -73,6 +93,11 @@ fn SearchStats::new() -> SearchStats {
     scanned_edges: 0UL,
     relaxed_edges: 0UL,
     repeated_internal_edges: 0UL,
+    shared_search_failed_scans: 0UL,
+    shared_scratch_nodes: 0UL,
+    shared_scratch_bytes: 0UL,
+    shared_path_copies: 0UL,
+    shared_path_copy_bytes: 0UL,
     first_source_by_edge: Map([]),
   }
 }
@@ -198,13 +223,50 @@ fn DestinationStamps::start(
 pub struct CellCustomizer {
   priv partition : @mld_data.MultiLevelPartition
   priv search_stats : Array[CellSearchStats]
+  priv search_diagnostics : Array[CellSearchDiagnostics]
+  mut collect_search_stats : Bool
+  mut enable_shared_reverse_search : Bool
 }
 
 ///|
 pub fn CellCustomizer::new(
   partition : @mld_data.MultiLevelPartition,
 ) -> CellCustomizer {
-  { partition, search_stats: [], }
+  {
+    partition,
+    search_stats: [],
+    search_diagnostics: [],
+    collect_search_stats: false,
+    enable_shared_reverse_search: false,
+  }
+}
+
+///|
+pub fn CellCustomizer::set_search_stats_enabled(
+  self : CellCustomizer,
+  enabled : Bool,
+) -> Unit {
+  self.collect_search_stats = enabled
+}
+
+///|
+pub fn CellCustomizer::enable_search_stats(self : CellCustomizer) -> Unit {
+  self.collect_search_stats = true
+}
+
+///|
+pub fn CellCustomizer::set_shared_reverse_search_enabled(
+  self : CellCustomizer,
+  enabled : Bool,
+) -> Unit {
+  self.enable_shared_reverse_search = enabled
+}
+
+///|
+pub fn CellCustomizer::enable_shared_reverse_search(
+  self : CellCustomizer,
+) -> Unit {
+  self.enable_shared_reverse_search = true
 }
 
 ///|
@@ -215,8 +277,18 @@ pub fn CellCustomizer::search_stats(
 }
 
 ///|
+pub fn CellCustomizer::search_diagnostics(
+  self : CellCustomizer,
+) -> Array[CellSearchDiagnostics] {
+  Array::makei(self.search_diagnostics.length(), index => {
+    self.search_diagnostics[index]
+  })
+}
+
+///|
 pub fn CellCustomizer::clear_search_stats(self : CellCustomizer) -> Unit {
   self.search_stats.clear()
+  self.search_diagnostics.clear()
 }
 
 ///|
@@ -277,13 +349,27 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
   id : @base.CellID,
   node_cells : ArrayView[@base.CellID],
 ) -> Unit {
-  let timer = @bench.monotonic_clock_start()
-  let stats = SearchStats::new()
-  let source_count = cell_source_count(cells, metric, level, id)
-  let destination_count = cell_destination_count(
-    cells, metric, level, id, allowed_nodes,
-  )
-  let use_shared_reverse_search = level == 1U.to_byte() &&
+  let diagnostics_enabled = self.collect_search_stats
+  let timer = if diagnostics_enabled {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
+  let stats = if diagnostics_enabled { Some(SearchStats::new()) } else { None }
+  let need_boundary_counts = diagnostics_enabled ||
+    self.enable_shared_reverse_search
+  let source_count = if need_boundary_counts {
+    cell_source_count(cells, metric, level, id)
+  } else {
+    0U
+  }
+  let destination_count = if need_boundary_counts {
+    cell_destination_count(cells, metric, level, id, allowed_nodes)
+  } else {
+    0U
+  }
+  let use_shared_reverse_search = self.enable_shared_reverse_search &&
+    level == 1U.to_byte() &&
     destination_count > 0U &&
     source_count >= 3U &&
     destination_count == 1U &&
@@ -317,27 +403,42 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
           distances[index] = distance
         }
       },
-      stats=Some(stats),
+      stats~,
     )
   }
-  self.search_stats.push({
-    level,
-    cell_id: id,
-    source_count,
-    destination_count,
-    visited_nodes: stats.visited_nodes,
-    scanned_edges: stats.scanned_edges,
-    relaxed_edges: stats.relaxed_edges,
-    repeated_internal_edges: stats.repeated_internal_edges,
-    searches: if shared_reverse_search_applied {
-      destination_count
-    } else {
-      source_count
-    },
-    shared_search: shared_reverse_search_applied,
-    skipped_empty_destinations: destination_count == 0U,
-    elapsed_microseconds: @bench.monotonic_clock_end(timer).to_int64(),
-  })
+  if diagnostics_enabled {
+    let stats = stats.unwrap()
+    self.search_stats.push({
+      level,
+      cell_id: id,
+      source_count,
+      destination_count,
+      visited_nodes: stats.visited_nodes,
+      scanned_edges: stats.scanned_edges,
+      relaxed_edges: stats.relaxed_edges,
+      repeated_internal_edges: stats.repeated_internal_edges,
+      searches: if shared_reverse_search_applied {
+        destination_count
+      } else {
+        source_count
+      },
+      shared_search: shared_reverse_search_applied,
+      skipped_empty_destinations: destination_count == 0U,
+      elapsed_microseconds: @bench.monotonic_clock_end(timer.unwrap()).to_int64(),
+    })
+    self.search_diagnostics.push({
+      level,
+      cell_id: id,
+      visited_nodes: stats.visited_nodes,
+      scanned_edges: stats.scanned_edges,
+      shared_search_attempted: use_shared_reverse_search,
+      shared_search_failed_scans: stats.shared_search_failed_scans,
+      shared_scratch_nodes: stats.shared_scratch_nodes,
+      shared_scratch_bytes: stats.shared_scratch_bytes,
+      shared_path_copies: stats.shared_path_copies,
+      shared_path_copy_bytes: stats.shared_path_copy_bytes,
+    })
+  }
 }
 
 ///|
@@ -371,7 +472,7 @@ fn cell_destination_count(
 ///|
 fn[Weight : CellHeapWeight] reverse_relax_target(
   heap : CellHeap[Weight],
-  paths : Array[Array[Float]?],
+  paths : Map[@base.NodeID, Array[Float]],
   target : @base.NodeID,
   weight : Int32,
   duration : Int32,
@@ -388,7 +489,7 @@ fn[Weight : CellHeapWeight] reverse_relax_target(
       duration,
       distance,
     })
-    paths[target.reinterpret_as_int()] = Some(path)
+    paths[target] = path
     return
   }
   let previous_weight = heap.weight_at(slot).to_int()
@@ -407,7 +508,7 @@ fn[Weight : CellHeapWeight] reverse_relax_target(
   }
   heap.decrease_key_at(slot, Weight::from_int(weight))
   heap.set_data_at(slot, { from_clique: false, duration, distance, })
-  paths[target.reinterpret_as_int()] = Some(path)
+  paths[target] = path
 }
 
 ///|
@@ -420,21 +521,28 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
   metric : @mld_data.CellMetric,
   level : @base.LevelID,
   id : @base.CellID,
-  stats : SearchStats,
+  stats : SearchStats?,
 ) -> Bool {
   let cell = cells.get_cell(metric, level, id)
-  let node_count = graph.number_of_nodes()
-  let incoming : Array[Array[ReverseArc]] = Array::makei(node_count, _ => [])
-  let seen = FixedArray::make(node_count, false)
+  let incoming : Map[@base.NodeID, Array[ReverseArc]] = Map([])
+  let seen : Map[@base.NodeID, Bool] = Map([])
   let queue : Array[@base.NodeID] = []
   for source in cell.get_source_nodes() {
-    if allowed_nodes[source.reinterpret_as_int()] &&
-      !seen[source.reinterpret_as_int()] {
-      seen[source.reinterpret_as_int()] = true
+    if allowed_nodes[source.reinterpret_as_int()] && seen.get(source) is None {
+      seen[source] = true
       queue.push(source)
+      match stats {
+        Some(stats) => {
+          stats.shared_scratch_nodes += 1UL
+          // Logical bytes account for the node key and visitation stamp.
+          stats.shared_scratch_bytes += 8UL
+        }
+        None => ()
+      }
     }
   }
   let mut queue_position = 0
+  let mut probe_scanned_edges = 0UL
   while queue_position < queue.length() {
     let node = queue[queue_position]
     queue_position += 1
@@ -442,7 +550,11 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
     let edges = graph.internal_edges(level, node)
     for index in edges.start..<edges.end {
       let edge = edges.edge_id(index)
-      stats.scanned_edges += 1UL
+      probe_scanned_edges += 1UL
+      match stats {
+        Some(stats) => stats.scanned_edges += 1UL
+        None => ()
+      }
       let target = graph.target(edge)
       if !allowed_nodes[target.reinterpret_as_int()] {
         continue
@@ -453,31 +565,64 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
       }
       forward_edge_count += 1
       if forward_edge_count > 1 {
-        stats.visited_nodes = 0UL
-        stats.scanned_edges = 0UL
-        stats.relaxed_edges = 0UL
-        stats.repeated_internal_edges = 0UL
+        match stats {
+          Some(stats) => stats.shared_search_failed_scans += probe_scanned_edges
+          None => ()
+        }
         return false
       }
-      incoming[target.reinterpret_as_int()].push({
-        predecessor: node,
-        weight: edge_data.weight.value(),
-        duration: edge_data.duration.value(),
-        distance: edge_data.distance.value(),
-      })
-      if !seen[target.reinterpret_as_int()] {
-        seen[target.reinterpret_as_int()] = true
+      match incoming.get(target) {
+        Some(arcs) => {
+          arcs.push({
+            predecessor: node,
+            weight: edge_data.weight.value(),
+            duration: edge_data.duration.value(),
+            distance: edge_data.distance.value(),
+          })
+          match stats {
+            Some(stats) => stats.shared_scratch_bytes += 16UL
+            None => ()
+          }
+        }
+        None => {
+          incoming[target] = [
+            {
+              predecessor: node,
+              weight: edge_data.weight.value(),
+              duration: edge_data.duration.value(),
+              distance: edge_data.distance.value(),
+            },
+          ]
+          match stats {
+            Some(stats) => stats.shared_scratch_bytes += 16UL
+            None => ()
+          }
+        }
+      }
+      if seen.get(target) is None {
+        seen[target] = true
         queue.push(target)
+        match stats {
+          Some(stats) => {
+            stats.shared_scratch_nodes += 1UL
+            stats.shared_scratch_bytes += 8UL
+          }
+          None => ()
+        }
       }
     }
   }
 
   let mut allowed_source_count = 0
-  let source_flags = FixedArray::make(node_count, false)
+  let source_flags : Map[@base.NodeID, Bool] = Map([])
   for source in cell.get_source_nodes() {
     if allowed_nodes[source.reinterpret_as_int()] {
       allowed_source_count += 1
-      source_flags[source.reinterpret_as_int()] = true
+      source_flags[source] = true
+      match stats {
+        Some(stats) => stats.shared_scratch_bytes += 8UL
+        None => ()
+      }
       let weights = cell.get_out_weight(source)
       let durations = cell.get_out_duration(source)
       let distances = cell.get_out_distance(source)
@@ -492,7 +637,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
     return true
   }
 
-  let source_stamps = FixedArray::make(node_count, 0U)
+  let source_stamps : Map[@base.NodeID, UInt32] = Map([])
   let mut source_stamp = 0U
   for destination_index, destination in cell.get_destination_nodes() {
     if !allowed_nodes[destination.reinterpret_as_int()] {
@@ -500,35 +645,51 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
     }
     source_stamp += 1U
     let mut remaining = allowed_source_count
-    let paths : Array[Array[Float]?] = Array::make(node_count, None)
+    let paths : Map[@base.NodeID, Array[Float]] = Map([])
     heap.clear()
     heap.insert(destination, Weight::from_int(0), {
       from_clique: false,
       duration: 0,
       distance: 0.0,
     })
-    paths[destination.reinterpret_as_int()] = Some([])
+    paths[destination] = []
     while !heap.empty() && remaining > 0 {
       let slot = heap.delete_min_index()
       let node = heap.node_at(slot)
-      let node_index = node.reinterpret_as_int()
       let weight = heap.weight_at(slot).to_int()
       let data = heap.data_at(slot)
-      let current_path = paths[node_index].unwrap_or([])
-      stats.visited_nodes += 1UL
-      if source_flags[node_index] && source_stamps[node_index] != source_stamp {
-        source_stamps[node_index] = source_stamp
+      let current_path = paths.get(node).unwrap_or([])
+      match stats {
+        Some(stats) => stats.visited_nodes += 1UL
+        None => ()
+      }
+      if source_flags.get(node) is Some(_) &&
+        source_stamps.get(node).unwrap_or(0U) != source_stamp {
+        source_stamps[node] = source_stamp
         remaining -= 1
       }
       if remaining == 0 {
         continue
       }
-      for arc in incoming[node_index] {
-        stats.scanned_edges += 1UL
-        stats.relaxed_edges += 1UL
+      for arc in incoming.get(node).unwrap_or([]) {
+        match stats {
+          Some(stats) => {
+            stats.scanned_edges += 1UL
+            stats.relaxed_edges += 1UL
+            stats.shared_path_copies += 1UL
+          }
+          None => ()
+        }
         let next_path : Array[Float] = [arc.distance]
         for part in current_path {
           next_path.push(part)
+        }
+        match stats {
+          Some(stats) => {
+            stats.shared_path_copy_bytes += next_path.length().to_uint64() * 4UL
+            stats.shared_scratch_bytes += next_path.length().to_uint64() * 4UL
+          }
+          None => ()
         }
         reverse_relax_target(
           heap,

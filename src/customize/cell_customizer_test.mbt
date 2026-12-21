@@ -207,6 +207,8 @@ test "level one cells reuse one reverse search for several sources" {
   let storage = @mld_data.CellStorageImpl::from_partition(partition, dynamic)
   let metric = storage.make_metric()
   let customizer = @customize.CellCustomizer::new(partition)
+  customizer.enable_search_stats()
+  customizer.enable_shared_reverse_search()
   let heap : @customize.Heap = @ds.QueryHeap::new(10)
   customizer.customize(
     SharedGraph::{ },
@@ -221,17 +223,22 @@ test "level one cells reuse one reverse search for several sources" {
   assert_eq(cell.get_source_nodes().to_owned(), [0U, 1U, 2U])
   assert_eq(cell.get_destination_nodes().to_owned(), [3U])
   let stats = customizer.search_stats()
+  let diagnostics = customizer.search_diagnostics()
   assert_eq(cell.get_out_weight(0U)[0].value(), 23)
   assert_eq(cell.get_out_weight(1U)[0].value(), 24)
   assert_eq(cell.get_out_weight(2U)[0].value(), 25)
   assert_eq(cell.get_out_distance(0U)[0].value(), 16777216.0F)
   assert_eq(stats.length(), 1)
+  assert_eq(diagnostics.length(), 1)
+  assert_true(diagnostics[0].shared_search_attempted)
   assert_true(stats[0].shared_search)
   assert_eq(stats[0].searches, 1U)
   assert_true(stats[0].scanned_edges < 15UL)
 
   let filtered_metric = storage.make_metric()
   let filtered_customizer = @customize.CellCustomizer::new(partition)
+  filtered_customizer.enable_search_stats()
+  filtered_customizer.enable_shared_reverse_search()
   filtered_customizer.customize(
     SharedGraph::{ },
     @ds.QueryHeap::new(10),
@@ -249,6 +256,8 @@ test "level one cells reuse one reverse search for several sources" {
 
   let unreachable_metric = storage.make_metric()
   let unreachable_customizer = @customize.CellCustomizer::new(partition)
+  unreachable_customizer.enable_search_stats()
+  unreachable_customizer.enable_shared_reverse_search()
   unreachable_customizer.customize(
     SharedGraph::{ },
     @ds.QueryHeap::new(10),
@@ -270,6 +279,7 @@ test "level one cells reuse one reverse search for several sources" {
 ///|
 test "single cell graph callbacks observe the supplied heap during search" {
   let (customizer, cells) = two_cells()
+  customizer.enable_search_stats()
   let metric = cells.make_metric()
   let heap : @customize.Heap = @ds.QueryHeap::new(4)
   customizer.customize(
@@ -293,8 +303,58 @@ test "single cell graph callbacks observe the supplied heap during search" {
 }
 
 ///|
+test "search diagnostics are opt-in and preserve metric output" {
+  let (default_customizer, default_cells) = two_cells()
+  let default_metric = default_cells.make_metric()
+  default_customizer.customize(
+    ObservedGraph::{ heap: @ds.QueryHeap::new(4), },
+    @ds.QueryHeap::new(4),
+    default_cells,
+    [true, true, true, true],
+    default_metric,
+    1,
+    0,
+  )
+  assert_eq(default_customizer.search_stats().length(), 0)
+  assert_eq(default_customizer.search_diagnostics().length(), 0)
+  let default_cell = default_cells.get_const_cell(default_metric, 1, 0)
+  let default_weight = default_cell.get_out_weight(0U)[0]
+  let default_duration = default_cell.get_out_duration(0U)[0]
+  let default_distance = default_cell.get_out_distance(0U)[0]
+
+  let (diagnostic_customizer, diagnostic_cells) = two_cells()
+  diagnostic_customizer.enable_search_stats()
+  let diagnostic_metric = diagnostic_cells.make_metric()
+  diagnostic_customizer.customize(
+    ObservedGraph::{ heap: @ds.QueryHeap::new(4), },
+    @ds.QueryHeap::new(4),
+    diagnostic_cells,
+    [true, true, true, true],
+    diagnostic_metric,
+    1,
+    0,
+  )
+  assert_eq(diagnostic_customizer.search_stats().length(), 1)
+  assert_eq(diagnostic_customizer.search_diagnostics().length(), 1)
+  let diagnostic_cell = diagnostic_cells.get_const_cell(diagnostic_metric, 1, 0)
+  assert_eq(
+    diagnostic_cell.get_out_weight(0U)[0].value(),
+    default_weight.value(),
+  )
+  assert_eq(
+    diagnostic_cell.get_out_duration(0U)[0].value(),
+    default_duration.value(),
+  )
+  assert_eq(
+    diagnostic_cell.get_out_distance(0U)[0].value(),
+    default_distance.value(),
+  )
+}
+
+///|
 test "empty allowed destination set skips every cell search" {
   let (customizer, cells) = two_cells()
+  customizer.enable_search_stats()
   let metric = cells.make_metric()
   let heap : @customize.Heap = @ds.QueryHeap::new(4)
   customizer.customize(
