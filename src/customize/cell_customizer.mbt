@@ -33,6 +33,99 @@ priv struct InternalEdges {
 }
 
 ///|
+#valtype
+priv struct CachedInternalEdge {
+  edge : @base.EdgeID
+  target : @base.NodeID
+  weight : Int32
+  duration : Int32
+  distance : Float
+  forward : Bool
+}
+
+///|
+#valtype
+priv struct CachedSubcellEdge {
+  target : @base.NodeID
+  weight : Int32
+  duration : Int32
+  distance : Float
+}
+
+///|
+// The cache belongs to one cell and one filter. It is filled only for nodes
+// reached by a source search, so a large graph does not create a per-cell copy.
+priv struct CellAdjacencyCache {
+  enabled : Bool
+  arcs : Map[@base.NodeID, Array[CachedInternalEdge]]
+  subcell_rows : Map[@base.NodeID, Array[CachedSubcellEdge]]
+}
+
+///|
+fn CellAdjacencyCache::new(enabled : Bool) -> CellAdjacencyCache {
+  { enabled, arcs: Map([]), subcell_rows: Map([]), }
+}
+
+///|
+fn[Graph : CellGraph] CellAdjacencyCache::get(
+  self : CellAdjacencyCache,
+  graph : Graph,
+  level : @base.LevelID,
+  node : @base.NodeID,
+) -> Array[CachedInternalEdge] {
+  match self.arcs.get(node) {
+    Some(arcs) => arcs
+    None => {
+      let edges = graph.internal_edges(level, node)
+      let arcs = Array::makei(edges.end - edges.start, index => {
+        let edge = edges.edge_id(edges.start + index)
+        let target = graph.target(edge)
+        let edge_data = graph.edge_data(edge)
+        {
+          edge,
+          target,
+          weight: edge_data.weight.value(),
+          duration: edge_data.duration.value(),
+          distance: edge_data.distance.value(),
+          forward: edge_data.forward,
+        }
+      })
+      self.arcs[node] = arcs
+      arcs
+    }
+  }
+}
+
+///|
+fn CellAdjacencyCache::get_subcell_row(
+  self : CellAdjacencyCache,
+  cells : @mld_data.CellStorage,
+  metric : @mld_data.CellMetric,
+  sublevel : @base.LevelID,
+  subcell_id : @base.CellID,
+  node : @base.NodeID,
+) -> Array[CachedSubcellEdge] {
+  match self.subcell_rows.get(node) {
+    Some(row) => row
+    None => {
+      let subcell = cells.get_cell(metric, sublevel, subcell_id)
+      let destinations = subcell.get_destination_nodes()
+      let weights = subcell.get_out_weight(node)
+      let durations = subcell.get_out_duration(node)
+      let distances = subcell.get_out_distance(node)
+      let row = Array::makei(weights.size(), index => {
+        target: destinations[index],
+        weight: weights[index].value(),
+        duration: durations[index].value(),
+        distance: distances[index].value(),
+      })
+      self.subcell_rows[node] = row
+      row
+    }
+  }
+}
+
+///|
 #derive(Eq)
 pub(all) struct CellSearchStats {
   pub level : @base.LevelID
@@ -738,13 +831,14 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
   stats~ : SearchStats? = None,
 ) -> Unit raise? {
   let cell = cells.get_cell(metric, level, id)
+  let source_nodes = cell.get_source_nodes()
   let destinations = cell.get_destination_nodes()
   // All source searches in this cell use the same destination set. A heap
   // slot is settled at most once per search, so each match reduces remaining.
   let destination_count = destination_stamps.start(destinations, allowed_nodes)
   let stamp = destination_stamps.stamp
   if destination_count == 0 {
-    for row, source in cell.get_source_nodes() {
+    for row, source in source_nodes {
       if allowed_nodes[source.reinterpret_as_int()] {
         heap.clear()
         write_row(cell, source, row)
@@ -752,7 +846,16 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
     }
     return
   }
-  for row, source in cell.get_source_nodes() {
+  // A single source cannot reuse an adjacency list. Keep that case on the
+  // direct path so it does not pay for a copied per-node scratch array.
+  let mut allowed_source_count = 0
+  for source in source_nodes {
+    if allowed_nodes[source.reinterpret_as_int()] {
+      allowed_source_count += 1
+    }
+  }
+  let adjacency = CellAdjacencyCache::new(allowed_source_count > 1)
+  for row, source in source_nodes {
     if !allowed_nodes[source.reinterpret_as_int()] {
       continue
     }
@@ -792,6 +895,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
           data,
           node_cells,
           source,
+          adjacency,
           stats~,
         )
         if is_destination {
@@ -899,6 +1003,84 @@ fn[Graph : CellGraph] CellCustomizer::customize_level(
 }
 
 ///|
+fn[Weight : CellHeapWeight] relax_subcell_edge(
+  heap : CellHeap[Weight],
+  allowed_nodes : ArrayView[Bool],
+  target : @base.NodeID,
+  base_weight : Int32,
+  edge_weight : Int32,
+  edge_duration : Int32,
+  edge_distance : Float,
+  stats~ : SearchStats? = None,
+) -> Unit {
+  if edge_weight == @base.invalid_edge_weight.value() ||
+    !allowed_nodes[target.reinterpret_as_int()] {
+    return
+  }
+  relax_target(
+    heap,
+    target,
+    base_weight + edge_weight,
+    edge_duration,
+    edge_distance,
+    from_clique=true,
+  )
+  match stats {
+    Some(stats) => stats.relaxed_edges += 1UL
+    None => ()
+  }
+}
+
+///|
+fn[Weight : CellHeapWeight] relax_internal_edge(
+  heap : CellHeap[Weight],
+  allowed_nodes : ArrayView[Bool],
+  first_level : Bool,
+  subcell_id : @base.CellID,
+  node_cells : ArrayView[@base.CellID],
+  edge : @base.EdgeID,
+  target : @base.NodeID,
+  edge_weight : Int32,
+  edge_duration : Int32,
+  edge_distance : Float,
+  forward : Bool,
+  source : @base.NodeID,
+  stats~ : SearchStats? = None,
+) -> Unit {
+  match stats {
+    Some(stats) => {
+      stats.scanned_edges += 1UL
+      match stats.first_source_by_edge.get(edge) {
+        Some(first_source) =>
+          if first_source != source {
+            stats.repeated_internal_edges += 1UL
+          }
+        None => stats.first_source_by_edge[edge] = source
+      }
+    }
+    None => ()
+  }
+  if !allowed_nodes[target.reinterpret_as_int()] {
+    return
+  }
+  if forward &&
+    (first_level || subcell_id != node_cells[target.reinterpret_as_int()]) {
+    relax_target(
+      heap,
+      target,
+      edge_weight,
+      edge_duration,
+      edge_distance,
+      from_clique=false,
+    )
+    match stats {
+      Some(stats) => stats.relaxed_edges += 1UL
+      None => ()
+    }
+  }
+}
+
+///|
 fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
   self : CellCustomizer,
   graph : Graph,
@@ -912,6 +1094,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
   data : HeapData,
   node_cells : ArrayView[@base.CellID],
   source : @base.NodeID,
+  adjacency : CellAdjacencyCache,
   stats~ : SearchStats? = None,
 ) -> Unit {
   let first_level = level == 1U.to_byte()
@@ -922,68 +1105,80 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
     node_cells[node.reinterpret_as_int()]
   }
   if !first_level && !data.from_clique {
-    let subcell = cells.get_cell(metric, sublevel, subcell_id)
-    let destinations = subcell.get_destination_nodes()
-    let subcell_weights = subcell.get_out_weight(node)
-    let subcell_durations = subcell.get_out_duration(node)
-    let subcell_distances = subcell.get_out_distance(node)
-    for index in 0..<subcell_weights.size() {
-      let subcell_weight = subcell_weights[index]
-      if subcell_weight != @base.invalid_edge_weight {
-        let target = destinations[index]
-        if !allowed_nodes[target.reinterpret_as_int()] {
-          continue
-        }
-        relax_target(
+    if adjacency.enabled {
+      for
+        subcell_edge in adjacency.get_subcell_row(
+          cells, metric, sublevel, subcell_id, node,
+        ) {
+        relax_subcell_edge(
           heap,
-          target,
-          weight + subcell_weight.value(),
-          data.duration + subcell_durations[index].value(),
-          data.distance + subcell_distances[index].value(),
-          from_clique=true,
+          allowed_nodes,
+          subcell_edge.target,
+          weight,
+          subcell_edge.weight,
+          data.duration + subcell_edge.duration,
+          data.distance + subcell_edge.distance,
+          stats~,
         )
-        match stats {
-          Some(stats) => stats.relaxed_edges += 1UL
-          None => ()
-        }
+      }
+    } else {
+      let subcell = cells.get_cell(metric, sublevel, subcell_id)
+      let destinations = subcell.get_destination_nodes()
+      let weights = subcell.get_out_weight(node)
+      let durations = subcell.get_out_duration(node)
+      let distances = subcell.get_out_distance(node)
+      for index in 0..<weights.size() {
+        relax_subcell_edge(
+          heap,
+          allowed_nodes,
+          destinations[index],
+          weight,
+          weights[index].value(),
+          data.duration + durations[index].value(),
+          data.distance + distances[index].value(),
+          stats~,
+        )
       }
     }
   }
-  let edges = graph.internal_edges(level, node)
-  for index in edges.start..<edges.end {
-    let edge = edges.edge_id(index)
-    match stats {
-      Some(stats) => {
-        stats.scanned_edges += 1UL
-        match stats.first_source_by_edge.get(edge) {
-          Some(first_source) =>
-            if first_source != source {
-              stats.repeated_internal_edges += 1UL
-            }
-          None => stats.first_source_by_edge[edge] = source
-        }
-      }
-      None => ()
-    }
-    let target = graph.target(edge)
-    if !allowed_nodes[target.reinterpret_as_int()] {
-      continue
-    }
-    let edge_data = graph.edge_data(edge)
-    if edge_data.forward &&
-      (first_level || subcell_id != node_cells[target.reinterpret_as_int()]) {
-      relax_target(
+  if adjacency.enabled {
+    for edge_data in adjacency.get(graph, level, node) {
+      relax_internal_edge(
         heap,
-        target,
+        allowed_nodes,
+        first_level,
+        subcell_id,
+        node_cells,
+        edge_data.edge,
+        edge_data.target,
+        weight + edge_data.weight,
+        data.duration + edge_data.duration,
+        data.distance + edge_data.distance,
+        edge_data.forward,
+        source,
+        stats~,
+      )
+    }
+  } else {
+    let edges = graph.internal_edges(level, node)
+    for index in edges.start..<edges.end {
+      let edge = edges.edge_id(index)
+      let edge_data = graph.edge_data(edge)
+      relax_internal_edge(
+        heap,
+        allowed_nodes,
+        first_level,
+        subcell_id,
+        node_cells,
+        edge,
+        graph.target(edge),
         weight + edge_data.weight.value(),
         data.duration + edge_data.duration.value(),
         data.distance + edge_data.distance.value(),
-        from_clique=false,
+        edge_data.forward,
+        source,
+        stats~,
       )
-      match stats {
-        Some(stats) => stats.relaxed_edges += 1UL
-        None => ()
-      }
     }
   }
 }
