@@ -4,6 +4,7 @@
 ///|
 priv struct CHTestFacade {
   graph : @ds.FilteredGraphView[@engine_datafacade.CHEdgeData]
+  fast_routing_read : Bool
 }
 
 ///|
@@ -42,6 +43,28 @@ impl @engine_datafacade.CHAlgorithmDataFacade for CHTestFacade with fn get_edge_
   edge,
 ) {
   self.graph.get_edge_data(edge)
+}
+
+///|
+impl @engine_datafacade.CHAlgorithmDataFacade for CHTestFacade with fn get_routing_edge_data_value(
+  self,
+  edge,
+) {
+  if !self.fast_routing_read {
+    return @engine_datafacade.CHAlgorithmDataFacade::get_edge_data_value(
+      self, edge,
+    )
+  }
+  let data = self.graph.get_edge_data(edge)
+  {
+    turn_id: data.turn_id,
+    shortcut: data.shortcut,
+    weight: data.weight.value(),
+    duration: data.duration,
+    forward: data.forward,
+    backward: data.backward,
+    distance: data.distance.value(),
+  }
 }
 
 ///|
@@ -122,6 +145,7 @@ fn ch_test_edge(
 ///|
 test "CH search relaxes parallel edges and expands a shortcut across both directions" {
   let facade : CHTestFacade = {
+    fast_routing_read: false,
     graph: @ds.FilteredGraphView::new(
       @ds.StaticGraph::new(3, [
         ch_test_edge(0, 1, 10, 10, 10.0),
@@ -156,6 +180,7 @@ test "CH search relaxes parallel edges and expands a shortcut across both direct
 ///|
 test "CH forced self-loop respects the strict upper bound and selects metrics independently" {
   let facade : CHTestFacade = {
+    fast_routing_read: false,
     graph: @ds.FilteredGraphView::new(
       @ds.StaticGraph::new(1, [
         ch_test_edge(0, 0, 12, 3, 15.0),
@@ -231,16 +256,22 @@ test "CH randomized search preserves packed paths and weights" {
   })
   edges.append(reverse_edges)
   let facade : CHTestFacade = {
+    fast_routing_read: false,
     graph: @ds.FilteredGraphView::new(@ds.StaticGraph::new(8, edges), []),
+  }
+  let fast_facade : CHTestFacade = {
+    graph: facade.graph,
+    fast_routing_read: true,
   }
   let engine = @engine_types.CHSearchEngineData::new()
   engine.initialize_or_clear_first_thread_local_storage(8)
   let forward = engine.forward_heap_1.unwrap()
   let reverse = engine.reverse_heap_1.unwrap()
   let path = []
-  let samples = []
+  let checked_samples = []
+  let fast_samples = []
   for _ in 0..<5 {
-    let start = @bench.monotonic_clock_start()
+    let checked_start = @bench.monotonic_clock_start()
     let mut state = 0x8ffc539dU
     let mut fingerprint = 14695981039346656037UL
     for index in 0..<8192 {
@@ -275,9 +306,106 @@ test "CH randomized search preserves packed paths and weights" {
         fingerprint = (fingerprint ^ node.to_uint64()) * 1099511628211UL
       }
     }
-    samples.push(@bench.monotonic_clock_end(start))
+    checked_samples.push(@bench.monotonic_clock_end(checked_start))
     assert_eq(fingerprint, 2397970833277200983UL)
+
+    let fast_start = @bench.monotonic_clock_start()
+    let mut fast_state = 0x8ffc539dU
+    let mut fast_fingerprint = 14695981039346656037UL
+    for index in 0..<8192 {
+      fast_state = fast_state * 1664525U + 1013904223U
+      let source = if index == 0 { 0U } else { fast_state >> 29 }
+      fast_state = fast_state * 1664525U + 1013904223U
+      let target = if index == 0 { 6U } else { fast_state >> 29 }
+      forward.clear()
+      reverse.clear()
+      path.clear()
+      forward.insert(
+        source,
+        @base.to_alias(0),
+        @engine_types.HeapData::new(source),
+      )
+      reverse.insert(
+        target,
+        @base.to_alias(0),
+        @engine_types.HeapData::new(target),
+      )
+      let weight = @routing.search_ch(
+        engine,
+        fast_facade,
+        forward,
+        reverse,
+        path,
+        [],
+      )
+      if index == 0 {
+        assert_eq(weight.value(), 9)
+        assert_eq(path, [0U, 6U])
+      }
+      fast_fingerprint = (
+          fast_fingerprint ^ weight.value().reinterpret_as_uint().to_uint64()
+        ) *
+        1099511628211UL
+      fast_fingerprint = (fast_fingerprint ^ path.length().to_uint64()) *
+        1099511628211UL
+      for node in path {
+        fast_fingerprint = (fast_fingerprint ^ node.to_uint64()) *
+          1099511628211UL
+      }
+    }
+    fast_samples.push(@bench.monotonic_clock_end(fast_start))
+    assert_eq(fast_fingerprint, 2397970833277200983UL)
   }
-  samples.sort()
-  println("CH search median: \{samples[2]} us for 8192 queries")
+  checked_samples.sort()
+  fast_samples.sort()
+  println(
+    "CH search checked/fast median: \{checked_samples[2]} / \{fast_samples[2]} us for 8192 queries",
+  )
+
+  let table_candidates = Array::makei(8, node => {
+    [table_phantom(node.reinterpret_as_uint())]
+  })
+  let table_indices : Array[Int32] = Array::makei(100, index => index % 8)
+  let checked_table_samples = []
+  let fast_table_samples = []
+  let mut table_fingerprint = 0UL
+  for sample in 0..<5 {
+    let checked_table_start = @bench.monotonic_clock_start()
+    let (checked_durations, checked_distances) = @routing.many_to_many_search_ch(
+      engine, facade, table_candidates, table_indices, table_indices, true,
+    )
+    checked_table_samples.push(@bench.monotonic_clock_end(checked_table_start))
+    let fast_table_start = @bench.monotonic_clock_start()
+    let (fast_durations, fast_distances) = @routing.many_to_many_search_ch(
+      engine, fast_facade, table_candidates, table_indices, table_indices, true,
+    )
+    fast_table_samples.push(@bench.monotonic_clock_end(fast_table_start))
+    assert_eq(fast_durations.length(), checked_durations.length())
+    assert_eq(fast_distances.length(), checked_distances.length())
+    for index in 0..<checked_durations.length() {
+      assert_eq(fast_durations[index].value(), checked_durations[index].value())
+      assert_eq(fast_distances[index].value(), checked_distances[index].value())
+    }
+    let mut fingerprint = 14695981039346656037UL
+    for duration in checked_durations {
+      fingerprint = (fingerprint ^ duration.value().to_uint64()) *
+        1099511628211UL
+    }
+    for distance in checked_distances {
+      fingerprint = (
+          fingerprint ^ distance.value().reinterpret_as_uint().to_uint64()
+        ) *
+        1099511628211UL
+    }
+    if sample == 0 {
+      table_fingerprint = fingerprint
+    } else {
+      assert_eq(fingerprint, table_fingerprint)
+    }
+  }
+  checked_table_samples.sort()
+  fast_table_samples.sort()
+  println(
+    "CH table 100x100 checked/fast median: \{checked_table_samples[2]} / \{fast_table_samples[2]} us; fingerprint \{table_fingerprint}",
+  )
 }

@@ -189,7 +189,7 @@ fn[Facade : @engine_datafacade.CHAlgorithmDataFacade] relax_many_to_many_ch(
       continue
     }
     let edge = offset.reinterpret_as_uint()
-    let data = facade.get_edge_data_value(edge)
+    let data = facade.get_routing_edge_data_value(edge)
     if !is_ch_edge_in_direction(data, direction) {
       continue
     }

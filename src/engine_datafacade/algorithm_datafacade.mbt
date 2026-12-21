@@ -62,6 +62,7 @@ pub(open) trait AlgorithmDataFacade {
 pub(open) trait CHAlgorithmDataFacade: AlgorithmDataFacade {
   fn get_edge_data(Self, edge_based_edge_id : @base.EdgeID) -> CHEdgeData
   fn get_edge_data_value(Self, @base.EdgeID) -> CHEdgeValue = _
+  fn get_routing_edge_data_value(Self, @base.EdgeID) -> CHEdgeValue = _
   fn get_adjacent_edge_range(Self, edge_based_node_id : @base.NodeID) -> CHEdgeRange
   fn get_ch_edge_span(Self, @base.NodeID) -> CHEdgeSpan = _
   fn find_edge(
@@ -99,6 +100,12 @@ impl CHAlgorithmDataFacade with fn get_edge_data_value(self, edge) {
     backward: data.backward,
     distance: data.distance.value(),
   }
+}
+
+///|
+/// Reads a CH edge after the caller has checked it with `get_ch_edge_span`.
+impl CHAlgorithmDataFacade with fn get_routing_edge_data_value(self, edge) {
+  self.get_edge_data_value(edge)
 }
 
 ///|
