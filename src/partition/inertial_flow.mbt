@@ -124,7 +124,7 @@ pub fn compute_inertial_flow_cut(
   let mut best : MinCut = { num_nodes_source: 0, num_edges: -1, flags: [], }
   // The initial edge count represents the maximum unsigned size.
   let mut best_score = 0xFFFFFFFFFFFFFFFFUL.to_double()
-  let worker_count = workers.unwrap_or(1).min(num_slopes)
+  let worker_count = workers.unwrap_or(1).min(num_slopes).max(1)
   let stride = 8 + node_count
   let shared = if worker_count > 1 && num_slopes > 1 {
     Some(

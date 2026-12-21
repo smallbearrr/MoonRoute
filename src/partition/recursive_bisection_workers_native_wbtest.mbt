@@ -31,26 +31,9 @@ test "recursive bisection frontier starts each requested worker" {
     }
   }
   let graph = make_bisection_graph(coordinates, edges)
-  let state = RecursiveBisectionState::new(graph)
-  let components = state.pre_partition_with_scc(1)
-  let frontier : Array[BisectionTask] = []
-  for index in 0..<(components.length() - 1) {
-    prepare_bisection_frontier(
-      graph,
-      state,
-      components[index],
-      state.scc_depth().reinterpret_as_int(),
-      1,
-      1.1,
-      0.25,
-      2,
-      8,
-      frontier,
-    )
-  }
-  assert_true(frontier.length() >= 8)
-  let process_count = process_bisection_frontier(
-    graph, state, frontier, 8, 1, 1.1, 0.25, 2,
-  )
-  assert_eq(process_count, 8)
+  let result = RecursiveBisection::new(graph, 2, 1.1, 0.25, 2, 1, workers=8)
+  assert_true(result.schedule_metrics.cuts >= 8)
+  assert_eq(result.schedule_metrics.frontier_tasks, 8)
+  assert_eq(result.schedule_metrics.worker_ms.length(), 8)
+  assert_true(result.schedule_metrics.worker_ms[0] > 0.0)
 }
