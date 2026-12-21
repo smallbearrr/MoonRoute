@@ -323,28 +323,31 @@ fn[NodeID, Weight : Compare, Data] QueryHeap::less(
   left : Int32,
   right : Int32,
 ) -> Bool {
-  let left_entry = self.heap[left]
-  let right_entry = self.heap[right]
-  match (left_entry.weight, right_entry.weight) {
-    (Some(left_weight), Some(right_weight)) =>
-      left_weight < right_weight ||
-      (left_weight == right_weight && left_entry.index < right_entry.index)
+  query_heap_entry_less(self.heap[left], self.heap[right])
+}
+
+///|
+fn[Weight : Compare] query_heap_entry_less(
+  left : QueryHeapEntry[Weight],
+  right : QueryHeapEntry[Weight],
+) -> Bool {
+  match (left.weight, right.weight) {
+    (Some(left_weight), Some(right_weight)) => {
+      let order = left_weight.compare(right_weight)
+      order < 0 || (order == 0 && left.index < right.index)
+    }
     _ => false
   }
 }
 
 ///|
-fn[NodeID, Weight, Data] QueryHeap::swap_heap_entries(
+fn[NodeID, Weight, Data] QueryHeap::set_heap_entry(
   self : QueryHeap[NodeID, Weight, Data],
-  left : Int32,
-  right : Int32,
+  handle : Int32,
+  entry : QueryHeapEntry[Weight],
 ) -> Unit {
-  let left_item = self.heap[left]
-  let right_item = self.heap[right]
-  self.heap[left] = right_item
-  self.heap[right] = left_item
-  self.handles[left_item.index] = right
-  self.handles[right_item.index] = left
+  self.heap[handle] = entry
+  self.handles[entry.index] = handle
 }
 
 ///|
@@ -353,14 +356,19 @@ fn[NodeID, Weight : Compare, Data] QueryHeap::sift_up(
   start : Int32,
 ) -> Unit {
   let mut index = start
+  let moving = self.heap[start]
   while index > 0 {
     let parent = (index - 1) / 4
-    if self.less(index, parent) {
-      self.swap_heap_entries(index, parent)
+    let parent_entry = self.heap[parent]
+    if query_heap_entry_less(moving, parent_entry) {
+      self.set_heap_entry(index, parent_entry)
       index = parent
     } else {
       break
     }
+  }
+  if index != start {
+    self.set_heap_entry(index, moving)
   }
 }
 
@@ -368,6 +376,8 @@ fn[NodeID, Weight : Compare, Data] QueryHeap::sift_up(
 fn[NodeID, Weight : Compare, Data] QueryHeap::sift_down(
   self : QueryHeap[NodeID, Weight, Data],
   start : Int32,
+  moving : QueryHeapEntry[Weight],
+  write_at_start : Bool,
 ) -> Unit {
   let mut index = start
   let mut done = false
@@ -378,20 +388,26 @@ fn[NodeID, Weight : Compare, Data] QueryHeap::sift_down(
     } else {
       let end = (first + 4).min(self.heap.length())
       let mut best = first
+      let mut best_entry = self.heap[first]
       let mut child = first + 1
       while child < end {
-        if self.less(child, best) {
+        let child_entry = self.heap[child]
+        if query_heap_entry_less(child_entry, best_entry) {
           best = child
+          best_entry = child_entry
         }
         child += 1
       }
-      if self.less(best, index) {
-        self.swap_heap_entries(index, best)
+      if query_heap_entry_less(best_entry, moving) {
+        self.set_heap_entry(index, best_entry)
         index = best
       } else {
         done = true
       }
     }
+  }
+  if index != start || write_at_start {
+    self.set_heap_entry(index, moving)
   }
 }
 
@@ -610,9 +626,7 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::delete_min_index(
   let last = self.heap[end]
   self.heap.truncate(end)
   if end != 0 {
-    self.heap[0] = last
-    self.handles[last.index] = 0
-    self.sift_down(0)
+    self.sift_down(0, last, true)
   }
   index
 }
@@ -673,5 +687,5 @@ pub fn[NodeID, Weight : Compare, Data] QueryHeap::increase_key(
   self.data[index] = node.data
   let handle = self.handles[index]
   self.heap[handle] = { weight: Some(node.weight), index, }
-  self.sift_down(handle)
+  self.sift_down(handle, self.heap[handle], false)
 }
