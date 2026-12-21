@@ -394,13 +394,30 @@ pub fn MLDSearchEngineData::new() -> MLDSearchEngineData {
 
 ///|
 fn new_mld_index_storage(
-  _number_of_nodes : Int32,
-  _number_of_boundary_nodes : Int32,
+  number_of_nodes : Int32,
+  number_of_boundary_nodes : Int32,
 ) -> @ds.QueryHeapIndexStorage[@base.NodeID] {
-  let storage : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
-    0,
-  )
-  storage.as_index_storage()
+  MLDIndex::new(number_of_nodes, number_of_boundary_nodes).as_index_storage()
+}
+
+///|
+fn[D] initialize_or_clear_mld_heap(
+  current : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, D]?,
+  nodes : Int32,
+  boundary : Int32,
+) -> @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, D]? {
+  match current {
+    Some(heap) => {
+      heap.clear()
+      current
+    }
+    None =>
+      Some(
+        @ds.QueryHeap::new_with_index_storage(
+          new_mld_index_storage(nodes, boundary),
+        ),
+      )
+  }
 }
 
 ///|
@@ -409,30 +426,16 @@ pub fn MLDSearchEngineData::initialize_or_clear_first_thread_local_storage(
   number_of_nodes : Int32,
   number_of_boundary_nodes : Int32,
 ) -> Unit {
-  self.forward_heap_1 = match self.forward_heap_1 {
-    Some(heap) => {
-      heap.clear()
-      Some(heap)
-    }
-    None =>
-      Some(
-        MLDQueryHeap::new_with_index_storage(
-          new_mld_index_storage(number_of_nodes, number_of_boundary_nodes),
-        ),
-      )
-  }
-  self.reverse_heap_1 = match self.reverse_heap_1 {
-    Some(heap) => {
-      heap.clear()
-      Some(heap)
-    }
-    None =>
-      Some(
-        MLDQueryHeap::new_with_index_storage(
-          new_mld_index_storage(number_of_nodes, number_of_boundary_nodes),
-        ),
-      )
-  }
+  self.forward_heap_1 = initialize_or_clear_mld_heap(
+    self.forward_heap_1,
+    number_of_nodes,
+    number_of_boundary_nodes,
+  )
+  self.reverse_heap_1 = initialize_or_clear_mld_heap(
+    self.reverse_heap_1,
+    number_of_nodes,
+    number_of_boundary_nodes,
+  )
 }
 
 ///|
@@ -441,18 +444,11 @@ pub fn MLDSearchEngineData::initialize_or_clear_many_to_many_thread_local_storag
   number_of_nodes : Int32,
   number_of_boundary_nodes : Int32,
 ) -> Unit {
-  self.many_to_many_heap = match self.many_to_many_heap {
-    Some(heap) => {
-      heap.clear()
-      Some(heap)
-    }
-    None =>
-      Some(
-        ManyToManyMLDQueryHeap::new_with_index_storage(
-          new_mld_index_storage(number_of_nodes, number_of_boundary_nodes),
-        ),
-      )
-  }
+  self.many_to_many_heap = initialize_or_clear_mld_heap(
+    self.many_to_many_heap,
+    number_of_nodes,
+    number_of_boundary_nodes,
+  )
 }
 
 ///|
@@ -461,30 +457,16 @@ pub fn MLDSearchEngineData::initialize_or_clear_map_matching_thread_local_storag
   number_of_nodes : Int32,
   number_of_boundary_nodes : Int32,
 ) -> Unit {
-  self.map_matching_forward_heap_1 = match self.map_matching_forward_heap_1 {
-    Some(heap) => {
-      heap.clear()
-      Some(heap)
-    }
-    None =>
-      Some(
-        MapMatchingQueryHeap::new_with_index_storage(
-          new_mld_index_storage(number_of_nodes, number_of_boundary_nodes),
-        ),
-      )
-  }
-  self.map_matching_reverse_heap_1 = match self.map_matching_reverse_heap_1 {
-    Some(heap) => {
-      heap.clear()
-      Some(heap)
-    }
-    None =>
-      Some(
-        MapMatchingQueryHeap::new_with_index_storage(
-          new_mld_index_storage(number_of_nodes, number_of_boundary_nodes),
-        ),
-      )
-  }
+  self.map_matching_forward_heap_1 = initialize_or_clear_mld_heap(
+    self.map_matching_forward_heap_1,
+    number_of_nodes,
+    number_of_boundary_nodes,
+  )
+  self.map_matching_reverse_heap_1 = initialize_or_clear_mld_heap(
+    self.map_matching_reverse_heap_1,
+    number_of_nodes,
+    number_of_boundary_nodes,
+  )
 }
 
 ///|
