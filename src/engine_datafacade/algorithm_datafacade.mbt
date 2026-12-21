@@ -33,6 +33,16 @@ pub(all) struct CHEdgeValue {
 
 ///|
 #valtype
+pub(all) struct CHRoutingEdgeValue {
+  edge : UInt32
+  target : UInt32
+  weight : Int32
+  forward : UInt32
+  backward : UInt32
+}
+
+///|
+#valtype
 pub struct CHEdgeSpan {
   first : Int32
   last : Int32
@@ -63,6 +73,7 @@ pub(open) trait CHAlgorithmDataFacade: AlgorithmDataFacade {
   fn get_edge_data(Self, edge_based_edge_id : @base.EdgeID) -> CHEdgeData
   fn get_edge_data_value(Self, @base.EdgeID) -> CHEdgeValue = _
   fn get_routing_edge_data_value(Self, @base.EdgeID) -> CHEdgeValue = _
+  fn visit_routing_edges(Self, @base.NodeID, (CHRoutingEdgeValue) -> Bool) -> Unit = _
   fn get_adjacent_edge_range(Self, edge_based_node_id : @base.NodeID) -> CHEdgeRange
   fn get_ch_edge_span(Self, @base.NodeID) -> CHEdgeSpan = _
   fn find_edge(
@@ -106,6 +117,29 @@ impl CHAlgorithmDataFacade with fn get_edge_data_value(self, edge) {
 /// Reads a CH edge after the caller has checked it with `get_ch_edge_span`.
 impl CHAlgorithmDataFacade with fn get_routing_edge_data_value(self, edge) {
   self.get_edge_data_value(edge)
+}
+
+///|
+/// Visits accepted CH edges in edge ID order and stops when the callback returns false.
+impl CHAlgorithmDataFacade with fn visit_routing_edges(self, node, visit) {
+  let span = self.get_ch_edge_span(node)
+  for offset in span.first..<span.last {
+    if !span.accepts(offset) {
+      continue
+    }
+    let edge = offset.reinterpret_as_uint()
+    let data = self.get_routing_edge_data_value(edge)
+    let value = {
+      edge,
+      target: AlgorithmDataFacade::get_target(self, edge),
+      weight: data.weight,
+      forward: data.forward,
+      backward: data.backward,
+    }
+    if !visit(value) {
+      break
+    }
+  }
 }
 
 ///|

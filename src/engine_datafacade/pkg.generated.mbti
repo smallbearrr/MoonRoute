@@ -49,6 +49,14 @@ pub(all) struct CHEdgeValue {
   distance : Float
 }
 
+pub(all) struct CHRoutingEdgeValue {
+  edge : UInt32
+  target : UInt32
+  weight : Int32
+  forward : UInt32
+  backward : UInt32
+}
+
 pub struct ContiguousInternalMemoryCHAlgorithmDataFacade {
   // private fields
 }
@@ -304,6 +312,7 @@ pub(open) trait CHAlgorithmDataFacade : AlgorithmDataFacade {
   fn get_edge_data(Self, UInt32) -> @ch_data.EdgeData
   fn get_edge_data_value(Self, UInt32) -> CHEdgeValue = _
   fn get_routing_edge_data_value(Self, UInt32) -> CHEdgeValue = _
+  fn visit_routing_edges(Self, UInt32, (CHRoutingEdgeValue) -> Bool) -> Unit = _
   fn get_adjacent_edge_range(Self, UInt32) -> @base.FilteredRange
   fn get_ch_edge_span(Self, UInt32) -> CHEdgeSpan = _
   fn find_edge(Self, UInt32, UInt32) -> UInt32

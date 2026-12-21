@@ -299,3 +299,74 @@ fn QueryCHGraph::edge_value(self : Self, edge : UInt32) -> CHEdgeValue {
     ),
   }
 }
+
+///|
+fn query_edge_block_run_end(edge : Int32, last : Int32) -> Int32 {
+  guard edge >= 0 && last >= edge else { abort("invalid graph edge range") }
+  let block_remaining = QUERY_EDGE_BLOCK_RECORDS -
+    edge % QUERY_EDGE_BLOCK_RECORDS
+  let edge_remaining = last - edge
+  if edge_remaining <= block_remaining {
+    last
+  } else {
+    edge + block_remaining
+  }
+}
+
+///|
+fn query_edge_range_is_valid(
+  first : Int32,
+  last : Int32,
+  edge_count : UInt32,
+  stored_edge_count : UInt32,
+) -> Bool {
+  first >= 0 &&
+  last >= first &&
+  edge_count.to_uint64() <= stored_edge_count.to_uint64() &&
+  last.to_uint64() <= edge_count.to_uint64() &&
+  last.to_uint64() <= stored_edge_count.to_uint64()
+}
+
+///|
+fn QueryCHGraph::visit_routing_edges(
+  self : Self,
+  node : UInt32,
+  visit : (CHRoutingEdgeValue) -> Bool,
+) -> Unit {
+  let mut edge = self.topology.first_edge(node)
+  let last = self.topology.first_edge(node + 1U)
+  guard query_edge_range_is_valid(
+    edge,
+    last,
+    self.topology.edge_count,
+    self.topology.stored_edge_count,
+  ) else {
+    abort("graph edge range out of bounds")
+  }
+  while edge < last {
+    guard edge >= 0 &&
+      edge.to_uint64() < self.topology.stored_edge_count.to_uint64() else {
+      abort("graph edge out of bounds")
+    }
+    let block_index = edge / QUERY_EDGE_BLOCK_RECORDS
+    let end = query_edge_block_run_end(edge, last)
+    let bytes = self.topology.edge_blocks[block_index]
+    while edge < end {
+      if self.accepts(edge) {
+        let offset = edge % QUERY_EDGE_BLOCK_RECORDS * self.topology.edge_width
+        let duration_and_direction = bytes.unsafe_read_uint32_le(offset + 12)
+        let value = {
+          edge: edge.reinterpret_as_uint(),
+          target: bytes.unsafe_read_uint32_le(offset),
+          weight: bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int(),
+          forward: (duration_and_direction >> 30) & 1U,
+          backward: duration_and_direction >> 31,
+        }
+        if !visit(value) {
+          return
+        }
+      }
+      edge += 1
+    }
+  }
+}
