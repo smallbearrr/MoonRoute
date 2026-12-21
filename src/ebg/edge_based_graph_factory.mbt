@@ -482,16 +482,33 @@ fn connected_road_info(
   intersection : @base.NodeID,
   road : @model.IntersectionViewData,
   geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
 ) -> @profile_api.ExtractionTurnLeg raise @base.Exception {
   let edge = @model.get_edge_data(graph, road.eid)
   let is_incoming = if edge.reversed {
     true
   } else {
-    let reverse = @model.find_edge(
-      graph,
-      @model.get_target(graph, road.eid),
-      intersection,
-    )
+    let reverse = if reverse_edges.length() == 0 {
+      @model.find_edge(graph, @model.get_target(graph, road.eid), intersection)
+    } else {
+      let mut found_index = -1
+      for index, outgoing in outgoing_edges {
+        if outgoing.edge == road.eid && index < reverse_edges.length() {
+          found_index = index
+          break
+        }
+      }
+      if found_index < 0 {
+        @model.find_edge(
+          graph,
+          @model.get_target(graph, road.eid),
+          intersection,
+        )
+      } else {
+        reverse_edges[found_index]
+      }
+    }
     reverse != @base.SPECIAL_EDGEID &&
     !@model.get_edge_data(graph, reverse).reversed
   }
@@ -522,6 +539,8 @@ fn EdgeBasedGraphFactory::describe_turn(
   roads_on_right : Array[@profile_api.ExtractionTurnLeg],
   roads_on_left : Array[@profile_api.ExtractionTurnLeg],
   geometries : ArrayView[@model.IntersectionEdgeGeometry],
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
   warn : (@base.NodeID, Bool) -> Unit,
 ) -> TurnLocation raise @base.Exception {
   let angle = connected_roads[turn_position].angle
@@ -538,6 +557,8 @@ fn EdgeBasedGraphFactory::describe_turn(
       outgoing.node,
       connected_roads[index],
       geometries,
+      outgoing_edges,
+      reverse_edges,
     )
     if is_uturn || index < turn_position {
       roads_on_right.push(road)
@@ -559,12 +580,16 @@ fn EdgeBasedGraphFactory::describe_turn(
       outgoing.node,
       connected_roads[0],
       geometries,
+      outgoing_edges,
+      reverse_edges,
     ),
     target_road: connected_road_info(
       graph,
       outgoing.node,
       connected_roads[turn_position],
       geometries,
+      outgoing_edges,
+      reverse_edges,
     ),
     roads_on_right,
     roads_on_left,
@@ -863,6 +888,7 @@ priv struct ExpansionRangeResult {
 priv struct ExpansionScratch {
   incoming_edges : Array[@model.IntersectionEdge]
   outgoing_edges : Array[@model.IntersectionEdge]
+  reverse_edges : Array[@base.EdgeID]
   view_geometries : Array[@model.IntersectionEdgeGeometry]
   connected_positions : Array[Int32]
   roads_on_right : Array[@profile_api.ExtractionTurnLeg]
@@ -874,6 +900,7 @@ fn ExpansionScratch::new() -> Self {
   {
     incoming_edges: [],
     outgoing_edges: [],
+    reverse_edges: [],
     view_geometries: [],
     connected_positions: [],
     roads_on_right: [],
@@ -920,15 +947,32 @@ fn fill_view_geometries(
   graph : @model.NodeBasedDynamicGraph,
   intersection : @base.NodeID,
   geometries : Array[@model.IntersectionEdgeGeometry],
+  outgoing_edges : ArrayView[@model.IntersectionEdge],
+  reverse_edges : ArrayView[@base.EdgeID],
   result : Array[@model.IntersectionEdgeGeometry],
 ) -> Unit {
   // Build the same geometry list as get_connected_roads_for_edge_geometries.
   result.clear()
   result.append(geometries)
   for geometry in geometries {
-    let remote = graph.get_target(geometry.eid)
+    let mut reverse_edge = @base.SPECIAL_EDGEID
+    let mut reverse_index = -1
+    for index, outgoing in outgoing_edges {
+      if outgoing.edge == geometry.eid && index < reverse_edges.length() {
+        reverse_index = index
+        break
+      }
+    }
+    if reverse_index >= 0 {
+      reverse_edge = reverse_edges[reverse_index]
+    } else {
+      reverse_edge = graph.find_edge(
+        graph.get_target(geometry.eid),
+        intersection,
+      )
+    }
     result.push({
-      eid: graph.find_edge(remote, intersection),
+      eid: reverse_edge,
       initial_bearing: @geo.reverse(geometry.initial_bearing),
       perceived_bearing: @geo.reverse(geometry.perceived_bearing),
       segment_length: geometry.segment_length,
@@ -961,6 +1005,7 @@ fn EdgeBasedGraphFactory::expand_turn_range(
   let {
     incoming_edges,
     outgoing_edges,
+    reverse_edges,
     view_geometries,
     connected_positions,
     roads_on_right,
@@ -973,9 +1018,15 @@ fn EdgeBasedGraphFactory::expand_turn_range(
   let mut checksum_bytes = 0L
   for index in first..<end {
     let intersection = index.reinterpret_as_uint()
-    let first_outgoing = graph.begin_edges(intersection)
     fill_incoming_edges(graph, intersection, incoming_edges)
     fill_outgoing_edges(graph, intersection, outgoing_edges)
+    reverse_edges.clear()
+    if immutable_turn_inputs {
+      for outgoing in outgoing_edges {
+        let target = graph.get_target(outgoing.edge)
+        reverse_edges.push(graph.find_edge(target, intersection))
+      }
+    }
     let (geometries, merged) = @intersection.get_intersection_geometries(
       graph,
       self.compressed_edges,
@@ -992,7 +1043,14 @@ fn EdgeBasedGraphFactory::expand_turn_range(
     // The next intersection (or the end of the chunk) pads the last byte.
     checksum_bytes += 2L + (turn_bits + 7L) / 8L
     if immutable_turn_inputs && !incoming_edges.is_empty() {
-      fill_view_geometries(graph, intersection, geometries, view_geometries)
+      fill_view_geometries(
+        graph,
+        intersection,
+        geometries,
+        outgoing_edges[:],
+        reverse_edges[:],
+        view_geometries,
+      )
     }
     let outgoing_view = outgoing_edges[:]
     let merged_view = merged[:]
@@ -1008,7 +1066,7 @@ fn EdgeBasedGraphFactory::expand_turn_range(
     for incoming in incoming_edges {
       let source = self.nbe_to_ebn[incoming.edge.reinterpret_as_int()]
       let connected = if immutable_turn_inputs {
-        @intersection.convert_to_intersection_view(
+        @intersection.convert_to_intersection_view_with_reverse_edges(
           graph,
           self.node_data_container,
           expansion.node_restriction_map,
@@ -1018,6 +1076,7 @@ fn EdgeBasedGraphFactory::expand_turn_range(
           incoming,
           outgoing_view,
           merged_view,
+          reverse_edges[:],
         )
       } else {
         @intersection.get_connected_roads_for_edge_geometries(
@@ -1034,9 +1093,11 @@ fn EdgeBasedGraphFactory::expand_turn_range(
       connected_positions.fill(-1)
       // A U-turn can occur twice in the view. Keep its first position.
       for i = connected.length() - 1; i >= 0; i = i - 1 {
-        let offset = connected[i].eid.reinterpret_as_int() - first_outgoing
-        if offset >= 0 && offset < connected_positions.length() {
-          connected_positions[offset] = i
+        for offset, outgoing in outgoing_edges {
+          if outgoing.edge == connected[i].eid {
+            connected_positions[offset] = i
+            break
+          }
         }
       }
       let duplicates = if has_duplicates {
@@ -1054,7 +1115,7 @@ fn EdgeBasedGraphFactory::expand_turn_range(
         let allowed = if reuse_turn_permissions && position >= 0 {
           connected[position].entry_allowed
         } else {
-          @intersection.is_turn_allowed(
+          @intersection.is_turn_allowed_with_reverse_edges(
             graph,
             self.node_data_container,
             expansion.node_restriction_map,
@@ -1063,6 +1124,8 @@ fn EdgeBasedGraphFactory::expand_turn_range(
             expansion.turn_lanes,
             incoming,
             outgoing,
+            outgoing_view,
+            reverse_edges[:],
           )
         }
         checksum.process_bit(allowed)
@@ -1085,8 +1148,16 @@ fn EdgeBasedGraphFactory::expand_turn_range(
           []
         }
         let turn = self.describe_turn(
-          incoming, outgoing, connected, position, turn_roads_on_right, turn_roads_on_left,
-          geometry_view, warn,
+          incoming,
+          outgoing,
+          connected,
+          position,
+          turn_roads_on_right,
+          turn_roads_on_left,
+          geometry_view,
+          outgoing_view,
+          reverse_edges[:],
+          warn,
         )
         let normal_target = self.nbe_to_ebn[outgoing.edge.reinterpret_as_int()]
         let target = if has_duplicates {

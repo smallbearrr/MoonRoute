@@ -13,6 +13,8 @@ import {
 // Values
 pub fn convert_to_intersection_view(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, ArrayView[@model.IntersectionEdge], ArrayView[UInt32]) -> Array[@model.IntersectionViewData] raise @base.Exception
 
+pub fn convert_to_intersection_view_with_reverse_edges(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, ArrayView[@model.IntersectionEdge], ArrayView[UInt32], ArrayView[UInt32]) -> Array[@model.IntersectionViewData] raise @base.Exception
+
 pub fn find_edge_bearing(ArrayView[@model.IntersectionEdgeGeometry], UInt32) -> Double raise @base.Exception
 
 pub fn find_edge_length(ArrayView[@model.IntersectionEdgeGeometry], UInt32) -> Double raise @base.Exception
@@ -32,6 +34,8 @@ pub fn have_identical_names(UInt32, UInt32, @model.StringTable, @model.SuffixTab
 pub fn[Road : @model.EnableIntersectionOps] is_through_street(Int32, ArrayView[Road], @ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @model.StringTable, @model.SuffixTable) -> Bool
 
 pub fn is_turn_allowed(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, @model.IntersectionEdge) -> Bool raise @base.Exception
+
+pub fn is_turn_allowed_with_reverse_edges(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.EdgeBasedNodeDataContainer, @restriction_graph.NodeRestrictionMap[@restriction_graph.UnconditionalOnly], @osm_ext.ObstacleMap, ArrayView[@model.IntersectionEdgeGeometry], @model.TurnLanesIndexedArray, @model.IntersectionEdge, @model.IntersectionEdge, ArrayView[@model.IntersectionEdge], ArrayView[UInt32]) -> Bool raise @base.Exception
 
 pub fn skip_degree_two_nodes(@ds.DynamicGraph[@model.NodeBasedEdgeData], @model.IntersectionEdge) -> @model.IntersectionEdge
 
