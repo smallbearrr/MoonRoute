@@ -782,45 +782,116 @@ fn contract_rounds(
 }
 
 ///|
+priv struct FilterGroups {
+  representatives : Array[Array[Bool]]
+  group_of : Array[Int32]
+  last_use : Array[Int32]
+}
+
+///|
+// The shared graph is induced by the core. Outside bits only affect the
+// original shared edges, which have already been flagged for each filter.
+fn group_effective_filters(
+  is_shared_core : Array[Bool],
+  filters : Array[Array[Bool]],
+) -> FilterGroups {
+  let representatives : Array[Array[Bool]] = []
+  let group_of = []
+  let last_use = []
+  for index, filter in filters {
+    let found = representatives.search_by(representative => {
+      for node, in_core in is_shared_core {
+        if in_core && filter[node] != representative[node] {
+          return false
+        }
+      }
+      true
+    })
+    match found {
+      Some(group) => {
+        group_of.push(group)
+        last_use[group] = index
+      }
+      None => {
+        group_of.push(representatives.length())
+        representatives.push(filter)
+        last_use.push(index)
+      }
+    }
+  }
+  { representatives, group_of, last_use, }
+}
+
+///|
 fn contract_filtered_cores(
   shared_core : ContractorGraph,
   is_shared_core : Array[Bool],
   filters : Array[Array[Bool]],
   container : ContractedEdgeContainer,
   workers : Int32,
+  on_contraction~ : (ContractTimings) -> Unit = _ => (),
+  after_merge~ : (Array[Array[@ch_data.QueryEdge]?]) -> Unit = _ => (),
 ) -> Unit raise @base.Exception {
   if filters.is_empty() {
     return
   }
+  let { representatives, group_of, last_use, } = group_effective_filters(
+    is_shared_core, filters,
+  )
   let new_contraction = (filter : Array[Bool]) => {
     let graph = shared_core.filter(node => filter[node.reinterpret_as_int()])
-    Contraction::new(graph, is_shared_core.copy(), is_shared_core, 1.0)
+    let contraction = Contraction::new(
+      graph,
+      is_shared_core.copy(),
+      is_shared_core,
+      1.0,
+    )
+    on_contraction(contraction.timings)
+    contraction
   }
-  if workers <= 1 ||
+  let batch = if workers > 1 &&
     is_shared_core.fold(init=0, (count, is_core) => {
       count + (if is_core { 1 } else { 0 })
-    }) <
+    }) >=
     MIN_PARALLEL_FILTER_NODES {
-    for filter in filters {
-      let contraction = new_contraction(filter)
-      run_contractions(
-        [contraction],
-        workers,
-        DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
-      )
-      let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
-      container.merge(edges)
-    }
-    return
+    let contractions = representatives.map(new_contraction)
+    run_contractions(
+      contractions,
+      workers,
+      DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+    )
+    Some(contractions)
+  } else {
+    None
   }
-  let contractions = filters.map(new_contraction)
-  run_contractions(
-    contractions,
-    workers,
-    DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+
+  // Merge assigns the next filter bit and can reorder equal edges. Convert
+  // lazily in both paths and retain only results with a later consumer.
+  let cache : Array[Array[@ch_data.QueryEdge]?] = Array::make(
+    representatives.length(),
+    None,
   )
-  for contraction in contractions {
-    let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
+  for index, group in group_of {
+    let edges = match cache[group] {
+      Some(edges) => edges
+      None => {
+        let contraction = match batch {
+          Some(contractions) => contractions[group]
+          None => {
+            let contraction = new_contraction(representatives[group])
+            run_contractions(
+              [contraction],
+              workers,
+              DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
+            )
+            contraction
+          }
+        }
+        to_edges(contraction.graph)
+      }
+    }
     container.merge(edges)
+    cache[group] = if index == last_use[group] { None } else { Some(edges) }
+    after_merge(cache)
   }
 }
