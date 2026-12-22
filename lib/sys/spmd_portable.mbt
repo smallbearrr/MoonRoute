@@ -27,3 +27,16 @@ fn spmd_run_backend(
 ) -> Bool {
   false
 }
+
+///|
+fn spmd_run_group_round(
+  _workers : Int32,
+  _callback : (Int32, SpmdBarrier) -> Unit raise,
+) -> Bool raise {
+  false
+}
+
+///|
+fn spmd_start_groups(_groups : Int32, _run : (Int32) -> Unit raise) -> Bool {
+  false
+}

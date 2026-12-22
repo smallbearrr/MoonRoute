@@ -296,6 +296,10 @@ pub fn ForkJoinHandle::wait(self : ForkJoinHandle) -> Unit raise {
         }
         buffer.accessible = true
         if retry {
+          grouped_launch_blocked.val += 1
+          defer {
+            grouped_launch_blocked.val -= 1
+          }
           callback(0, length, buffer)
         }
         Ok(())

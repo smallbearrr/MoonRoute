@@ -126,6 +126,8 @@ pub fn spmd_cpu_time_microseconds() -> Int64?
 
 pub fn spmd_run(Int32, (Int32, SpmdBarrier) -> Unit raise) -> Bool raise
 
+pub fn spmd_run_groups(Int32, Int32, ForkJoinBuffer, (Int32, SpmdGroup, ForkJoinBuffer) -> Unit raise) -> Bool raise
+
 pub fn spmd_worker_count(Int32) -> Int32
 
 pub fn stat_path(String) -> (Int64, Bool) raise
@@ -230,6 +232,12 @@ pub struct SpmdBarrier {
 }
 pub fn SpmdBarrier::abort(Self) -> Unit
 pub fn SpmdBarrier::wait(Self) -> Bool
+
+pub struct SpmdGroup {
+  // private fields
+}
+pub fn SpmdGroup::run(Self, (Int32, SpmdBarrier) -> Unit raise) -> Bool raise
+pub fn SpmdGroup::worker_count(Self) -> Int32
 
 // Type aliases
 

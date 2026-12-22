@@ -6,7 +6,7 @@
 const WHOLE_GRAPH_EDGE_WIDTH : Int32 = 36
 
 ///|
-const WHOLE_GRAPH_HEADER : Int32 = 80
+const WHOLE_GRAPH_HEADER : Int32 = 96
 
 ///|
 const WHOLE_GRAPH_RESULT_BUDGET : Int64 = 512L * 1024L * 1024L
@@ -15,10 +15,42 @@ const WHOLE_GRAPH_RESULT_BUDGET : Int64 = 512L * 1024L * 1024L
 const WHOLE_GRAPH_MIN_NODES : Int32 = 2_048
 
 ///|
+// All concurrent round buffers share the allowance of one ordinary SPMD run.
+fn whole_graph_group_capacity(
+  contractions : Array[Contraction],
+  workers : Int32,
+) -> Int32? {
+  let groups = contractions.length()
+  if workers <= groups {
+    return None
+  }
+  let worker_bytes = workers.to_int64() * SPMD_WORKER_BYTES.to_int64()
+  let capacity = (SPMD_SHARED_BYTES.to_int64() - worker_bytes) /
+    groups.to_int64()
+  for index, contraction in contractions {
+    let quota = workers / groups +
+      (if index < workers % groups { 1 } else { 0 })
+    let nodes = contraction.remaining.length().to_int64()
+    if quota > 1 &&
+      (
+        nodes < quota.to_int64() * SPMD_MIN_NODES_PER_WORKER.to_int64() ||
+        capacity <
+        nodes * 4L +
+        SPMD_HEADER_BYTES.to_int64() +
+        (quota - 1).to_int64() * EDGE_RESULT_HEADER.to_int64()
+      ) {
+      return None
+    }
+  }
+  Some(capacity.to_int())
+}
+
+///|
 fn whole_graph_work_keys() -> Array[String] {
   [
     "priority_nodes", "priority_calculations", "priority_arc_relaxations", "independent_nodes",
     "independent_rejected", "witness_edges", "witness_arc_relaxations", "cache_edges",
+    "spmd_fallback_rounds", "group_workers",
   ]
 }
 
@@ -156,12 +188,34 @@ fn whole_graph_eligible(
 }
 
 ///|
+fn run_whole_graph_owners(
+  length : Int32,
+  workers : Int32,
+  output : @sys.ForkJoinBuffer,
+  run : (Int32, @sys.SpmdGroup?, Int32) -> Unit raise,
+) -> Bool raise {
+  let owner = @sys.shm_process_id()
+  @sys.fork_join(length, output, workers~, (start, end, _) => {
+    // The caller owns the original graph. Only child owners may mutate it.
+    guard @sys.shm_process_id() != owner else {
+      raise @base.exception("whole graph worker retry requires fallback")
+    }
+    for index in start..<end {
+      run(index, None, 0)
+    }
+  })
+  true
+}
+
+///|
 // Run one complete contraction per representative. The parent receives only
 // immutable result records, then publishes all of them together.
 fn run_contractions_whole_graph(
   contractions : Array[Contraction],
   workers : Int32,
   edge_list_compaction_threshold : UInt64,
+  grouped~ : Bool = true,
+  after_worker_phase~ : (Int32, Int32) -> Unit raise = (_, _) => (),
 ) -> Bool {
   if !whole_graph_eligible(contractions, workers) {
     return false
@@ -195,53 +249,83 @@ fn run_contractions_whole_graph(
   let output = @sys.ForkJoinBuffer::new(contractions.length(), stride) catch {
     _ => return false
   }
-  let owner = @sys.shm_process_id()
+  let run = (index : Int32, group : @sys.SpmdGroup?, capacity : Int32) => {
+    let contraction = contractions[index]
+    let quota = group.map(scope => scope.worker_count()).unwrap_or(1)
+    contraction.timings.add_work("group_workers", quota.to_int64())
+    if quota > 1 {
+      let shared = @sys.ForkJoinBuffer::new(
+        1,
+        capacity + quota * SPMD_WORKER_BYTES,
+      )
+      defer (shared.close() catch { _ => () })
+      let context : SpmdContractionContext = {
+        shared,
+        capacity,
+        workers: quota,
+        group,
+        failed: false,
+        after_worker_phase: worker => after_worker_phase(index, worker),
+        on_worker_failure: _ => (),
+      }
+      run_contractions_inner(
+        [contraction],
+        quota,
+        edge_list_compaction_threshold,
+        context,
+      )
+    } else {
+      run_contractions([contraction], 1, edge_list_compaction_threshold)
+    }
+    let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
+    guard edges.length().to_int64() <= capacities[index] else {
+      raise @base.exception("whole graph result exceeded its checked capacity")
+    }
+    let bytes = FixedArray::make(
+      edges.length() * WHOLE_GRAPH_EDGE_WIDTH,
+      b'\x00',
+    )
+    for edge_index, edge in edges {
+      whole_graph_write_edge(bytes, edge_index * WHOLE_GRAPH_EDGE_WIDTH, edge)
+    }
+    output.set_int(index, edges.length())
+    output.set_int(index, 1, offset=4)
+    output.set_int(index, contraction.timings.rounds, offset=8)
+    output.set_int(index, contraction.timings.parallel_rounds, offset=12)
+    for position, key in whole_graph_work_keys() {
+      output.set_int64(
+        index,
+        whole_graph_timing_value(contraction.timings, key),
+        offset=16 + position * 8,
+      )
+    }
+    output.set_bytes(index, WHOLE_GRAPH_HEADER, Bytes::from_array(bytes[:]))
+  }
   let completed = try {
-    @sys.fork_join(contractions.length(), output, workers=process_count, (
-      start,
-      end,
-      output,
-    ) => {
-      // fork_join retries a failed child callback in its owner. Never mutate
-      // a captured contraction in that retry because it belongs to the parent.
-      guard @sys.shm_process_id() != owner else {
-        raise @base.exception("whole graph worker retry requires fallback")
-      }
-      for index in start..<end {
-        let contraction = contractions[index]
-        run_contractions([contraction], 1, edge_list_compaction_threshold)
-        let edges : Array[@ch_data.QueryEdge] = to_edges(contraction.graph)
-        guard edges.length().to_int64() <= capacities[index] else {
-          raise @base.exception(
-            "whole graph result exceeded its checked capacity",
-          )
-        }
-        let bytes = FixedArray::make(
-          edges.length() * WHOLE_GRAPH_EDGE_WIDTH,
-          b'\x00',
+    let capacity = if grouped {
+      whole_graph_group_capacity(contractions, workers)
+    } else {
+      None
+    }
+    if capacity is Some(capacity) {
+      let succeeded = @sys.spmd_run_groups(
+        contractions.length(),
+        workers,
+        output,
+        (index, group, _) => run(index, Some(group), capacity),
+      )
+      if !succeeded {
+        @base.Log::new(LogWarning)
+        .write(
+          "grouped contraction unavailable or failed; using whole graph owners",
         )
-        for edge_index, edge in edges {
-          whole_graph_write_edge(
-            bytes,
-            edge_index * WHOLE_GRAPH_EDGE_WIDTH,
-            edge,
-          )
-        }
-        output.set_int(index, edges.length())
-        output.set_int(index, 1, offset=4)
-        output.set_int(index, contraction.timings.rounds, offset=8)
-        output.set_int(index, contraction.timings.parallel_rounds, offset=12)
-        for position, key in whole_graph_work_keys() {
-          output.set_int64(
-            index,
-            whole_graph_timing_value(contraction.timings, key),
-            offset=16 + position * 8,
-          )
-        }
-        output.set_bytes(index, WHOLE_GRAPH_HEADER, Bytes::from_array(bytes[:]))
+        .flush()
       }
-    })
-    true
+      succeeded ||
+      run_whole_graph_owners(contractions.length(), process_count, output, run)
+    } else {
+      run_whole_graph_owners(contractions.length(), process_count, output, run)
+    }
   } catch {
     error => {
       @base.Log::new(LogWarning)

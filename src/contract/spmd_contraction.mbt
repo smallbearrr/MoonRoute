@@ -5,6 +5,7 @@ priv struct SpmdContractionContext {
   shared : @sys.ForkJoinBuffer
   capacity : Int32
   workers : Int32
+  group : @sys.SpmdGroup?
   mut failed : Bool
   after_worker_phase : (Int32) -> Unit raise
   on_worker_failure : (String) -> Unit
@@ -15,6 +16,9 @@ const SPMD_SHARED_BYTES : Int32 = 256 * 1024 * 1024
 
 ///|
 const SPMD_MIN_NODES_PER_WORKER : Int32 = 64
+
+///|
+const SPMD_GROUP_ROUND_LIMIT : Int32 = 300
 
 ///|
 const SPMD_HEADER_BYTES : Int32 = 16
@@ -178,7 +182,7 @@ fn spmd_contract_round(
     let inserted : Array[ContractorEdge] = []
     contraction.timings.begin()
     let mut failure_reason : String? = None
-    let succeeded = @sys.spmd_run(context.workers, (worker, barrier) => {
+    let round = (worker : Int32, barrier : @sys.SpmdBarrier) => {
       let { graph, heap, node_data, .. } = contraction
       let priority_start_time = @bench.monotonic_clock_start()
       let priority_start = context.range_offset(priority_count, worker)
@@ -290,7 +294,6 @@ fn spmd_contract_round(
             (contraction.remaining.length() - independent.length()).to_int64(),
           )
           contraction.prepare_neighbours(independent[:])
-          contraction.priorities_to_update.clear()
           let count = independent.length()
           let slot_data_offset = SPMD_HEADER_BYTES + count * 4
           let slot_size = (context.capacity - slot_data_offset) /
@@ -454,7 +457,13 @@ fn spmd_contract_round(
           }
         }
       }
-    }) catch {
+    }
+    let succeeded = try {
+      match context.group {
+        Some(group) => group.run(round)
+        None => @sys.spmd_run(context.workers, round)
+      }
+    } catch {
       error => {
         let reason = match error {
           @base.Exception(_) as known => @base.what(known)
@@ -468,12 +477,14 @@ fn spmd_contract_round(
       }
     }
     if succeeded {
+      contraction.priorities_to_update.clear()
       contraction.timings.parallel_rounds += 1
       if independent.length() > 0 {
         contraction.did_parallel_round = true
       }
       (independent, inserted, true)
     } else {
+      contraction.timings.add_work("spmd_fallback_rounds", 1L)
       let reason = failure_reason.unwrap_or("worker exited or barrier aborted")
       (context.on_worker_failure)(reason)
       @base.Log::new(LogWarning)

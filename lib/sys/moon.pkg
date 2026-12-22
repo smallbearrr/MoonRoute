@@ -41,6 +41,7 @@ options(
     "fork_join_native.mbt": [ "native" ],
     "fork_join_portable.mbt": [ "not", "native" ],
     "spmd_native.mbt": [ "native" ],
+    "spmd_groups_native_wbtest.mbt": [ "native" ],
     "spmd_portable.mbt": [ "not", "native" ],
     "mimalloc_native.mbt": [ "native" ],
     "mimalloc_portable.mbt": [ "not", "native" ],
