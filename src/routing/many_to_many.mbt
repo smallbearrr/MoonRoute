@@ -379,8 +379,8 @@ priv trait TableProbe {
   fn count(Self, TableWork) -> Unit
   fn visit(Self, TableVisit, @base.LevelID) -> Unit
   fn boundary(Self, @mld_data.ConstCell, @base.NodeID, Bool, @base.LevelID) -> Unit
-  fn heap_start(Self, @engine_types.ManyToManyMLDQueryHeap) -> Unit
-  fn heap_end(Self, @engine_types.ManyToManyMLDQueryHeap) -> Unit
+  fn heap_start(Self, MLDTableHeap) -> Unit
+  fn heap_end(Self, MLDTableHeap) -> Unit
   fn endpoints(Self, Array[@base.NodeID]) -> Unit
   fn buckets(Self, Array[TableBucket]) -> Unit
 }
@@ -448,10 +448,7 @@ impl TableProbe for Unit with fn buckets(_, _) {
 
 ///|
 #inline
-fn[P : TableProbe] pop_mld_table_heap(
-  heap : @engine_types.ManyToManyMLDQueryHeap,
-  probe : P,
-) -> Int32 {
+fn[P : TableProbe] pop_mld_table_heap(heap : MLDTableHeap, probe : P) -> Int32 {
   probe.heap_start(heap)
   let slot = heap.delete_min_index()
   probe.heap_end(heap)
@@ -460,7 +457,7 @@ fn[P : TableProbe] pop_mld_table_heap(
 
 ///|
 fn update_mld_table_heap(
-  heap : @engine_types.ManyToManyMLDQueryHeap,
+  heap : MLDTableHeap,
   node : @base.NodeID,
   weight : Int32,
   parent : @base.NodeID,
@@ -469,27 +466,30 @@ fn update_mld_table_heap(
   distance : Float,
   approach : @base.EdgeWeight,
 ) -> Unit {
-  let index = heap.index_if_was_inserted(node)
-  if index != @ds.INVALID_HANDLE {
-    let current_weight = heap.weight_at(index).value()
-    let current = heap.data_at(index)
-    let current_duration = current.duration.value()
-    let current_distance = current.distance.value()
-    guard weight < current_weight ||
-      (
-        weight == current_weight &&
-        (
-          duration < current_duration ||
-          (
-            duration == current_duration &&
-            (
-              distance.compare(current_distance) < 0 ||
-              (distance == current_distance && parent < current.parent)
-            )
-          )
-        )
-      ) else {
+  let slot = heap.index.peek_index(node)
+  let slots = heap.slots
+  if slot != @ds.INVALID_HANDLE {
+    let previous = slots.weight_at(slot).value()
+    if weight > previous || slots.was_removed_at(slot) {
       return
+    }
+    if weight == previous {
+      let current = slots.data_at(slot)
+      let old_duration = current.duration.value()
+      let old_distance = current.distance.value()
+      guard duration < old_duration ||
+        (
+          duration == old_duration &&
+          (
+            distance.compare(old_distance) < 0 ||
+            (distance == old_distance && parent < current.parent)
+          )
+        ) else {
+        return
+      }
+    } else {
+      slots.weights[slot] = @base.to_alias(weight)
+      heap.sift_up(slots.handles[slot], table_heap_key(weight, slot))
     }
   }
   let data = @engine_types.ManyToManyMultiLayerDijkstraHeapData::new(
@@ -499,12 +499,10 @@ fn update_mld_table_heap(
     @base.to_alias(distance),
     approach,
   )
-  let key = @base.to_alias(weight)
-  if index == @ds.INVALID_HANDLE {
-    heap.insert(node, key, data)
+  if slot == @ds.INVALID_HANDLE {
+    heap.insert(node, @base.to_alias(weight), data)
   } else {
-    heap.set_data_at(index, data)
-    heap.decrease_key_at(index, key)
+    slots.set_data_at(slot, data)
   }
 }
 
@@ -515,7 +513,7 @@ fn[
 ] relax_many_to_many_mld_border(
   facade : Facade,
   probe : P,
-  heap : @engine_types.ManyToManyMLDQueryHeap,
+  heap : MLDTableHeap,
   node : @base.NodeID,
   weight : Int32,
   data : @engine_types.ManyToManyMultiLayerDijkstraHeapData,
@@ -695,7 +693,7 @@ fn[
 ] relax_many_to_many_mld(
   facade : Facade,
   probe : P,
-  heap : @engine_types.ManyToManyMLDQueryHeap,
+  heap : MLDTableHeap,
   node : @base.NodeID,
   weight : Int32,
   data : @engine_types.ManyToManyMultiLayerDijkstraHeapData,
@@ -783,7 +781,7 @@ fn[
 fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] reset_mld_table_heap(
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
-) -> @engine_types.ManyToManyMLDQueryHeap {
+) -> MLDTableHeap {
   let nodes = @engine_datafacade.AlgorithmDataFacade::get_number_of_nodes(
     facade,
   )
@@ -791,14 +789,15 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] reset_mld_table_heap(
       facade,
     ) +
     1
-  engine_working_data.initialize_or_clear_many_to_many_thread_local_storage(
+  MLDTableHeap::new(
+    engine_working_data,
     nodes.reinterpret_as_int(),
     border_nodes.reinterpret_as_int(),
   )
-  engine_working_data.many_to_many_heap.unwrap()
 }
 
 ///|
+#inline
 fn visit_mld_table_endpoints(
   candidates : @engine_types.PhantomNodeCandidates,
   source~ : Bool,
@@ -918,6 +917,7 @@ fn[
     )
   }
   let heap = reset_mld_table_heap(engine_working_data, facade)
+  defer heap.finish()
   visit_mld_table_endpoints(
     candidates_list[start_index],
     source=direction == FORWARD_DIRECTION,
@@ -951,7 +951,7 @@ fn[
     },
   )
   let query = IndexedCandidates(candidates_list, start_index, end_indices)
-  if heap.empty() || targets.is_empty() {
+  if heap.keys.is_empty() || targets.is_empty() {
     return table.result()
   }
   let indexed_endpoints = if use_index {
@@ -967,11 +967,11 @@ fn[
   } else {
     None
   }
-  while !heap.empty() && !targets.is_empty() {
+  while !heap.keys.is_empty() && !targets.is_empty() {
     let settled = pop_mld_table_heap(heap, probe)
-    let node = heap.node_at(settled)
-    let weight = heap.weight_at(settled).value()
-    let data = heap.data_at(settled)
+    let node = heap.slots.node_at(settled)
+    let weight = heap.slots.weight_at(settled).value()
+    let data = heap.slots.data_at(settled)
     many_to_many_mld_finish_at_node(targets, table, node, weight, data)
     relax_many_to_many_mld(
       facade,
@@ -988,6 +988,28 @@ fn[
     )
   }
   table.result()
+}
+
+///|
+fn MLDTableHeap::seed(
+  self : MLDTableHeap,
+  candidates : @engine_types.PhantomNodeCandidates,
+  source~ : Bool,
+) -> Unit {
+  self.clear()
+  visit_mld_table_endpoints(candidates, source~, (
+    node,
+    weight,
+    duration,
+    distance,
+    approach,
+  ) => {
+    self.insert(
+      node,
+      weight,
+      ManyToManyRouteHeapData::from_seed(node, duration, distance, approach),
+    )
+  })
 }
 
 ///|
@@ -1034,26 +1056,22 @@ fn[
   let buckets : Array[TableBucket] = []
   let batch = table_bucket_batch()
   let heap = reset_mld_table_heap(engine_working_data, facade)
+  defer heap.finish()
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
   )
   let maximal_level = (partition.get_number_of_levels().to_int() - 1).to_byte()
   for column, index in end_indices {
     let candidates = candidates_list[index]
-    heap.clear()
-    if direction == FORWARD_DIRECTION {
-      insert_target_in_heap(heap, candidates)
-    } else {
-      insert_source_in_heap(heap, candidates)
-    }
+    heap.seed(candidates, source=direction == REVERSE_DIRECTION)
     let query = Candidates(candidates[:])
-    while !heap.empty() {
+    while !heap.keys.is_empty() {
       let mut count = 0
-      while count < batch.length() && !heap.empty() {
+      while count < batch.length() && !heap.keys.is_empty() {
         let slot = pop_mld_table_heap(heap, probe)
-        let node = heap.node_at(slot)
-        let weight = heap.weight_at(slot).value()
-        let data = heap.data_at(slot)
+        let node = heap.slots.node_at(slot)
+        let weight = heap.slots.weight_at(slot).value()
+        let data = heap.slots.data_at(slot)
         batch[count] = {
           node,
           column,
@@ -1085,18 +1103,13 @@ fn[
   let end_count = end_indices.length()
   for row, index in start_indices {
     let candidates = candidates_list[index]
-    heap.clear()
-    if direction == FORWARD_DIRECTION {
-      insert_source_in_heap(heap, candidates)
-    } else {
-      insert_target_in_heap(heap, candidates)
-    }
+    heap.seed(candidates, source=direction == FORWARD_DIRECTION)
     let query = Candidates(candidates[:])
-    while !heap.empty() {
+    while !heap.keys.is_empty() {
       let settled = pop_mld_table_heap(heap, probe)
-      let node = heap.node_at(settled)
-      let weight = heap.weight_at(settled).value()
-      let data = heap.data_at(settled)
+      let node = heap.slots.node_at(settled)
+      let weight = heap.slots.weight_at(settled).value()
+      let data = heap.slots.data_at(settled)
       let approach = data.approach.value()
       let duration = data.duration.value()
       let distance = data.distance.value()

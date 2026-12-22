@@ -24,6 +24,7 @@ fn[T : @io.Bytewise] mld_table_test_block(
 fn mld_table_test_facade(
   ring_size~ : Int32 = 0,
   isolated_nodes~ : Int32 = 0,
+  excluded? : UInt32,
 ) -> @engine_datafacade.ContiguousInternalMemoryDataFacade[
   @engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade,
 ] raise {
@@ -46,7 +47,7 @@ fn mld_table_test_facade(
   assert_eq(written, leaf.length().to_int64())
 
   let properties = @model.ProfileProperties::new()
-  properties.set_excludable_classes(0, 0)
+  properties.set_excludable_classes(0, if excluded is Some(_) { 1 } else { 0 })
   let tree_node : @ds.TreeNode = {
     minimum_bounding_rectangle: @geo.RectangleInt2D::new(
       @geo.FixedLongitude(0),
@@ -61,7 +62,11 @@ fn mld_table_test_facade(
       {
         geometry_id: @base.GeometryID::new(id % 6, true),
         component_id: { id: 1, is_tiny: false, },
-        annotation_id: 0,
+        annotation_id: if excluded == Some(id) {
+          1
+        } else {
+          0
+        },
         segregated: false,
       }
     }
@@ -122,7 +127,10 @@ fn mld_table_test_facade(
       Bytes::from_array([ for ch in path => ch.to_int().to_byte() ]),
     ),
     mld_table_test_block("/common/ebg_node_data/nodes", nodes),
-    mld_table_test_block("/common/ebg_node_data/annotations", [annotation]),
+    mld_table_test_block("/common/ebg_node_data/annotations", [
+      annotation,
+      { ..annotation, classes: 1, },
+    ]),
     mld_table_test_block("/common/segment_data/index", [
       0U, 2U, 4U, 6U, 8U, 10U, 12U,
     ]),
