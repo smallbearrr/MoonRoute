@@ -47,6 +47,12 @@ fn State::open_base(self : State) -> Unit {
   self.register("rawlen", base_rawlen)
   self.register("getmetatable", base_getmetatable)
   self.register("setmetatable", base_setmetatable)
+  let debug = Table::new()
+  debug.set_str(
+    "setmetatable",
+    Value::native_reusable("debug.setmetatable", debug_setmetatable),
+  )
+  self.set_global("debug", Table(debug))
   self.set_global("next", self.next_iterator)
   self.register("pairs", base_pairs)
   self.register("ipairs", (state, _) => {
@@ -222,6 +228,25 @@ fn base_setmetatable(
   }
   table.set_metatable(metatable)
   [Table(table)]
+}
+
+///|
+fn debug_setmetatable(
+  state : State,
+  args : Array[Value],
+) -> Array[Value] raise LuaError {
+  let target = check_any(state, 1)
+  let metatable = match args.get(1) {
+    Some(Table(meta)) => Some(meta)
+    Some(Nil) => None
+    _ => raise state.type_error(2, "nil or table")
+  }
+  match target {
+    Table(table) => table.set_metatable(metatable)
+    Userdata(data) => data.set_metatable(metatable)
+    _ => raise state.type_error(1, "table or userdata")
+  }
+  [target]
 }
 
 ///|

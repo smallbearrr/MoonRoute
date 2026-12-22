@@ -47,7 +47,32 @@ pub struct Userdata {
   type_name : String
   payload : UInt64
   mut metatable : Table?
-  priv mut make_metatable : (() -> Table)?
+  priv mut pending : PendingMetatable?
+}
+
+///|
+priv enum PendingMetatable {
+  Factory(() -> Table)
+  Bound(Table, &UserdataBinding)
+}
+
+///|
+/// Lookup may return a registered value without entering host code. Any
+/// observable work, including conversion errors, must run in the callback.
+pub(all) enum UserdataRead {
+  Immediate(Value)
+  Callback(() -> Value raise LuaError)
+}
+
+///|
+/// A binding owns an opaque receiver until its actual metatable is needed.
+/// Lookup and extractor membership checks must have no observable effects.
+pub(open) trait UserdataBinding {
+  fn metatable(Self) -> Table
+  fn lookup(Self, Value) -> UserdataRead
+  fn write(Self, Value, Value) -> Unit raise LuaError
+  fn accepts(Self, Value) -> Bool
+  fn extract(Self, Value) -> Bool
 }
 
 ///|
@@ -157,7 +182,7 @@ pub fn Userdata::new(
   payload : UInt64,
   metatable : Table?,
 ) -> Userdata {
-  { id: new_identity(), type_name, payload, metatable, make_metatable: None, }
+  { id: new_identity(), type_name, payload, metatable, pending: None, }
 }
 
 ///|
@@ -172,7 +197,44 @@ pub fn Userdata::with_lazy_metatable(
     type_name,
     payload,
     metatable: None,
-    make_metatable: Some(make_metatable),
+    pending: Some(Factory(make_metatable)),
+  }
+}
+
+///|
+/// Only the owner can retrieve the binding for private receiver extraction.
+pub fn Userdata::with_binding(
+  type_name : String,
+  owner : Table,
+  binding : &UserdataBinding,
+) -> Userdata {
+  {
+    id: new_identity(),
+    type_name,
+    payload: 0UL,
+    metatable: None,
+    pending: Some(Bound(owner, binding)),
+  }
+}
+
+///|
+fn Userdata::active_binding(self : Userdata) -> &UserdataBinding? {
+  if self.pending is Some(Bound(_, binding)) {
+    if self.metatable is None {
+      return Some(binding)
+    }
+    // A host installed its own table before the first observation.
+    self.pending = None
+  }
+  None
+}
+
+///|
+pub fn Userdata::binding(self : Userdata, owner : Table) -> &UserdataBinding? {
+  if self.pending is Some(Bound(token, _)) && physical_equal(token, owner) {
+    self.active_binding()
+  } else {
+    None
   }
 }
 
@@ -188,11 +250,28 @@ pub fn Userdata::type_name(self : Userdata) -> String {
 
 ///|
 pub fn Userdata::get_metatable(self : Userdata) -> Table? {
-  if self.make_metatable is Some(make) {
-    self.metatable = Some(make())
-    self.make_metatable = None
+  match self.pending {
+    Some(Factory(make)) => {
+      self.metatable = Some(make())
+      self.pending = None
+    }
+    Some(Bound(_, binding)) => {
+      self.pending = None
+      if self.metatable is None {
+        self.metatable = Some(binding.metatable())
+      }
+    }
+    None => ()
   }
   self.metatable
+}
+
+///|
+/// Replacing or removing a metatable also cancels any pending binding, even
+/// if the host has never requested the original table.
+pub fn Userdata::set_metatable(self : Userdata, table : Table?) -> Unit {
+  self.pending = None
+  self.metatable = table
 }
 
 ///|

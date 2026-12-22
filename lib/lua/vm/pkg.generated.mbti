@@ -167,11 +167,19 @@ pub struct Userdata {
   mut metatable : Table?
   // private fields
 }
+pub fn Userdata::binding(Self, Table) -> &UserdataBinding?
 pub fn Userdata::get_metatable(Self) -> Table?
 pub fn Userdata::new(String, UInt64, Table?) -> Self
 pub fn Userdata::payload(Self) -> UInt64
+pub fn Userdata::set_metatable(Self, Table?) -> Unit
 pub fn Userdata::type_name(Self) -> String
+pub fn Userdata::with_binding(String, Table, &UserdataBinding) -> Self
 pub fn Userdata::with_lazy_metatable(String, UInt64, () -> Table) -> Self
+
+pub(all) enum UserdataRead {
+  Immediate(Value)
+  Callback(() -> Value raise LuaError)
+}
 
 pub(all) enum Value {
   Nil
@@ -206,3 +214,10 @@ pub fn Value::userdata(Userdata) -> Self
 pub type NativeFunction = (State, Array[Value]) -> Array[Value] raise LuaError
 
 // Traits
+pub(open) trait UserdataBinding {
+  fn metatable(Self) -> Table
+  fn lookup(Self, Value) -> UserdataRead
+  fn write(Self, Value, Value) -> Unit raise LuaError
+  fn accepts(Self, Value) -> Bool
+  fn extract(Self, Value) -> Bool
+}
