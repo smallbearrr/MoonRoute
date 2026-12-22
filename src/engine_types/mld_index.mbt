@@ -16,18 +16,19 @@ priv struct MLDIndexPage {
 }
 
 ///|
-priv struct MLDIndex {
-  direct_limit : UInt32
-  directory : FixedArray[MLDIndexPage?]
-  pages : Array[MLDIndexPage]
-  mut used_pages : Int32
-  mut sparse : @ds.LinearHashStorage[UInt32, Int32]
-  mut sparse_size : Int32
-  mut overflow : Map[UInt32, Int32]?
+/// Paged node-to-slot lookup shared by the routing and table queues.
+pub struct MLDIndex {
+  priv direct_limit : UInt32
+  priv directory : FixedArray[MLDIndexPage?]
+  priv pages : Array[MLDIndexPage]
+  priv mut used_pages : Int32
+  priv mut sparse : @ds.LinearHashStorage[UInt32, Int32]
+  priv mut sparse_size : Int32
+  priv mut overflow : Map[UInt32, Int32]?
 }
 
 ///|
-fn MLDIndex::new(nodes : Int32, boundary : Int32) -> MLDIndex {
+pub fn MLDIndex::new(nodes : Int32, boundary : Int32) -> MLDIndex {
   // The initial graph is a sizing hint. All other IDs, including those
   // from a subsequent graph with a different boundary, have a sparse path.
   let limit = boundary.min(nodes).clamp(min=0, max=MLD_DIRECT_LIMIT)
@@ -43,7 +44,8 @@ fn MLDIndex::new(nodes : Int32, boundary : Int32) -> MLDIndex {
 }
 
 ///|
-fn MLDIndex::peek_index(self : MLDIndex, node : UInt32) -> Int32 {
+/// Returns the most recent insertion slot, or -1 for an absent node.
+pub fn MLDIndex::peek_index(self : MLDIndex, node : UInt32) -> Int32 {
   if node < self.direct_limit {
     let id = node.reinterpret_as_int()
     let offset = id & 63
@@ -88,7 +90,8 @@ fn MLDIndex::grow_sparse(self : MLDIndex) -> Unit {
 }
 
 ///|
-fn MLDIndex::set(self : MLDIndex, node : UInt32, index : Int32) -> Unit {
+/// Records a nonnegative insertion slot.
+pub fn MLDIndex::set(self : MLDIndex, node : UInt32, index : Int32) -> Unit {
   if node < self.direct_limit {
     let id = node.reinterpret_as_int()
     let number = id >> 6
@@ -130,7 +133,7 @@ fn MLDIndex::set(self : MLDIndex, node : UInt32, index : Int32) -> Unit {
 }
 
 ///|
-fn MLDIndex::clear(self : MLDIndex) -> Unit {
+pub fn MLDIndex::clear(self : MLDIndex) -> Unit {
   // Reassign pages on demand so searches in disjoint regions only retain
   // the maximum number of pages touched by any one search.
   for i in 0..<self.used_pages {

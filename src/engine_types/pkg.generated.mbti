@@ -136,6 +136,14 @@ pub fn InternalRouteResult::is_valid(Self) -> Bool
 pub fn InternalRouteResult::is_via_leg(Self, Int32) -> Bool
 pub fn InternalRouteResult::new() -> Self
 
+pub struct MLDIndex {
+  // private fields
+}
+pub fn MLDIndex::clear(Self) -> Unit
+pub fn MLDIndex::new(Int32, Int32) -> Self
+pub fn MLDIndex::peek_index(Self, UInt32) -> Int32
+pub fn MLDIndex::set(Self, UInt32, Int32) -> Unit
+
 pub(all) struct MLDSearchEngineData {
   mut forward_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MultiLayerDijkstraHeapData]?
   mut reverse_heap_1 : @ds.QueryHeap[UInt32, @base.Alias[Int32, @base.EdgeWeightTag], MultiLayerDijkstraHeapData]?
