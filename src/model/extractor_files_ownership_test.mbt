@@ -161,6 +161,10 @@ test "segment data files accept containers and views" {
       )
       @model.read_segment_data_file_into(seed, view)
       assert_eq(nodes, [7U, 8U, 999U])
+      let direct = view.get_directional_view(0U, false).unwrap()
+      assert_eq(direct.node_count(), 2)
+      assert_eq(direct.segment_count(), 1)
+      assert_true(view.get_directional_view(1U, false) is None)
       @model.write_segment_data_file_view(output, view)
     },
   )

@@ -511,6 +511,15 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_uncompressed_reverse_datasour
 }
 
 ///|
+pub fn ContiguousInternalMemoryDataFacadeBase::get_directional_segment_view(
+  self : Self,
+  id : @base.PackedGeometryID,
+  reverse : Bool,
+) -> @model.DirectionalSegmentView? {
+  self.data.segment_data.get_directional_view(id, reverse)
+}
+
+///|
 pub fn ContiguousInternalMemoryDataFacadeBase::get_geometry_index(
   self : Self,
   node : @base.NodeID,

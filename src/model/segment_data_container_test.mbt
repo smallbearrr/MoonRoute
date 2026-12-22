@@ -85,4 +85,119 @@ test "directional segment ranges write through to their backing storage" {
   assert_eq(data.get_forward_weights(0U).length(), 0)
   assert_eq(data.get_reverse_weights(0U).length(), 0)
   assert_eq(data.get_reverse_datasources(0U).iter().to_array(), [])
+
+  let direct = data.get_directional_view(1U, false).unwrap()
+  assert_eq(direct.node_count(), 3)
+  assert_eq(direct.segment_count(), 2)
+  assert_eq([0, 1, 2].map(index => direct.node(index)), [201U, 102U, 203U])
+  assert_eq([0, 1].map(index => direct.weight(index).value()), [112U, 13U])
+  assert_eq([0, 1].map(index => direct.duration(index).value()), [32U, 133U])
+  assert_eq([0, 1].map(index => direct.datasource(index)), [152, 53])
+
+  let reverse = data.get_directional_view(1U, true).unwrap()
+  assert_eq([0, 1, 2].map(index => reverse.node(index)), [203U, 102U, 201U])
+  assert_eq([0, 1].map(index => reverse.weight(index).value()), [122U, 21U])
+  assert_eq([0, 1].map(index => reverse.duration(index).value()), [42U, 141U])
+  assert_eq([0, 1].map(index => reverse.datasource(index)), [162, 61])
+}
+
+///|
+test "directional views preserve packed sentinels and reject incomplete storage" {
+  let sentinel_weight = @base.to_alias((1U << @base.SEGMENT_WEIGHT_BITS) - 1U)
+  let sentinel_duration = @base.to_alias(
+    (1U << @base.SEGMENT_DURATION_BITS) - 1U,
+  )
+  let weights : @model.SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [
+      sentinel_weight, sentinel_weight, sentinel_weight, sentinel_weight, sentinel_weight,
+      sentinel_weight,
+    ],
+  )
+  let durations : @model.SegmentDurationVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_DURATION_BITS,
+    [
+      sentinel_duration, sentinel_duration, sentinel_duration, sentinel_duration,
+      sentinel_duration, sentinel_duration,
+    ],
+  )
+  let data = @model.SegmentDataContainerImpl::new(
+    [0U, 3U, 6U],
+    [10U, 11U, 12U, 20U, 21U, 22U],
+    weights,
+    weights,
+    durations,
+    durations,
+    [7, 8, 9, 10, 11, 12],
+    [17, 18, 19, 20, 21, 22],
+  )
+  let first = data.get_directional_view(0U, false).unwrap()
+  assert_eq(first.node_count(), 3)
+  assert_eq(first.segment_count(), 2)
+  assert_eq([0, 1, 2].map(index => first.node(index)), [10U, 11U, 12U])
+  assert_eq(first.weight(0).value(), sentinel_weight.value())
+  assert_eq(first.duration(1).value(), sentinel_duration.value())
+  assert_eq(first.datasource(1), 9)
+  assert_true(data.get_directional_view(1U, false).unwrap().node(0) == 20U)
+
+  let truncated = @model.SegmentDataContainerImpl::new(
+    [0U, 3U],
+    [10U, 11U, 12U],
+    weights,
+    weights,
+    durations,
+    durations,
+    [7, 8],
+    [17, 18],
+  )
+  assert_true(truncated.get_directional_view(0U, false) is None)
+
+  let empty = @model.SegmentDataContainerImpl::new(
+    [0U, 0U, 1U],
+    [10U],
+    weights,
+    weights,
+    durations,
+    durations,
+    [7],
+    [17],
+  )
+  assert_true(empty.get_directional_view(0U, false) is None)
+  let one_node = empty.get_directional_view(1U, false).unwrap()
+  assert_eq(one_node.node_count(), 1)
+  assert_eq(one_node.segment_count(), 0)
+}
+
+///|
+test "directional view and old range share mutable packed storage" {
+  let original : @model.SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [10U, 11U, 12U, 13U].map(@base.to_alias),
+  )
+  let data = @model.SegmentDataContainerImpl::new(
+    [0U, 1U, 4U],
+    [100U, 101U, 102U, 103U],
+    original,
+    original,
+    @ds.PackedVector::from_array(
+      width=@base.SEGMENT_DURATION_BITS,
+      [20U, 21U, 22U, 23U].map(@base.to_alias),
+    ),
+    @ds.PackedVector::from_array(
+      width=@base.SEGMENT_DURATION_BITS,
+      [30U, 31U, 32U, 33U].map(@base.to_alias),
+    ),
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+  )
+  let old_range = data.get_forward_weights(1U)
+  let old_view = data.get_directional_view(1U, false).unwrap()
+  let current_range = data.get_forward_weights(1U)
+  current_range[0] = @base.to_alias(92U)
+  assert_eq(old_range.iter().map(value => value.value()).to_array(), [92U, 13U])
+  assert_eq([0, 1].map(index => old_view.weight(index).value()), [92U, 13U])
+  assert_eq(
+    data.get_forward_weights(1U).iter().map(value => value.value()).to_array(),
+    [92U, 13U],
+  )
 }

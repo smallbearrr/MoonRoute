@@ -120,6 +120,91 @@ pub struct SegmentRange[T] {
 }
 
 ///|
+/// Read-only access to one directional geometry without allocating range
+/// closures. The storage values are shared with the container.
+pub struct DirectionalSegmentView {
+  priv nodes : SegmentNodeVector
+  priv weights : SegmentWeightVector
+  priv durations : SegmentDurationVector
+  priv datasources : SegmentDatasourceVector
+  priv node_start : Int32
+  priv segment_start : Int32
+  priv stride : Int32
+  priv node_count : Int32
+  priv segment_count : Int32
+}
+
+///|
+pub fn DirectionalSegmentView::node_count(
+  self : DirectionalSegmentView,
+) -> Int32 {
+  self.node_count
+}
+
+///|
+pub fn DirectionalSegmentView::segment_count(
+  self : DirectionalSegmentView,
+) -> Int32 {
+  self.segment_count
+}
+
+///|
+fn DirectionalSegmentView::check_node_index(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> Unit {
+  if index < 0 || index >= self.node_count {
+    abort("directional segment view node index out of bounds")
+  }
+}
+
+///|
+fn DirectionalSegmentView::check_segment_index(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> Unit {
+  if index < 0 || index >= self.segment_count {
+    abort("directional segment view segment index out of bounds")
+  }
+}
+
+///|
+pub fn DirectionalSegmentView::node(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> @base.NodeID {
+  self.check_node_index(index)
+  self.nodes[self.node_start + index * self.stride]
+}
+
+///|
+pub fn DirectionalSegmentView::weight(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> @base.SegmentWeight {
+  self.check_segment_index(index)
+  self.weights[self.segment_start + index * self.stride]
+}
+
+///|
+pub fn DirectionalSegmentView::duration(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> @base.SegmentDuration {
+  self.check_segment_index(index)
+  self.durations[self.segment_start + index * self.stride]
+}
+
+///|
+pub fn DirectionalSegmentView::datasource(
+  self : DirectionalSegmentView,
+  index : Int32,
+) -> @base.DatasourceID {
+  self.check_segment_index(index)
+  self.datasources[self.segment_start + index * self.stride]
+}
+
+///|
 pub fn[T] SegmentRange::length(self : SegmentRange[T]) -> Int32 {
   self.count
 }
@@ -169,6 +254,98 @@ pub fn[T] SegmentRange::iter(self : SegmentRange[T]) -> Iter[T] {
       Some(value)
     }
   })
+}
+
+///|
+fn SegmentDataContainerImpl::directional_view(
+  self : SegmentDataContainerImpl,
+  id : DirectionalGeometryID,
+  reverse : Bool,
+) -> DirectionalSegmentView? {
+  let geometry_id = id.reinterpret_as_int()
+  let (
+    index_count,
+    node_count,
+    forward_datasource_count,
+    reverse_datasource_count,
+  ) = self.archive_lengths()
+  if geometry_id < 0 || index_count < 2 || geometry_id >= index_count - 1 {
+    return None
+  }
+  if index_count > self.index.length() ||
+    node_count > self.nodes.length() ||
+    forward_datasource_count > self.forward_datasources.length() ||
+    reverse_datasource_count > self.reverse_datasources.length() {
+    return None
+  }
+  let first = self.index[geometry_id].reinterpret_as_int()
+  let last = self.index[geometry_id + 1].reinterpret_as_int()
+  if first < 0 || last < first || last > node_count {
+    return None
+  }
+  let segment_count = last - first - 1
+  if segment_count < 0 {
+    return None
+  }
+  if self.forward_weights.size() < last ||
+    self.reverse_weights.size() < last ||
+    self.forward_durations.size() < last ||
+    self.reverse_durations.size() < last {
+    return None
+  }
+  let datasource_count = if reverse {
+    reverse_datasource_count
+  } else {
+    forward_datasource_count
+  }
+  if datasource_count < last {
+    return None
+  }
+  {
+    nodes: self.nodes,
+    weights: if reverse {
+      self.reverse_weights
+    } else {
+      self.forward_weights
+    },
+    durations: if reverse {
+      self.reverse_durations
+    } else {
+      self.forward_durations
+    },
+    datasources: if reverse {
+      self.reverse_datasources
+    } else {
+      self.forward_datasources
+    },
+    node_start: if reverse {
+      last - 1
+    } else {
+      first
+    },
+    segment_start: if reverse {
+      last - 2
+    } else {
+      first + 1
+    },
+    stride: if reverse {
+      -1
+    } else {
+      1
+    },
+    node_count: last - first,
+    segment_count,
+  }
+  |> Some
+}
+
+///|
+pub fn SegmentDataContainerImpl::get_directional_view(
+  self : SegmentDataContainerImpl,
+  id : DirectionalGeometryID,
+  reverse : Bool,
+) -> DirectionalSegmentView? {
+  self.directional_view(id, reverse)
 }
 
 ///|
@@ -441,4 +618,74 @@ fn read_segment_bytes(
     raise @base.exception("invalid segment datasource vector size")
   }
   values.to_array()
+}
+
+///|
+test "segment ranges preserve captured packed storage on replacement" {
+  let original : SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [10U, 11U, 12U, 13U].map(@base.to_alias),
+  )
+  let data = SegmentDataContainerImpl::new(
+    [0U, 1U, 4U],
+    [100U, 101U, 102U, 103U],
+    original,
+    original,
+    @ds.PackedVector::from_array(
+      width=@base.SEGMENT_DURATION_BITS,
+      [20U, 21U, 22U, 23U].map(@base.to_alias),
+    ),
+    @ds.PackedVector::from_array(
+      width=@base.SEGMENT_DURATION_BITS,
+      [30U, 31U, 32U, 33U].map(@base.to_alias),
+    ),
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+  )
+  let old_range = data.get_forward_weights(1U)
+  data.forward_weights = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [90U, 91U, 92U, 93U].map(@base.to_alias),
+  )
+  assert_eq(old_range.iter().map(value => value.value()).to_array(), [12U, 13U])
+  assert_eq(
+    data.get_forward_weights(1U).iter().map(value => value.value()).to_array(),
+    [92U, 93U],
+  )
+}
+
+///|
+test "logical archive datasource length preserves both old directional getters" {
+  let weights : SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [10U, 11U, 12U].map(@base.to_alias),
+  )
+  let durations : SegmentDurationVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_DURATION_BITS,
+    [20U, 21U, 22U].map(@base.to_alias),
+  )
+  let data = SegmentDataContainerImpl::new(
+    [0U, 3U],
+    [100U, 101U, 102U],
+    weights,
+    weights,
+    durations,
+    durations,
+    [7, 8, 9],
+    [17, 18, 19],
+  )
+  // The archive exposes two datasource slots while the backing arrays retain
+  // their physical capacity. The geometry still consumes slots 1 and 2 in
+  // the forward direction and slots 1 and 0 in reverse.
+  data.archive_view_lengths = Some((2, 3, 2, 2))
+  let forward_old = data.get_forward_datasources(0U)
+  let reverse_old = data.get_reverse_datasources(0U)
+  assert_eq(forward_old.iter().to_array(), [8, 9])
+  assert_eq(reverse_old.iter().to_array(), [18, 17])
+  assert_true(data.get_directional_view(0U, false) is None)
+  assert_true(data.get_directional_view(0U, true) is None)
+  assert_eq(forward_old[0], 8)
+  assert_eq(forward_old[1], 9)
+  assert_eq(reverse_old[0], 18)
+  assert_eq(reverse_old[1], 17)
 }

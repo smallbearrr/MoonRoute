@@ -47,6 +47,42 @@ test "cheap ruler uses the magnitude of southern latitudes" {
 }
 
 ///|
+fn legacy_point_distance(first : Coordinate, second : Coordinate) -> Double {
+  let step = 90 * COORDINATE_PRECISION.to_int() / 1800
+  let latitude = (first.lat.0 + second.lat.0) / 2
+  let bin = (latitude.abs() - 1) / step
+  let ruler = CheapRuler::new(
+    step.to_double() * (bin.to_double() + 0.5) / COORDINATE_PRECISION,
+  )
+  ruler.distance(
+    Point::new(
+      to_floating_longitude(first.lon).0,
+      to_floating_latitude(first.lat).0,
+    ),
+    Point::new(
+      to_floating_longitude(second.lon).0,
+      to_floating_latitude(second.lat).0,
+    ),
+  )
+}
+
+///|
+test "scalar great-circle distance matches the point implementation at boundaries" {
+  let cases = [
+    (fixed_coordinate(179.999999, 0.0), fixed_coordinate(-180.0, 0.0)),
+    (fixed_coordinate(180.0, 45.05), fixed_coordinate(-180.0, 45.050001)),
+    (fixed_coordinate(-180.0, -45.050001), fixed_coordinate(180.0, -45.050001)),
+    (fixed_coordinate(0.0, 89.999999), fixed_coordinate(180.0, -89.999999)),
+  ]
+  for (first, second) in cases {
+    assert_eq(
+      great_circle_distance(first, second),
+      legacy_point_distance(first, second),
+    )
+  }
+}
+
+///|
 fn close_percent_calc(a : Double, b : Double, percent : Double) -> Bool {
   let difference = if a < b { b - a } else { a - b }
   difference <= percent / 100.0 * (if a < 0.0 { -a } else { a }) &&

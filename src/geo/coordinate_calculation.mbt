@@ -63,16 +63,47 @@ fn cheap_ruler_for_latitudes(
 ///|
 pub fn great_circle_distance(first : Coordinate, second : Coordinate) -> Double {
   let ruler = cheap_ruler_for_latitudes(first.lat, second.lat)
-  ruler.distance(
-    Point::new(
-      to_floating_longitude(first.lon).0,
-      to_floating_latitude(first.lat).0,
-    ),
-    Point::new(
-      to_floating_longitude(second.lon).0,
-      to_floating_latitude(second.lat).0,
-    ),
+  ruler.distance_xy(
+    to_floating_longitude(first.lon).0,
+    to_floating_latitude(first.lat).0,
+    to_floating_longitude(second.lon).0,
+    to_floating_latitude(second.lat).0,
   )
+}
+
+///|
+fn point_distance_bits(ruler : CheapRuler, a : Point, b : Point) -> UInt64 {
+  ruler.distance(a, b).reinterpret_as_uint64()
+}
+
+///|
+fn scalar_distance_bits(ruler : CheapRuler, a : Point, b : Point) -> UInt64 {
+  ruler.distance_xy(a.x, a.y, b.x, b.y).reinterpret_as_uint64()
+}
+
+///|
+test "scalar distance preserves point bit patterns for zero and non-finite inputs" {
+  let ruler = CheapRuler::new(0.0)
+  let same = Point::new(0.0, 0.0)
+  assert_eq(point_distance_bits(ruler, same, same), 0UL)
+  assert_eq(
+    scalar_distance_bits(ruler, same, same),
+    point_distance_bits(ruler, same, same),
+  )
+  let cases : Array[(Double, Double, Double, Double)] = [
+    (@double.not_a_number, 0.0, 1.0, 0.0),
+    (0.0, @double.not_a_number, 1.0, 0.0),
+    (@double.infinity, 0.0, 0.0, 0.0),
+    (0.0, 0.0, @double.neg_infinity, 0.0),
+  ]
+  for (ax, ay, bx, by) in cases {
+    let a = Point::new(ax, ay)
+    let b = Point::new(bx, by)
+    assert_eq(
+      scalar_distance_bits(ruler, a, b),
+      point_distance_bits(ruler, a, b),
+    )
+  }
 }
 
 ///|
