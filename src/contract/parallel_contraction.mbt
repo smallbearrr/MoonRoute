@@ -887,7 +887,10 @@ fn contract_filtered_cores(
             contraction
           }
         }
-        to_edges(contraction.graph)
+        match contraction.completed_edges {
+          Some(edges) => edges
+          None => to_edges(contraction.graph)
+        }
       }
     }
     container.merge(edges)

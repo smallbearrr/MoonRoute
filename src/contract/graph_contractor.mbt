@@ -357,6 +357,7 @@ priv struct Contraction {
   mut appended : UInt64
   mut updated : UInt64
   mut dropped : UInt64
+  mut completed_edges : Array[@ch_data.QueryEdge]?
 }
 
 ///|
@@ -405,6 +406,7 @@ fn Contraction::new(
     appended: 0UL,
     updated: 0UL,
     dropped: 0UL,
+    completed_edges: None,
   }
 }
 
@@ -624,10 +626,15 @@ fn run_contractions(
       contractions, workers, edge_list_compaction_threshold,
     )
   }
-  // Independent filter contractions share one global fork budget. Running the
-  // two read-only phases as batches avoids starting a full worker team for
-  // every filter while keeping each graph's commit barrier in the parent.
   if contractions.length() > 1 {
+    if run_contractions_whole_graph(
+        contractions, workers, edge_list_compaction_threshold,
+      ) {
+      return
+    }
+    // Independent filter contractions share one global fork budget. Running
+    // the two read-only phases as batches avoids starting a full worker team
+    // for every filter while keeping each graph's commit barrier in the parent.
     return run_contractions_batched(
       contractions, workers, edge_list_compaction_threshold,
     )
@@ -655,34 +662,6 @@ fn run_contractions(
       }
       if shared is Some(shared) {
         defer (shared.close() catch { _ => () })
-        let mut enabled = true
-        let mut shared_error : String? = None
-        for contraction in contractions {
-          if enabled {
-            contraction.graph.enable_shared() catch {
-              error => {
-                enabled = false
-                shared_error = Some(@base.what(error))
-              }
-            }
-          }
-        }
-        if !enabled {
-          @base.Log::new(LogWarning)
-          .write(
-            "SPMD graph sharing failed: \{shared_error.unwrap_or("unknown mapping error")}; using sequential contraction",
-          )
-          .flush()
-          for contraction in contractions {
-            ignore(contraction.graph.disable_shared() catch { _ => () })
-          }
-          return run_contractions_sequential(
-            contractions, 1, edge_list_compaction_threshold,
-          )
-        }
-        defer (for contraction in contractions {
-          ignore(contraction.graph.disable_shared() catch { _ => () })
-        })
         let context = SpmdContractionContext::{
           shared,
           capacity: capacity.to_int(),
