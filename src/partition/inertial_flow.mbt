@@ -118,20 +118,38 @@ pub fn compute_inertial_flow_cut(
   source_sink_rate : Double,
   workers? : Int32,
 ) -> MinCut {
+  inertial_flow_cut_with_workers(
+    view,
+    num_slopes,
+    balance,
+    source_sink_rate,
+    workers.unwrap_or(1),
+  ).0
+}
+
+///|
+// A successful parallel reduction consumed results from every nonempty slope chunk.
+fn inertial_flow_cut_with_workers(
+  view : BisectionGraphView,
+  num_slopes : Int32,
+  balance : Double,
+  source_sink_rate : Double,
+  workers : Int32,
+) -> (MinCut, Int32) {
   let node_count = view.number_of_nodes()
   let perfect_balance = node_count / 2
   let allowed_balance = balance * perfect_balance.to_double()
   let mut best : MinCut = { num_nodes_source: 0, num_edges: -1, flags: [], }
   // The initial edge count represents the maximum unsigned size.
   let mut best_score = 0xFFFFFFFFFFFFFFFFUL.to_double()
-  let worker_count = workers.unwrap_or(1).min(num_slopes).max(1)
+  let worker_count = workers.min(num_slopes).max(1)
   let stride = 8 + node_count
   let shared = if worker_count > 1 && num_slopes > 1 {
     Some(
       @sys.ForkJoinBuffer::new(num_slopes, stride) catch {
         _ =>
-          return compute_inertial_flow_cut(
-            view, num_slopes, balance, source_sink_rate,
+          return inertial_flow_cut_with_workers(
+            view, num_slopes, balance, source_sink_rate, 1,
           )
       },
     )
@@ -244,7 +262,7 @@ pub fn compute_inertial_flow_cut(
       _ => ()
     }
   }
-  best
+  (best, if parallel_best is Some(_) { worker_count } else { 1 })
 }
 
 ///|

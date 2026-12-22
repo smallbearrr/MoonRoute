@@ -17,24 +17,32 @@ pub fn RecursiveBisection::new(
   workers? : Int32,
 ) -> Self {
   let worker_count = @sys.spmd_worker_count(workers.unwrap_or(1))
-  let timer = @platform.Timer::start()
+  let prepare_timer = @platform.Timer::start()
   let internal_state = RecursiveBisectionState::new(graph)
   let components = internal_state.pre_partition_with_scc(small_component_size)
   let frontier : Array[BisectionTask] = []
   for index in 0..<(components.length() - 1) {
-    if components[index].number_of_nodes() > 0 {
-      frontier.push({
-        view: components[index],
-        depth: internal_state.scc_depth().reinterpret_as_int(),
-      })
-    }
+    let component = components[index]
+    prepare_bisection_frontier(
+      graph,
+      internal_state,
+      component,
+      internal_state.scc_depth().reinterpret_as_int(),
+      maximum_cell_size,
+      balance,
+      boundary_factor,
+      num_optimizing_cuts,
+      worker_count,
+      frontier,
+    )
   }
-  let prepare_ms = @platform.Timer::stop(timer).msec()
+  let prepare_ms = @platform.Timer::stop(prepare_timer).msec()
   let schedule_metrics = process_bisection_frontier(
     graph, internal_state, frontier, worker_count, maximum_cell_size, balance, boundary_factor,
     num_optimizing_cuts,
   )
   schedule_metrics.prepare_ms = prepare_ms
+  schedule_metrics.frontier_tasks = frontier.length().max(1)
   { internal_state, schedule_metrics, }
 }
 
@@ -59,79 +67,292 @@ priv struct BisectionTask {
 ///|
 priv struct RecursiveBisectionMetrics {
   mut prepare_ms : Double
-  frontier_tasks : Int32
+  mut frontier_tasks : Int32
   mut cuts : Int32
   worker_ms : Array[Double]
-  mut tail_ms : Double
+  tail_ms : Double
   mut fallback_rounds : Int32
   mut injected_failures : Int32
+  mut worker_processes : Int32
+  mut committed_child_tasks : Int32
+  mut parallel_slope_cuts : Int32
 }
 
 ///|
-priv struct SharedBisectionQueue {
-  identifier : Int32
-  address : Int64
-  mutex_size : Int32
-}
-
-///|
-priv struct ParallelCutBatch {
-  cuts : Array[MinCut]
-  worker_ms : Array[Double]
-  elapsed_ms : Double
-}
-
-///|
-fn SharedBisectionQueue::new() -> Self raise {
-  let mutex_size = @sys.shm_sync_size()
-  let identifier = @sys.sysv_shmget(0, mutex_size.to_int64() + 4L, true)
-  let address = @sys.sysv_shmat(identifier, false) catch {
-    error => {
-      ignore(@sys.sysv_shm_remove(identifier))
-      raise error
+fn prepare_bisection_frontier(
+  graph : BisectionGraph,
+  state : RecursiveBisectionState,
+  component : BisectionGraphView,
+  component_depth : Int32,
+  maximum_cell_size : Int32,
+  balance : Double,
+  boundary_factor : Double,
+  num_optimizing_cuts : Int32,
+  workers : Int32,
+  frontier : Array[BisectionTask],
+) -> Unit {
+  let target_frontier_size = workers.max(1)
+  let pending : Array[BisectionTask] = []
+  let maximum_depth = 32
+  let (component_cut, slope_workers) = inertial_flow_cut_with_workers(
+    component, num_optimizing_cuts, balance, boundary_factor, workers,
+  )
+  // Report the smallest team that completed any preparation cut.
+  state.slope_workers = if state.cuts == 0L {
+    slope_workers
+  } else {
+    state.slope_workers.min(slope_workers)
+  }
+  let component_center = state.apply_bisection(
+    component.begin(),
+    component.end(),
+    component_depth,
+    component_cut.flags[:],
+  )
+  let next_depth = component_depth + 1
+  let component_left = BisectionGraphView::new_range(
+    graph,
+    component.begin(),
+    component_center,
+  )
+  let component_right = BisectionGraphView::new_range(
+    graph,
+    component_center,
+    component.end(),
+  )
+  if next_depth >= maximum_depth ||
+    component.number_of_nodes() < maximum_cell_size {
+    return
+  }
+  if component_left.number_of_nodes() == component.number_of_nodes() {
+    frontier.push({ view: component_left, depth: next_depth, })
+  } else if component_right.number_of_nodes() == component.number_of_nodes() {
+    frontier.push({ view: component_right, depth: next_depth, })
+  } else {
+    if component_left.number_of_nodes() >= maximum_cell_size &&
+      next_depth < maximum_depth {
+      pending.push({ view: component_left, depth: next_depth, })
+    }
+    if component_right.number_of_nodes() >= maximum_cell_size &&
+      next_depth < maximum_depth {
+      pending.push({ view: component_right, depth: next_depth, })
     }
   }
-  @sys.shm_mutex_init(address) catch {
-    error => {
-      @sys.sysv_shmdt(address) catch {
-        _ => ()
+  while frontier.length() + pending.length() < target_frontier_size &&
+        !pending.is_empty() {
+    let task = pending[0]
+    ignore(pending.remove(0))
+    let (cut, slope_workers) = inertial_flow_cut_with_workers(
+      task.view,
+      num_optimizing_cuts,
+      balance,
+      boundary_factor,
+      workers,
+    )
+    state.slope_workers = state.slope_workers.min(slope_workers)
+    let center = state.apply_bisection(
+      task.view.begin(),
+      task.view.end(),
+      task.depth,
+      cut.flags[:],
+    )
+    let next_depth = task.depth + 1
+    let left = BisectionGraphView::new_range(graph, task.view.begin(), center)
+    let right = BisectionGraphView::new_range(graph, center, task.view.end())
+    if next_depth >= maximum_depth {
+      continue
+    }
+    if left.number_of_nodes() == task.view.number_of_nodes() {
+      frontier.push({ view: left, depth: next_depth, })
+    } else if right.number_of_nodes() == task.view.number_of_nodes() {
+      frontier.push({ view: right, depth: next_depth, })
+    } else {
+      if left.number_of_nodes() >= maximum_cell_size &&
+        next_depth < maximum_depth {
+        pending.push({ view: left, depth: next_depth, })
       }
-      ignore(@sys.sysv_shm_remove(identifier) catch { _ => false })
-      raise error
+      if right.number_of_nodes() >= maximum_cell_size &&
+        next_depth < maximum_depth {
+        pending.push({ view: right, depth: next_depth, })
+      }
     }
   }
-  { identifier, address, mutex_size, }
+  for task in pending {
+    frontier.push(task)
+  }
 }
 
 ///|
-fn SharedBisectionQueue::close(self : SharedBisectionQueue) -> Unit {
-  @sys.sysv_shmdt(self.address) catch {
-    _ => ()
+// The header carries three counters.
+const SUBTREE_HEADER_BYTES : Int32 = 24
+
+///|
+// Original ID, bisection ID, final position, adjacency begin and end, then one target
+// for every slot in this node's original range, including removed edges.
+const SUBTREE_NODE_BYTES : Int32 = 20
+
+///|
+fn subtree_output_offsets(
+  frontier : Array[BisectionTask],
+  workers : Int32,
+) -> FixedArray[Int32] raise {
+  let offsets = FixedArray::make(frontier.length() + 1, 0)
+  let mut size = workers.to_int64() * 4L
+  for index, task in frontier {
+    offsets[index] = size.to_int()
+    if index % workers != 0 {
+      size += SUBTREE_HEADER_BYTES.to_int64()
+      for node in task.view.nodes() {
+        size += SUBTREE_NODE_BYTES.to_int64() +
+          4L * (node.edges_end - node.edges_begin).to_int64()
+      }
+      guard size <= 2147483647L else {
+        raise @base.exception("bisection result exceeds shared buffer capacity")
+      }
+    }
   }
-  ignore(@sys.sysv_shm_remove(self.identifier) catch { _ => false })
+  offsets[frontier.length()] = size.to_int()
+  offsets
 }
 
 ///|
-fn SharedBisectionQueue::claim(self : SharedBisectionQueue) -> Int32 raise {
-  @sys.shm_mutex_lock(self.address)
-  let bytes = Bytes::make(4, 0)
-  @sys.shm_read(self.address + self.mutex_size.to_int64(), 0, bytes, 4)
-  let next = bytes[0].to_int() |
-    (bytes[1].to_int() << 8) |
-    (bytes[2].to_int() << 16) |
-    (bytes[3].to_int() << 24)
-  let value = if next < 0 { -1 } else { next }
-  if next >= 0 {
-    let next_bytes = Bytes::from_array([
-      ((next + 1) & 255).to_byte(),
-      (((next + 1) >> 8) & 255).to_byte(),
-      (((next + 1) >> 16) & 255).to_byte(),
-      (((next + 1) >> 24) & 255).to_byte(),
-    ])
-    @sys.shm_write(self.address + self.mutex_size.to_int64(), 0, next_bytes, 4)
+fn run_child_subtree(
+  task : BisectionTask,
+  run_task : (BisectionTask) -> Unit,
+  state : RecursiveBisectionState,
+  size : Int32,
+) -> Bytes {
+  // Node objects survive stable regrouping. Keep their original order and
+  // bounds so the parent can read the same slots, including removed edges.
+  let nodes = task.view.nodes().to_owned()
+  let begins = FixedArray::makei(nodes.length(), i => nodes[i].edges_begin)
+  let ends = FixedArray::makei(nodes.length(), i => nodes[i].edges_end)
+  let cuts = state.cuts
+  let calls = state.remove_calls
+  let copied = state.copied_edges
+  run_task(task)
+  let bytes = FixedArray::make(size, b'\x00')
+  bytes.unsafe_write_uint64_le(0, (state.cuts - cuts).reinterpret_as_uint64())
+  bytes.unsafe_write_uint64_le(
+    8,
+    (state.remove_calls - calls).reinterpret_as_uint64(),
+  )
+  bytes.unsafe_write_uint64_le(
+    16,
+    (state.copied_edges - copied).reinterpret_as_uint64(),
+  )
+  let mut offset = SUBTREE_HEADER_BYTES
+  for i, node in nodes {
+    bytes.unsafe_write_uint32_le(offset, node.value.original_id)
+    bytes.unsafe_write_uint32_le(
+      offset + 4,
+      state.get_bisection_id(node.value.original_id),
+    )
+    bytes.unsafe_write_uint32_le(
+      offset + 8,
+      node.graph_index.reinterpret_as_uint(),
+    )
+    bytes.unsafe_write_uint32_le(
+      offset + 12,
+      node.edges_begin.reinterpret_as_uint(),
+    )
+    bytes.unsafe_write_uint32_le(
+      offset + 16,
+      node.edges_end.reinterpret_as_uint(),
+    )
+    offset += SUBTREE_NODE_BYTES
+    for slot in begins[i]..<ends[i] {
+      bytes.unsafe_write_uint32_le(offset, state.graph.edges[slot].value.target)
+      offset += 4
+    }
   }
-  @sys.shm_mutex_unlock(self.address)
-  value
+  Bytes::from_array(bytes[:])
+}
+
+///|
+// Regrouping moves whole nodes. Compaction can only shorten each original
+// adjacency range. Check every record before changing even the first node.
+fn valid_child_subtree(view : BisectionGraphView, bytes : Bytes) -> Bool {
+  guard bytes.length() >= SUBTREE_HEADER_BYTES &&
+    bytes.unsafe_read_uint64_le(0).reinterpret_as_int64() > 0L &&
+    bytes.unsafe_read_uint64_le(8).reinterpret_as_int64() >= 0L &&
+    bytes.unsafe_read_uint64_le(16).reinterpret_as_int64() >= 0L else {
+    return false
+  }
+  let seen_positions = FixedArray::make(view.number_of_nodes(), false)
+  let mut offset = SUBTREE_HEADER_BYTES
+  for node in view.nodes() {
+    guard bytes.length() - offset >= SUBTREE_NODE_BYTES else { return false }
+    let original_id = bytes.unsafe_read_uint32_le(offset)
+    let position = bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int()
+    let first = bytes.unsafe_read_uint32_le(offset + 12).reinterpret_as_int()
+    let last = bytes.unsafe_read_uint32_le(offset + 16).reinterpret_as_int()
+    guard original_id == node.value.original_id &&
+      position >= view.begin() &&
+      position < view.end() &&
+      !seen_positions[position - view.begin()] &&
+      first == node.edges_begin &&
+      first >= 0 &&
+      first <= last &&
+      last <= node.edges_end &&
+      node.edges_end <= view.graph.edges.length() else {
+      return false
+    }
+    seen_positions[position - view.begin()] = true
+    offset += SUBTREE_NODE_BYTES
+    let count = node.edges_end - node.edges_begin
+    guard count <= (bytes.length() - offset) / 4 else { return false }
+    for _ in 0..<count {
+      guard bytes.unsafe_read_uint32_le(offset) <
+        view.number_of_nodes().reinterpret_as_uint() else {
+        return false
+      }
+      offset += 4
+    }
+  }
+  offset == bytes.length()
+}
+
+///|
+fn try_commit_child_subtree(
+  task : BisectionTask,
+  state : RecursiveBisectionState,
+  bytes : Bytes,
+) -> Bool {
+  guard valid_child_subtree(task.view, bytes) else { return false }
+  let graph = state.graph
+  state.cuts += bytes.unsafe_read_uint64_le(0).reinterpret_as_int64()
+  state.remove_calls += bytes.unsafe_read_uint64_le(8).reinterpret_as_int64()
+  state.copied_edges += bytes.unsafe_read_uint64_le(16).reinterpret_as_int64()
+  let mut offset = SUBTREE_HEADER_BYTES
+  for node in task.view.nodes().to_owned() {
+    let old_begin = node.edges_begin
+    let old_end = node.edges_end
+    state.set_bisection_id(
+      node.value.original_id,
+      bytes.unsafe_read_uint32_le(offset + 4),
+    )
+    node.graph_index = bytes
+      .unsafe_read_uint32_le(offset + 8)
+      .reinterpret_as_int()
+    node.edges_begin = bytes
+      .unsafe_read_uint32_le(offset + 12)
+      .reinterpret_as_int()
+    node.edges_end = bytes
+      .unsafe_read_uint32_le(offset + 16)
+      .reinterpret_as_int()
+    graph.nodes[node.graph_index] = node
+    offset += SUBTREE_NODE_BYTES
+    for slot in old_begin..<old_end {
+      let target = bytes.unsafe_read_uint32_le(offset)
+      graph.edges[slot] = {
+        value: BisectionEdge::new(target~),
+        graph_index: slot,
+      }
+      offset += 4
+    }
+  }
+  true
 }
 
 ///|
@@ -145,7 +366,9 @@ fn process_bisection_frontier(
   boundary_factor : Double,
   num_optimizing_cuts : Int32,
   fail_round? : Int32,
+  run_workers~ : (Int32, (Int32, @sys.SpmdBarrier) -> Unit raise) -> Bool raise = @sys.spmd_run,
 ) -> RecursiveBisectionMetrics {
+  let worker_count = workers.min(frontier.length()).max(1)
   let metrics : RecursiveBisectionMetrics = {
     prepare_ms: 0.0,
     frontier_tasks: frontier.length(),
@@ -154,198 +377,129 @@ fn process_bisection_frontier(
     tail_ms: 0.0,
     fallback_rounds: 0,
     injected_failures: 0,
+    worker_processes: 1,
+    committed_child_tasks: 0,
+    parallel_slope_cuts: 0,
   }
-  let mut current = frontier
-  let mut round = 0
-  while !current.is_empty() {
-    let worker_count = @sys.spmd_worker_count(
-      workers.min(current.length()).max(1),
+  let timer = @platform.Timer::start()
+  let run_task = (task : BisectionTask, slope_workers : Int32) => {
+    bisect_recursive_component_serial(
+      graph,
+      state,
+      task.view,
+      task.depth,
+      maximum_cell_size,
+      balance,
+      boundary_factor,
+      num_optimizing_cuts,
+      slope_workers,
+      metrics,
     )
-    let offsets = Array::make(current.length() + 1, 0)
-    for index, task in current {
-      offsets[index + 1] = offsets[index] + task.view.number_of_nodes()
-    }
-    let output = Some(
-      @sys.ForkJoinBuffer::new(
-        current.length() + offsets[current.length()] + worker_count,
-        8,
-      ),
-    ) catch {
-      _ => None
-    }
-    let queue = if worker_count > 1 && output is Some(_) {
-      Some(SharedBisectionQueue::new()) catch {
-        _ => None
-      }
-    } else {
-      None
-    }
-    let parallel = worker_count > 1 && output is Some(_) && queue is Some(_)
-    let next : Array[BisectionTask] = []
-    let mut processed_round = false
-    if parallel {
-      let shared = output.unwrap()
-      let task_queue = queue.unwrap()
-      let batch_timer = @platform.Timer::start()
-      let succeeded = try {
-        ignore(
-          @sys.spmd_run(worker_count, (worker, _barrier) => {
-            let worker_timer = @platform.Timer::start()
-            if fail_round == Some(round) && worker == 0 {
-              raise @base.exception(
-                "injected recursive bisection worker failure",
-              )
-            }
-            for ;; {
-              let index = task_queue.claim()
-              if index < 0 || index >= current.length() {
-                break
-              }
-              let task = current[index]
-              let cut = compute_inertial_flow_cut(
-                task.view,
-                num_optimizing_cuts,
-                balance,
-                boundary_factor,
-                workers=1,
-              )
-              shared.set_int(index, cut.num_nodes_source)
-              shared.set_int(index, cut.num_edges, offset=4)
-              for flag_index, flag in cut.flags {
-                shared.set_int(
-                  current.length() + offsets[index] + flag_index,
-                  if flag {
-                    1
-                  } else {
-                    0
-                  },
-                )
-              }
-            }
-            shared.set_int(
-              current.length() + offsets[current.length()] + worker,
-              @platform.Timer::stop(worker_timer).usec().to_int(),
-            )
-          }),
-        )
-        true
-      } catch {
-        _ => false
-      }
-      if !succeeded && fail_round == Some(round) {
-        metrics.injected_failures += 1
-      }
-      task_queue.close()
-      let batch_ms = @platform.Timer::stop(batch_timer).msec()
-      let batch = if succeeded {
-        try {
-          let cuts = Array::makei(current.length(), index => {
-            let task = current[index]
-            let flags = Array::makei(task.view.number_of_nodes(), flag_index => {
-              shared.get_int(current.length() + offsets[index] + flag_index) !=
-              0
-            })
-            {
-              num_nodes_source: shared.get_int(index),
-              num_edges: shared.get_int(index, offset=4),
-              flags,
-            }
-          })
-          let worker_ms = Array::makei(worker_count, worker => {
-            shared
-            .get_int(current.length() + offsets[current.length()] + worker)
-            .to_double() /
-            1000.0
-          })
-          Some({ cuts, worker_ms, elapsed_ms: batch_ms, })
-        } catch {
-          _ => None
-        }
-      } else {
-        None
-      }
-      if batch is Some(batch) {
-        let mut maximum_worker_ms = 0.0
-        for worker, elapsed in batch.worker_ms {
-          metrics.worker_ms[worker] += elapsed
-          maximum_worker_ms = maximum_worker_ms.max(elapsed)
-        }
-        metrics.tail_ms += (batch.elapsed_ms - maximum_worker_ms).max(0.0)
-        for index, task in current {
-          let center = state.apply_bisection(
-            task.view.begin(),
-            task.view.end(),
-            task.depth,
-            batch.cuts[index].flags[:],
-          )
-          metrics.cuts += 1
-          if task.depth + 1 < 32 {
-            let left = BisectionGraphView::new_range(
-              graph,
-              task.view.begin(),
-              center,
-            )
-            let right = BisectionGraphView::new_range(
-              graph,
-              center,
-              task.view.end(),
-            )
-            if left.number_of_nodes() >= maximum_cell_size {
-              next.push({ view: left, depth: task.depth + 1, })
-            }
-            if right.number_of_nodes() >= maximum_cell_size {
-              next.push({ view: right, depth: task.depth + 1, })
-            }
-          }
-        }
-        processed_round = true
-      }
-      shared.close() catch {
-        _ => ()
-      }
-    }
-    if !processed_round {
-      metrics.fallback_rounds += 1
-      for task in current {
-        let cut_timer = @platform.Timer::start()
-        let cut = compute_inertial_flow_cut(
-          task.view,
-          num_optimizing_cuts,
-          balance,
-          boundary_factor,
-          workers=1,
-        )
-        metrics.worker_ms[0] += @platform.Timer::stop(cut_timer).msec()
-        let center = state.apply_bisection(
-          task.view.begin(),
-          task.view.end(),
-          task.depth,
-          cut.flags[:],
-        )
-        metrics.cuts += 1
-        if task.depth + 1 < 32 {
-          let left = BisectionGraphView::new_range(
-            graph,
-            task.view.begin(),
-            center,
-          )
-          let right = BisectionGraphView::new_range(
-            graph,
-            center,
-            task.view.end(),
-          )
-          if left.number_of_nodes() >= maximum_cell_size {
-            next.push({ view: left, depth: task.depth + 1, })
-          }
-          if right.number_of_nodes() >= maximum_cell_size {
-            next.push({ view: right, depth: task.depth + 1, })
-          }
-        }
-      }
-    }
-    current = next
-    round += 1
   }
+  if worker_count == 1 {
+    for task in frontier {
+      run_task(task, workers)
+    }
+    metrics.worker_ms[0] = @platform.Timer::stop(timer).msec()
+    metrics.cuts = state.cuts.to_int()
+    return metrics
+  }
+  let (offsets, output) = try {
+    let offsets = subtree_output_offsets(frontier, worker_count)
+    (offsets, @sys.ForkJoinBuffer::new(1, offsets[frontier.length()]))
+  } catch {
+    _ => {
+      for task in frontier {
+        run_task(task, workers)
+      }
+      metrics.worker_ms[0] = @platform.Timer::stop(timer).msec()
+      metrics.cuts = state.cuts.to_int()
+      metrics.fallback_rounds = 1
+      return metrics
+    }
+  }
+  // Worker zero runs in the caller and commits its graph updates directly.
+  // While the frontier team is live, no worker starts a nested slope team.
+  let run_local = (task : BisectionTask) => run_task(task, 1)
+  let mut completed_parent_tasks = 0
+  let parallel_succeeded = run_workers(worker_count, (worker, _barrier) => {
+    output.set_int(0, @sys.shm_process_id(), offset=worker * 4)
+    let mut task_index = worker
+    while task_index < frontier.length() {
+      let task = frontier[task_index]
+      if worker == 0 {
+        run_local(task)
+        completed_parent_tasks += 1
+      } else {
+        let start = offsets[task_index]
+        let size = offsets[task_index + 1] - start
+        let bytes = run_child_subtree(task, run_local, state, size)
+        output.set_bytes(0, start, bytes)
+        // The white-box failure hook runs after one child has produced a
+        // complete payload, so fallback can prove that uncommitted child work
+        // is retried without importing a partial result.
+        if fail_round == Some(1) && worker == 1 {
+          raise @base.exception("injected recursive bisection worker failure")
+        }
+      }
+      task_index += worker_count
+    }
+  }) catch {
+    _ => false
+  }
+  if parallel_succeeded {
+    let process_ids : Array[Int32] = []
+    for worker in 0..<worker_count {
+      let process_id = output.get_int(0, offset=worker * 4) catch { _ => -1 }
+      if process_id > 0 && !process_ids.contains(process_id) {
+        process_ids.push(process_id)
+      }
+    }
+    metrics.worker_processes = process_ids.length()
+    for index, task in frontier {
+      if index % worker_count == 0 {
+        continue
+      }
+      // Fetch the entire result before changing this subtree. A failed
+      // read leaves its original range intact for a serial retry.
+      let start = offsets[index]
+      let bytes = output.get_bytes(0, start, offsets[index + 1] - start) catch {
+        _ => {
+          metrics.fallback_rounds = 1
+          run_task(task, workers)
+          continue
+        }
+      }
+      if try_commit_child_subtree(task, state, bytes) {
+        metrics.committed_child_tasks += 1
+      } else {
+        metrics.fallback_rounds = 1
+        run_task(task, workers)
+      }
+    }
+    output.close() catch {
+      _ => ()
+    }
+    metrics.worker_ms[0] = @platform.Timer::stop(timer).msec()
+    metrics.cuts = state.cuts.to_int()
+    return metrics
+  } else {
+    if fail_round == Some(1) {
+      metrics.injected_failures = 1
+    }
+    metrics.fallback_rounds = 1
+    for index, task in frontier {
+      if index % worker_count != 0 ||
+        index / worker_count >= completed_parent_tasks {
+        run_task(task, workers)
+      }
+    }
+  }
+  output.close() catch {
+    _ => ()
+  }
+  metrics.worker_ms[0] = @platform.Timer::stop(timer).msec()
+  metrics.cuts = state.cuts.to_int()
   metrics
 }
 
@@ -359,51 +513,37 @@ fn bisect_recursive_component_serial(
   balance : Double,
   boundary_factor : Double,
   num_optimizing_cuts : Int32,
-) -> Int32 {
-  let cut = compute_inertial_flow_cut(
-    view,
-    num_optimizing_cuts,
-    balance,
-    boundary_factor,
-    workers=1,
+  workers : Int32,
+  metrics : RecursiveBisectionMetrics,
+) -> Unit {
+  let (cut, slope_workers) = inertial_flow_cut_with_workers(
+    view, num_optimizing_cuts, balance, boundary_factor, workers,
   )
+  if slope_workers > 1 {
+    metrics.parallel_slope_cuts += 1
+  }
   let center = state.apply_bisection(
     view.begin(),
     view.end(),
     depth,
     cut.flags[:],
   )
-  if depth + 1 >= 32 {
-    return 1
-  }
+  let next_depth = depth + 1
+  let maximum_depth = 32
   let left = BisectionGraphView::new_range(graph, view.begin(), center)
   let right = BisectionGraphView::new_range(graph, center, view.end())
-  let mut cuts = 1
-  if left.number_of_nodes() >= maximum_cell_size {
-    cuts += bisect_recursive_component_serial(
-      graph,
-      state,
-      left,
-      depth + 1,
-      maximum_cell_size,
-      balance,
-      boundary_factor,
-      num_optimizing_cuts,
+  if left.number_of_nodes() >= maximum_cell_size && next_depth < maximum_depth {
+    bisect_recursive_component_serial(
+      graph, state, left, next_depth, maximum_cell_size, balance, boundary_factor,
+      num_optimizing_cuts, workers, metrics,
     )
   }
-  if right.number_of_nodes() >= maximum_cell_size {
-    cuts += bisect_recursive_component_serial(
-      graph,
-      state,
-      right,
-      depth + 1,
-      maximum_cell_size,
-      balance,
-      boundary_factor,
-      num_optimizing_cuts,
+  if right.number_of_nodes() >= maximum_cell_size && next_depth < maximum_depth {
+    bisect_recursive_component_serial(
+      graph, state, right, next_depth, maximum_cell_size, balance, boundary_factor,
+      num_optimizing_cuts, workers, metrics,
     )
   }
-  cuts
 }
 
 ///|
