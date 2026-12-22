@@ -156,3 +156,99 @@ fn search_with_counter(
     }
   }
 }
+
+///|
+fn witness_relax_node(
+  heap : WitnessHeap,
+  graph : ContractorGraph,
+  contractible : Array[Bool],
+  node : @base.NodeID,
+  node_weight : Int32,
+  forbidden_node : @base.NodeID,
+  targets : WitnessTargets,
+  relax_count : @ref.Ref[Int64]?,
+) -> Bool {
+  let slots = graph.slots
+  for edge in graph.begin_edges(node)..<graph.end_edges(node) {
+    if (slots.flags[edge] & FORWARD_FLAG) == 0 {
+      continue
+    }
+    let to = slots.targets[edge]
+    if forbidden_node == to {
+      continue
+    }
+    match relax_count {
+      Some(count) => count.val += 1L
+      None => ()
+    }
+    let to_weight = node_weight + slots.weights[edge]
+    let heap_slot = heap.index_if_was_inserted(to)
+    if heap_slot == @ds.INVALID_HANDLE {
+      if !contractible[to.to_int()] {
+        continue
+      }
+      if heap.occupancy() >= RELAXED_NODE_LIMIT {
+        return true
+      }
+      heap.insert(to, to_weight, false)
+    } else if to_weight < heap.weight_at(heap_slot) {
+      heap.decrease_key_at(heap_slot, to_weight)
+      if heap_slot < targets.limits.length() &&
+        heap.data_at(heap_slot) &&
+        to_weight <= targets.limits[heap_slot] {
+        heap.set_data_at(heap_slot, false)
+        targets.remaining -= 1U
+        if targets.remaining == 0U {
+          return true
+        }
+      }
+    }
+  }
+  false
+}
+
+///|
+fn witness_search_with_counter(
+  heap : WitnessHeap,
+  graph : ContractorGraph,
+  start : @base.NodeID,
+  contractible : Array[Bool],
+  targets : WitnessTargets,
+  node_limit : Int32,
+  weight_limit : Int32,
+  forbidden_node : @base.NodeID,
+  relax_count : @ref.Ref[Int64]?,
+) -> Unit {
+  let mut nodes = 0
+  if witness_relax_node(
+      heap, graph, contractible, start, 0, forbidden_node, targets, relax_count,
+    ) {
+    return
+  }
+  while !heap.empty() {
+    let slot = heap.delete_min_index()
+    let node_weight = heap.weight_at(slot)
+    nodes += 1
+    if nodes > node_limit || node_weight > weight_limit {
+      return
+    }
+    if heap.data_at(slot) {
+      if targets.remaining <= 1U {
+        return
+      }
+      targets.remaining -= 1U
+    }
+    if witness_relax_node(
+        heap,
+        graph,
+        contractible,
+        heap.node_at(slot),
+        node_weight,
+        forbidden_node,
+        targets,
+        relax_count,
+      ) {
+      return
+    }
+  }
+}

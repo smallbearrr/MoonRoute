@@ -335,30 +335,54 @@ test "witnessed targets still carry paths and skip remaining high degree work" {
     edges.push({ source, target: 68U, data: unit_edge(source, false), })
   }
   let graph = ContractorGraph::from_edges(69U, edges[:])
-  let heap : ContractorHeap = @ds.QueryHeap::new(69)
-  let work : Array[Int64] = []
+  let generic_heap : ContractorHeap = @ds.QueryHeap::new(69)
+  let witness_heap = WitnessHeap::new(69)
+  let generic_work : Array[Int64] = []
+  let witness_work : Array[Int64] = []
   // Empty limits give the original settle-all-targets search.
   for limits in [[], [1, 2]] {
-    heap.clear()
-    heap.insert(2U, @base.invalid_edge_weight, true)
-    heap.insert(3U, @base.invalid_edge_weight, true)
-    let counter = @ref.Ref(0L)
+    generic_heap.clear()
+    witness_heap.clear()
+    generic_heap.insert(2U, @base.invalid_edge_weight, true)
+    generic_heap.insert(3U, @base.invalid_edge_weight, true)
+    witness_heap.insert(2U, @base.invalid_edge_weight.value(), true)
+    witness_heap.insert(3U, @base.invalid_edge_weight.value(), true)
+    let generic_counter = @ref.Ref(0L)
+    let witness_counter = @ref.Ref(0L)
+    let generic_targets = { limits, remaining: 2U, }
+    let witness_targets = { limits, remaining: 2U, }
     search_with_counter(
-      heap,
+      generic_heap,
       graph,
       1U,
       Array::make(69, true),
-      { limits, remaining: 2U, },
+      generic_targets,
       FULL_SEARCH_SPACE_SIZE,
       @base.to_alias(2),
       0U,
-      Some(counter),
+      Some(generic_counter),
     )
-    assert_eq(heap.get_key(2U).value(), 1)
-    assert_eq(heap.get_key(3U).value(), 2)
-    work.push(counter.val)
+    witness_search_with_counter(
+      witness_heap,
+      graph,
+      1U,
+      Array::make(69, true),
+      witness_targets,
+      FULL_SEARCH_SPACE_SIZE,
+      2,
+      0U,
+      Some(witness_counter),
+    )
+    assert_eq(generic_heap.get_key(2U).value(), 1)
+    assert_eq(generic_heap.get_key(3U).value(), 2)
+    assert_eq(witness_heap.get_key(2U), generic_heap.get_key(2U).value())
+    assert_eq(witness_heap.get_key(3U), generic_heap.get_key(3U).value())
+    assert_eq(witness_targets.remaining, generic_targets.remaining)
+    generic_work.push(generic_counter.val)
+    witness_work.push(witness_counter.val)
   }
-  assert_eq(work, [130L, 66L])
+  assert_eq(generic_work, [130L, 66L])
+  assert_eq(witness_work, generic_work)
 }
 
 ///|

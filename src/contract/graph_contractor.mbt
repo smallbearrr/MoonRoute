@@ -134,7 +134,7 @@ fn evaluate_node_priority(stats : ContractionStats, depth : Int32) -> Float {
 fn contract_node(
   graph : ContractorGraph,
   node : @base.NodeID,
-  heap : ContractorHeap,
+  heap : WitnessHeap,
   node_data : ContractorNodeData,
   simulation : Bool,
   inserted_edges : Array[ContractorEdge],
@@ -180,7 +180,7 @@ fn contract_node(
         targets.limits[slot] = targets.limits[slot].min(through)
         continue
       }
-      heap.insert(target, @base.invalid_edge_weight, true)
+      heap.insert(target, @base.invalid_edge_weight.value(), true)
       targets.limits.push(through)
       max_weight = max_weight.max(through)
     }
@@ -190,20 +190,20 @@ fn contract_node(
     } else {
       FULL_SEARCH_SPACE_SIZE
     }
-    search_with_counter(
+    witness_search_with_counter(
       heap,
       graph,
       source,
       node_data.is_contractible,
       targets,
       node_limit,
-      @base.to_alias(max_weight),
+      max_weight,
       node,
       relax_count,
     )
     for (target, outgoing) in outgoing_edges {
       let through = source_weight + outgoing.weight.value()
-      if through < heap.get_key(target).value() {
+      if through < heap.get_key(target) {
         let original_edges = incoming.original_edges + outgoing.original_edges
         if simulation {
           let multiplier = if target == source { 1 } else { 2 }
@@ -243,7 +243,7 @@ fn contract_node(
 fn simulate_priority(
   graph : ContractorGraph,
   node : @base.NodeID,
-  heap : ContractorHeap,
+  heap : WitnessHeap,
   node_data : ContractorNodeData,
   relax_count : @ref.Ref[Int64]?,
 ) -> Float {
@@ -349,7 +349,7 @@ priv struct Contraction {
   mut priorities_to_update : Array[@base.NodeID]
   mut neighbour_cache : NeighbourCache?
   mut did_parallel_round : Bool
-  heap : ContractorHeap
+  heap : WitnessHeap
   target_core : Int32
   progress_log : @base.UnbufferedLog
   progress : @base.Percent
@@ -397,7 +397,7 @@ fn Contraction::new(
     neighbour_cache: None,
     timings: ContractTimings::new(),
     did_parallel_round: false,
-    heap: @ds.QueryHeap::new(count),
+    heap: WitnessHeap::new(count),
     target_core,
     progress_log,
     progress,
