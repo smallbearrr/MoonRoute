@@ -242,4 +242,7 @@ async test "extract command reports location errors and logs multipolygon and ra
   check_invalid_location(extract, invalid)
   check_multipolygon(extract, multipolygon)
   check_raster_output(extract, raster)
+  let car = dir + "/car"
+  @fs.mkdir(car)
+  check_car_extraction_selection(extract, car)
 }

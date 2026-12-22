@@ -1,0 +1,27 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "smallbearrr/moonroute/src/native_profile"
+
+import {
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/profile_api",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+pub struct NativeCarEnvironment {
+  state : @profile_api.ScriptingEnvironmentState
+  properties : @model.ProfileProperties
+}
+pub fn NativeCarEnvironment::block_profile(Self) -> @extractor_main.BlockProfile
+pub fn NativeCarEnvironment::new() -> Self
+pub fn NativeCarEnvironment::process_elements(Self, @profile_api.ScriptingResults, @profile_api.RestrictionParser, @profile_api.ManeuverOverrideRelationParser) -> Unit raise
+pub impl @profile_api.ScriptingEnvironment for NativeCarEnvironment
+
+// Type aliases
+
+// Traits

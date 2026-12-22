@@ -1,0 +1,11 @@
+import {
+  "moonbitlang/core/math",
+  "moonbitlang/core/encoding/utf8",
+  "smallbearrr/moonroute/lib/lua/syntax",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/src/base",
+  "smallbearrr/moonroute/src/extractor_main",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/profile_api",
+}
