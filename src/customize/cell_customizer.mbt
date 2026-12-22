@@ -430,10 +430,10 @@ fn[Graph : CellGraph] CellCustomizer::make_subcell_index(
 }
 
 ///|
-fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell(
+fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::customize_cell(
   self : CellCustomizer,
   graph : Graph,
-  heap : CellHeap[Weight],
+  heap : Q,
   destination_stamps : DestinationStamps,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
@@ -563,8 +563,8 @@ fn cell_destination_count(
 }
 
 ///|
-fn[Weight : CellHeapWeight] reverse_relax_target(
-  heap : CellHeap[Weight],
+fn[Q : SearchQueue] reverse_relax_target(
+  heap : Q,
   paths : Map[@base.NodeID, Array[Float]],
   target : @base.NodeID,
   weight : Int32,
@@ -577,15 +577,11 @@ fn[Weight : CellHeapWeight] reverse_relax_target(
   }
   let slot = heap.index_if_was_inserted(target)
   if slot == @ds.INVALID_HANDLE {
-    heap.insert(target, Weight::from_int(weight), {
-      from_clique: false,
-      duration,
-      distance,
-    })
+    heap.insert(target, weight, { from_clique: false, duration, distance, })
     paths[target] = path
     return
   }
-  let previous_weight = heap.weight_at(slot).to_int()
+  let previous_weight = heap.weight_at(slot)
   if weight > previous_weight {
     return
   }
@@ -599,16 +595,15 @@ fn[Weight : CellHeapWeight] reverse_relax_target(
       return
     }
   }
-  heap.decrease_key_at(slot, Weight::from_int(weight))
-  heap.set_data_at(slot, { from_clique: false, duration, distance, })
+  heap.improve(slot, weight, { from_clique: false, duration, distance, })
   paths[target] = path
 }
 
 ///|
-fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_reverse_level_one(
+fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::customize_cell_reverse_level_one(
   self : CellCustomizer,
   graph : Graph,
-  heap : CellHeap[Weight],
+  heap : Q,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
   metric : @mld_data.CellMetric,
@@ -740,7 +735,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
     let mut remaining = allowed_source_count
     let paths : Map[@base.NodeID, Array[Float]] = Map([])
     heap.clear()
-    heap.insert(destination, Weight::from_int(0), {
+    heap.insert(destination, 0, {
       from_clique: false,
       duration: 0,
       distance: 0.0,
@@ -749,7 +744,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
     while !heap.empty() && remaining > 0 {
       let slot = heap.delete_min_index()
       let node = heap.node_at(slot)
-      let weight = heap.weight_at(slot).to_int()
+      let weight = heap.weight_at(slot)
       let data = heap.data_at(slot)
       let current_path = paths.get(node).unwrap_or([])
       match stats {
@@ -804,9 +799,7 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
       let slot = heap.index_if_was_inserted(source)
       if slot != @ds.INVALID_HANDLE {
         let data = heap.data_at(slot)
-        weights[destination_index] = @base.to_alias(
-          heap.weight_at(slot).to_int(),
-        )
+        weights[destination_index] = @base.to_alias(heap.weight_at(slot))
         durations[destination_index] = @base.to_alias(data.duration)
         distances[destination_index] = @base.to_alias(data.distance)
       }
@@ -816,10 +809,10 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_cell_re
 }
 
 ///|
-fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
+fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::customize_rows(
   self : CellCustomizer,
   graph : Graph,
-  heap : CellHeap[Weight],
+  heap : Q,
   destination_stamps : DestinationStamps,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
@@ -861,15 +854,11 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
     }
     let mut remaining = destination_count
     heap.clear()
-    heap.insert(source, Weight::from_int(0), {
-      from_clique: false,
-      duration: 0,
-      distance: 0.0,
-    })
+    heap.insert(source, 0, { from_clique: false, duration: 0, distance: 0.0, })
     while !heap.empty() && remaining > 0 {
       let slot = heap.delete_min_index()
       let node = heap.node_at(slot)
-      let weight = heap.weight_at(slot).to_int()
+      let weight = heap.weight_at(slot)
       let data = heap.data_at(slot)
       let index = node.reinterpret_as_int()
       let is_destination = destination_stamps.stamps[index] == stamp
@@ -908,15 +897,15 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::customize_rows(
 }
 
 ///|
-fn[Weight : CellHeapWeight] cell_values(
-  heap : CellHeap[Weight],
+fn[Q : SearchQueue] cell_values(
+  heap : Q,
   destination : @base.NodeID,
 ) -> (@base.EdgeWeight, @base.EdgeDuration, @base.EdgeDistance) {
   let slot = heap.index_if_was_inserted(destination)
   if slot != @ds.INVALID_HANDLE {
     let data = heap.data_at(slot)
     (
-      @base.to_alias(heap.weight_at(slot).to_int()),
+      @base.to_alias(heap.weight_at(slot)),
       @base.to_alias(data.duration),
       @base.to_alias(data.distance),
     )
@@ -952,7 +941,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_cells(
   metric : @mld_data.CellMetric,
 ) -> Unit {
   self.clear_search_stats()
-  let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
+  let heap = CellQueue::new(graph.number_of_nodes())
   let destination_stamps = DestinationStamps::new(allowed_nodes.length())
   for level in 1..<self.partition.get_number_of_levels().to_int() {
     let level_id = level.to_byte()
@@ -975,10 +964,10 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_cells(
 }
 
 ///|
-fn[Graph : CellGraph] CellCustomizer::customize_level(
+fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::customize_level(
   self : CellCustomizer,
   graph : Graph,
-  heap : CellHeap[Int32],
+  heap : Q,
   destination_stamps : DestinationStamps,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
@@ -1003,8 +992,8 @@ fn[Graph : CellGraph] CellCustomizer::customize_level(
 }
 
 ///|
-fn[Weight : CellHeapWeight] relax_subcell_edge(
-  heap : CellHeap[Weight],
+fn[Q : SearchQueue] relax_subcell_edge(
+  heap : Q,
   allowed_nodes : ArrayView[Bool],
   target : @base.NodeID,
   base_weight : Int32,
@@ -1032,8 +1021,8 @@ fn[Weight : CellHeapWeight] relax_subcell_edge(
 }
 
 ///|
-fn[Weight : CellHeapWeight] relax_internal_edge(
-  heap : CellHeap[Weight],
+fn[Q : SearchQueue] relax_internal_edge(
+  heap : Q,
   allowed_nodes : ArrayView[Bool],
   first_level : Bool,
   subcell_id : @base.CellID,
@@ -1081,13 +1070,13 @@ fn[Weight : CellHeapWeight] relax_internal_edge(
 }
 
 ///|
-fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
+fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::relax_node(
   self : CellCustomizer,
   graph : Graph,
   cells : @mld_data.CellStorage,
   allowed_nodes : ArrayView[Bool],
   metric : @mld_data.CellMetric,
-  heap : CellHeap[Weight],
+  heap : Q,
   level : @base.LevelID,
   node : @base.NodeID,
   weight : Int32,
@@ -1184,8 +1173,8 @@ fn[Graph : CellGraph, Weight : CellHeapWeight] CellCustomizer::relax_node(
 }
 
 ///|
-fn[Weight : CellHeapWeight] relax_target(
-  heap : CellHeap[Weight],
+fn[Q : SearchQueue] relax_target(
+  heap : Q,
   target : @base.NodeID,
   weight : Int32,
   duration : Int32,
@@ -1194,14 +1183,10 @@ fn[Weight : CellHeapWeight] relax_target(
 ) -> Unit {
   let slot = heap.index_if_was_inserted(target)
   if slot == @ds.INVALID_HANDLE {
-    heap.insert(target, Weight::from_int(weight), {
-      from_clique,
-      duration,
-      distance,
-    })
+    heap.insert(target, weight, { from_clique, duration, distance, })
     return
   }
-  let previous_weight = heap.weight_at(slot).to_int()
+  let previous_weight = heap.weight_at(slot)
   if weight > previous_weight {
     return
   }
@@ -1216,6 +1201,5 @@ fn[Weight : CellHeapWeight] relax_target(
       return
     }
   }
-  heap.decrease_key_at(slot, Weight::from_int(weight))
-  heap.set_data_at(slot, { from_clique, duration, distance, })
+  heap.improve(slot, weight, { from_clique, duration, distance, })
 }
