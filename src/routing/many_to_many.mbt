@@ -588,6 +588,13 @@ fn[
 priv struct MLDQueryLevelIndex {
   partition : @mld_data.MultiLevelPartitionView
   endpoint_nodes : Array[@base.NodeID]
+  endpoint_partitions : Array[@base.PartitionID]
+}
+
+///|
+priv struct MLDQueryEndpoint {
+  node : @base.NodeID
+  partition : @base.PartitionID
 }
 
 ///|
@@ -619,15 +626,22 @@ fn[P : TableProbe] MLDQueryLevelIndex::new(
   if endpoint_nodes.length() < 8 {
     return None
   }
-  let partition_ids = @mld_data.PartitionStorage::partition(partition)
-  probe.endpoints(endpoint_nodes)
-  endpoint_nodes.sort_by((left, right) => {
-    probe.count(EndpointSort)
-    partition_ids[left.reinterpret_as_int()].compare(
-      partition_ids[right.reinterpret_as_int()],
-    )
+  let endpoints : Array[MLDQueryEndpoint] = endpoint_nodes.map(node => {
+    node,
+    partition: partition.get_partition_id(node),
   })
-  Some({ partition, endpoint_nodes, })
+  probe.endpoints(endpoint_nodes)
+  endpoints.sort_by((left, right) => {
+    probe.count(EndpointSort)
+    left.partition.compare(right.partition)
+  })
+  let sorted_nodes = endpoints.map(endpoint => endpoint.node)
+  let sorted_partitions = endpoints.map(endpoint => endpoint.partition)
+  Some({
+    partition,
+    endpoint_nodes: sorted_nodes,
+    endpoint_partitions: sorted_partitions,
+  })
 }
 
 ///|
@@ -640,13 +654,13 @@ fn[P : TableProbe] MLDQueryLevelIndex::level(
   probe : P,
 ) -> @base.LevelID {
   let partition = self.partition
-  let partition_ids = @mld_data.PartitionStorage::partition(partition)
-  let node_partition = partition_ids[node.reinterpret_as_int()]
+  let node_partition = partition.get_partition_id(node)
   let endpoints = self.endpoint_nodes
+  let endpoint_partitions = self.endpoint_partitions
   for lo = 0, hi = endpoints.length(); lo < hi; {
     probe.count(EndpointBinary)
     let mid = lo + (hi - lo) / 2
-    if partition_ids[endpoints[mid].reinterpret_as_int()] < node_partition {
+    if endpoint_partitions[mid] < node_partition {
       continue mid + 1, hi
     }
     continue lo, mid
@@ -655,13 +669,19 @@ fn[P : TableProbe] MLDQueryLevelIndex::level(
     if lo > 0 {
       probe.count(EndpointNeighbor)
       level = level.min(
-        partition.get_highest_different_level(node, endpoints[lo - 1]),
+        partition.get_highest_different_level_from_partition_ids(
+          node_partition,
+          endpoint_partitions[lo - 1],
+        ),
       )
     }
     if lo < endpoints.length() {
       probe.count(EndpointNeighbor)
       level = level.min(
-        partition.get_highest_different_level(node, endpoints[lo]),
+        partition.get_highest_different_level_from_partition_ids(
+          node_partition,
+          endpoint_partitions[lo],
+        ),
       )
     }
     level
@@ -683,6 +703,7 @@ fn[
   maximal_level : @base.LevelID,
   direction~ : Bool,
   indexed_endpoints~ : MLDQueryLevelIndex? = None,
+  emit_boundary~ : Bool = true,
 ) -> Unit {
   @base.assertion(
     !@engine_datafacade.BaseDataFacade::exclude_node(facade, node),
@@ -706,40 +727,29 @@ fn[
     let metric = @engine_datafacade.MLDAlgorithmDataFacade::get_cell_metric(
       facade,
     )
-    let cell = cells.get_cell(metric, level, partition.get_cell(level, node))
     let forward = direction == FORWARD_DIRECTION
-    probe.boundary(cell, node, forward, level)
-    let nodes = if forward {
-      cell.get_destination_nodes()
+    let row = if forward {
+      cells.get_out_row(metric, level, partition.get_cell(level, node), node)
     } else {
-      cell.get_source_nodes()
+      cells.get_in_row(metric, level, partition.get_cell(level, node), node)
     }
-    let weights = if forward {
-      cell.get_out_weight(node)
-    } else {
-      cell.get_in_weight(node)
+    if emit_boundary {
+      // Keep the observer contract used by white-box table probes. Production
+      // searches disable this compatibility-only callback and use the row.
+      probe.boundary(
+        cells.get_cell(metric, level, partition.get_cell(level, node)),
+        node,
+        forward,
+        level,
+      )
     }
-    let durations = if forward {
-      cell.get_out_duration(node)
-    } else {
-      cell.get_in_duration(node)
-    }
-    let distances = if forward {
-      cell.get_out_distance(node)
-    } else {
-      cell.get_in_distance(node)
-    }
-    @base.assertion(
-      weights.length() == durations.length() &&
-      weights.length() == distances.length(),
-      "Mismatched shortcut metrics",
-    )
+    @base.assertion(row.metrics_are_consistent(), "Mismatched shortcut metrics")
     let invalid_weight = @base.invalid_edge_weight.value()
     let duration = data.duration.value()
     let distance = data.distance.value()
-    for index in 0..<weights.length() {
-      let to = nodes[index]
-      let shortcut_weight = weights[index].value()
+    for index in 0..<row.length() {
+      let to = row.nodes()[index]
+      let shortcut_weight = row.weight(index).value()
       if shortcut_weight != invalid_weight && node != to {
         probe.visit(Clique, level)
         probe.heap_start(heap)
@@ -749,8 +759,8 @@ fn[
           weight + shortcut_weight,
           node,
           true,
-          duration + durations[index].value(),
-          distance + distances[index].value(),
+          duration + row.duration(index).value(),
+          distance + row.distance(index).value(),
           data.approach,
         )
         probe.heap_end(heap)
@@ -888,6 +898,7 @@ fn[
   end_indices : ArrayView[Int32],
   calculate_distance : Bool,
   direction~ : Bool,
+  emit_boundary~ : Bool = true,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
   let table = ManyToManyTable::new(
     end_indices.length(),
@@ -973,6 +984,7 @@ fn[
       @base.INVALID_LEVEL_ID,
       direction~,
       indexed_endpoints~,
+      emit_boundary~,
     )
   }
   table.result()
@@ -1009,6 +1021,7 @@ fn[
   end_indices : ArrayView[Int32],
   calculate_distance : Bool,
   direction~ : Bool,
+  emit_boundary~ : Bool = true,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
   let table = ManyToManyTable::new(
     start_indices.length() * end_indices.length(),
@@ -1060,6 +1073,7 @@ fn[
           query,
           maximal_level,
           direction=!direction,
+          emit_boundary~,
         )
       }
       append_table_bucket_batch(buckets, batch, count)
@@ -1119,6 +1133,7 @@ fn[
         query,
         @base.INVALID_LEVEL_ID,
         direction~,
+        emit_boundary~,
       )
     }
   }
@@ -1147,6 +1162,7 @@ pub fn[
     (),
     MLDBucketIndex::{ slots: [], },
     use_index=true,
+    emit_boundary=false,
   )
 }
 
@@ -1165,6 +1181,7 @@ fn[
   probe : P,
   layout : B,
   use_index~ : Bool,
+  emit_boundary~ : Bool = true,
 ) -> (Array[@base.EdgeDuration], Array[@base.EdgeDistance]) {
   if source_indices.length() == 1 {
     one_to_many_search_mld(
@@ -1177,6 +1194,7 @@ fn[
       target_indices,
       calculate_distance,
       direction=FORWARD_DIRECTION,
+      emit_boundary~,
     )
   } else if target_indices.length() == 1 {
     one_to_many_search_mld(
@@ -1189,6 +1207,7 @@ fn[
       source_indices,
       calculate_distance,
       direction=REVERSE_DIRECTION,
+      emit_boundary~,
     )
   } else if target_indices.length() < source_indices.length() {
     bidirectional_many_to_many_search_mld(
@@ -1201,6 +1220,7 @@ fn[
       source_indices,
       calculate_distance,
       direction=REVERSE_DIRECTION,
+      emit_boundary~,
     )
   } else {
     bidirectional_many_to_many_search_mld(
@@ -1213,6 +1233,7 @@ fn[
       target_indices,
       calculate_distance,
       direction=FORWARD_DIRECTION,
+      emit_boundary~,
     )
   }
 }

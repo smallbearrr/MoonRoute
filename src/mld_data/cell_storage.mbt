@@ -212,6 +212,76 @@ pub struct ConstCellRange[T] {
 }
 
 ///|
+// A read-only matrix row. The boundary lookup is performed once when the row
+// is created, and all metrics use the same start, stride, and count.
+pub struct CellRow {
+  priv weights : @base.VectorView[@base.EdgeWeight]
+  priv durations : @base.VectorView[@base.EdgeDuration]
+  priv distances : @base.VectorView[@base.EdgeDistance]
+  priv nodes : ArrayView[@base.NodeID]
+  priv start : UInt64
+  priv stride : Int32
+  priv count : Int32
+}
+
+///|
+pub fn CellRow::length(self : CellRow) -> Int32 {
+  self.count
+}
+
+///|
+pub fn CellRow::size(self : CellRow) -> Int32 {
+  self.count
+}
+
+///|
+pub fn CellRow::empty(self : CellRow) -> Bool {
+  self.count == 0
+}
+
+///|
+pub fn CellRow::nodes(self : CellRow) -> ArrayView[@base.NodeID] {
+  self.nodes
+}
+
+///|
+fn CellRow::value_index(self : CellRow, index : Int32) -> Int32 {
+  let size = self.weights.size().to_uint64()
+  let relative = index.to_uint64() * self.stride.to_uint64()
+  guard index >= 0 &&
+    index < self.count &&
+    self.start <= size &&
+    relative < size - self.start else {
+    abort("cell row index out of bounds")
+  }
+  (self.start + relative).to_int()
+}
+
+///|
+pub fn CellRow::weight(self : CellRow, index : Int32) -> @base.EdgeWeight {
+  self.weights[self.value_index(index)]
+}
+
+///|
+pub fn CellRow::duration(self : CellRow, index : Int32) -> @base.EdgeDuration {
+  self.durations[self.value_index(index)]
+}
+
+///|
+pub fn CellRow::distance(self : CellRow, index : Int32) -> @base.EdgeDistance {
+  self.distances[self.value_index(index)]
+}
+
+///|
+pub fn CellRow::metrics_are_consistent(self : CellRow) -> Bool {
+  self.weights.size() == self.durations.size() &&
+  self.weights.size() == self.distances.size() &&
+  self.count <= self.weights.size() &&
+  self.count <= self.durations.size() &&
+  self.count <= self.distances.size()
+}
+
+///|
 pub fn[T] ConstCellRange::size(self : ConstCellRange[T]) -> Int32 {
   self.range.size()
 }
@@ -858,6 +928,79 @@ fn cell_data_at(
 }
 
 ///|
+fn make_cell_row(
+  data : CellData,
+  metric : CellMetricView,
+  source_boundary : @base.VectorView[@base.NodeID],
+  destination_boundary : @base.VectorView[@base.NodeID],
+  node : @base.NodeID,
+  forward : Bool,
+) -> CellRow {
+  let boundary = if forward {
+    boundary_slice(
+      destination_boundary,
+      data.destination_boundary_offset,
+      data.num_destination_nodes,
+    )
+  } else {
+    boundary_slice(
+      source_boundary,
+      data.source_boundary_offset,
+      data.num_source_nodes,
+    )
+  }
+  let lookup = if forward {
+    boundary_slice(
+      source_boundary,
+      data.source_boundary_offset,
+      data.num_source_nodes,
+    )
+  } else {
+    boundary_slice(
+      destination_boundary,
+      data.destination_boundary_offset,
+      data.num_destination_nodes,
+    )
+  }
+  let mut row = -1
+  for index in 0..<lookup.length() {
+    if lookup[index] == node {
+      row = index
+      break
+    }
+  }
+  let count = boundary.length()
+  let start = if row < 0 {
+    0UL
+  } else if forward {
+    data.value_offset + row.to_uint64() * count.to_uint64()
+  } else {
+    data.value_offset + row.to_uint64()
+  }
+  {
+    weights: metric.weights,
+    durations: metric.durations,
+    distances: metric.distances,
+    nodes: if row < 0 || data.value_offset == INVALID_VALUE_OFFSET {
+      boundary[:0]
+    } else {
+      boundary
+    },
+    start,
+    stride: if forward {
+      1
+    } else {
+      data.num_destination_nodes.to_int()
+    },
+    count: if row < 0 || data.value_offset == INVALID_VALUE_OFFSET {
+      0
+    } else {
+      count
+    },
+  }
+}
+
+///|
 fn make_cell_metric(
   cells : @base.VectorView[CellData],
 ) -> CellMetric raise @base.Exception {
@@ -964,6 +1107,44 @@ pub fn CellStorageView::get_cell(
     self.destination_boundary,
   )
 }
+
+///|
+pub fn CellStorageView::get_out_row(
+  self : CellStorageView,
+  metric : CellMetricView,
+  level : @base.LevelID,
+  id : @base.CellID,
+  node : @base.NodeID,
+) -> CellRow {
+  make_cell_row(
+    cell_data_at(self.cells, self.level_to_cell_offset, level, id),
+    metric,
+    self.source_boundary,
+    self.destination_boundary,
+    node,
+    true,
+  )
+}
+
+///|
+pub fn CellStorageView::get_in_row(
+  self : CellStorageView,
+  metric : CellMetricView,
+  level : @base.LevelID,
+  id : @base.CellID,
+  node : @base.NodeID,
+) -> CellRow {
+  make_cell_row(
+    cell_data_at(self.cells, self.level_to_cell_offset, level, id),
+    metric,
+    self.source_boundary,
+    self.destination_boundary,
+    node,
+    false,
+  )
+}
+
+///|
 
 ///|
 pub impl CellStorageStatistics for CellStorageImpl with fn unfilled_cell(
