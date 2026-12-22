@@ -7,6 +7,7 @@ import {
   "smallbearrr/moonroute/src/model",
   "smallbearrr/moonroute/src/platform",
   "smallbearrr/moonroute/lib/sys",
+  "moonbitlang/core/debug",
   "moonbitlang/core/math",
   "moonbitlang/core/encoding/utf8",
 }

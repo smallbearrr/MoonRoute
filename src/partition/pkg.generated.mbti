@@ -145,6 +145,7 @@ type PartitionSegment
 pub impl @platform.Bytewise for PartitionSegment
 
 pub struct Partitioner {
+  // private fields
 }
 pub fn Partitioner::new() -> Self
 pub fn Partitioner::run(Self, PartitionerConfig) -> Int32 raise

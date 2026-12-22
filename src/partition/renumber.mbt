@@ -1,6 +1,110 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/partitioner/renumber.hpp, src/partitioner/renumber.cpp
 
 ///|
+priv struct PackedCellKeys {
+  values : Array[UInt64]
+  bit_to_level : FixedArray[Int32]
+  width : Int32
+}
+
+///|
+fn pack_cell_keys(
+  partitions : Array[Partition],
+  node_count : Int32,
+  available_bits : Int32,
+) -> PackedCellKeys? {
+  let widths = Array::make(partitions.length(), 0)
+  let mut total_bits = 0
+  for level, cells in partitions {
+    if cells.length() != node_count {
+      return None
+    }
+    let mut maximum = 0U
+    for cell in cells {
+      maximum = maximum.max(cell)
+    }
+    let width = 32 - maximum.clz()
+    if width > available_bits - total_bits {
+      return None
+    }
+    widths[level] = width
+    total_bits += width
+  }
+
+  let values = Array::make(node_count, 0UL)
+  let bit_to_level = FixedArray::make(total_bits, 0)
+  let mut offset = 0
+  for level, width in widths {
+    if width == 0 {
+      continue
+    }
+    for node, cell in partitions[level] {
+      values[node] = values[node] | (cell.to_uint64() << offset)
+    }
+    for bit in offset..<(offset + width) {
+      bit_to_level[bit] = level + 1
+    }
+    offset += width
+  }
+  Some({ values, bit_to_level, width: total_bits, })
+}
+
+///|
+fn packed_permutation(
+  graph : @mld_data.DynamicEdgeBasedGraph,
+  partitions : Array[Partition],
+) -> Array[@base.NodeID]? {
+  let node_count = graph.get_number_of_nodes()
+  if node_count == 0 {
+    return Some([])
+  }
+  let level_count = partitions.length()
+  let node_bits = 32 - (node_count - 1).to_uint().clz()
+  let border_bits = 32 - level_count.to_uint().clz()
+  guard pack_cell_keys(partitions, node_count, 64 - node_bits - border_bits)
+    is Some(cells) else {
+    return None
+  }
+  let borders = FixedArray::make(node_count, 0)
+  if cells.width != 0 {
+    for source in 0..<node_count {
+      let node = source.to_uint()
+      let source_cells = cells.values[source]
+      for edge in graph.begin_edges(node)..<graph.end_edges(node) {
+        let target = graph.get_target(edge.to_uint()).to_int()
+        let different = source_cells ^ cells.values[target]
+        if different != 0UL {
+          let level = cells.bit_to_level[63 - different.clz()]
+          borders[source] = borders[source].max(level)
+          borders[target] = borders[target].max(level)
+        }
+      }
+    }
+  }
+
+  // An ascending key orders descending border level, ascending cell IDs from
+  // the highest level to the lowest, and ascending original node ID.
+  let keys = cells.values
+  let tail_bits = cells.width + node_bits
+  for node in 0..<node_count {
+    let border = if border_bits == 0 {
+      0UL
+    } else {
+      (level_count - borders[node]).to_uint64() << tail_bits
+    }
+    keys[node] = border | (keys[node] << node_bits) | node.to_uint64()
+  }
+  keys.sort()
+
+  let node_mask = (1UL << node_bits) - 1UL
+  let permutation = Array::make(node_count, 0U)
+  for rank, key in keys {
+    permutation[(key & node_mask).to_int()] = rank.to_uint()
+  }
+  Some(permutation)
+}
+
+///|
 fn highest_border_levels(
   graph : @mld_data.DynamicEdgeBasedGraph,
   partitions : Array[Partition],
@@ -25,7 +129,7 @@ fn highest_border_levels(
 }
 
 ///|
-pub fn make_permutation(
+fn make_permutation_by_comparison(
   graph : @mld_data.DynamicEdgeBasedGraph,
   partitions : Array[Partition],
 ) -> Array[@base.NodeID] {
@@ -55,6 +159,36 @@ pub fn make_permutation(
   @base.ordering_to_permutation(ordering[:]).map(index => {
     index.reinterpret_as_uint()
   })
+}
+
+///|
+pub fn make_permutation(
+  graph : @mld_data.DynamicEdgeBasedGraph,
+  partitions : Array[Partition],
+) -> Array[@base.NodeID] {
+  make_permutation_with_observer(graph, partitions, None)
+}
+
+///|
+fn make_permutation_with_observer(
+  graph : @mld_data.DynamicEdgeBasedGraph,
+  partitions : Array[Partition],
+  observe_annotation : ((AnnotationPath) -> Unit)?,
+) -> Array[@base.NodeID] {
+  match packed_permutation(graph, partitions) {
+    Some(permutation) => {
+      if observe_annotation is Some(observe) {
+        observe(PackedPermutation)
+      }
+      permutation
+    }
+    None => {
+      if observe_annotation is Some(observe) {
+        observe(ComparisonPermutation)
+      }
+      make_permutation_by_comparison(graph, partitions)
+    }
+  }
 }
 
 ///|
