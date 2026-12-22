@@ -298,9 +298,42 @@ pub fn MultiLevelPartitionImpl::get_query_level(
   target : @base.NodeID,
   node : @base.NodeID,
 ) -> @base.LevelID {
-  self
-  .get_highest_different_level(start, node)
-  .min(self.get_highest_different_level(target, node))
+  let level_data = self.level_data
+  let start_partition = self.partition[start.reinterpret_as_int()]
+  let target_partition = self.partition[target.reinterpret_as_int()]
+  let node_partition = self.partition[node.reinterpret_as_int()]
+  highest_different_level(level_data, start_partition, node_partition).min(
+    highest_different_level(level_data, target_partition, node_partition),
+  )
+}
+
+///|
+pub fn MultiLevelPartitionImpl::get_partition_id(
+  self : MultiLevelPartitionImpl,
+  node : @base.NodeID,
+) -> @base.PartitionID {
+  self.partition[node.reinterpret_as_int()]
+}
+
+///|
+pub fn MultiLevelPartitionImpl::get_query_level_from_partition_ids(
+  self : MultiLevelPartitionImpl,
+  start : @base.PartitionID,
+  target : @base.PartitionID,
+  node : @base.PartitionID,
+) -> @base.LevelID {
+  highest_different_level(self.level_data, start, node).min(
+    highest_different_level(self.level_data, target, node),
+  )
+}
+
+///|
+pub fn MultiLevelPartitionImpl::get_highest_different_level_from_partition_ids(
+  self : MultiLevelPartitionImpl,
+  first : @base.PartitionID,
+  second : @base.PartitionID,
+) -> @base.LevelID {
+  highest_different_level(self.level_data, first, second)
 }
 
 ///|
@@ -410,9 +443,43 @@ pub fn MultiLevelPartitionView::get_query_level(
   target : @base.NodeID,
   node : @base.NodeID,
 ) -> @base.LevelID {
-  self
-  .get_highest_different_level(start, node)
-  .min(self.get_highest_different_level(target, node))
+  let level_data = self.level_data.unwrap()
+  let start_partition = self.partition[start.reinterpret_as_int()]
+  let target_partition = self.partition[target.reinterpret_as_int()]
+  let node_partition = self.partition[node.reinterpret_as_int()]
+  highest_different_level(level_data, start_partition, node_partition).min(
+    highest_different_level(level_data, target_partition, node_partition),
+  )
+}
+
+///|
+pub fn MultiLevelPartitionView::get_partition_id(
+  self : MultiLevelPartitionView,
+  node : @base.NodeID,
+) -> @base.PartitionID {
+  self.partition[node.reinterpret_as_int()]
+}
+
+///|
+pub fn MultiLevelPartitionView::get_query_level_from_partition_ids(
+  self : MultiLevelPartitionView,
+  start : @base.PartitionID,
+  target : @base.PartitionID,
+  node : @base.PartitionID,
+) -> @base.LevelID {
+  let level_data = self.level_data.unwrap()
+  highest_different_level(level_data, start, node).min(
+    highest_different_level(level_data, target, node),
+  )
+}
+
+///|
+pub fn MultiLevelPartitionView::get_highest_different_level_from_partition_ids(
+  self : MultiLevelPartitionView,
+  first : @base.PartitionID,
+  second : @base.PartitionID,
+) -> @base.LevelID {
+  highest_different_level(self.level_data.unwrap(), first, second)
 }
 
 ///|

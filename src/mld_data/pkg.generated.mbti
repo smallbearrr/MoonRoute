@@ -148,6 +148,18 @@ pub fn[T] CellRange::set_at(Self[T], Int32, T) -> Unit raise @base.Exception
 pub fn[T] CellRange::size(Self[T]) -> Int32
 pub fn[T] CellRange::to_array(Self[T]) -> Array[T]
 
+pub struct CellRow {
+  // private fields
+}
+pub fn CellRow::distance(Self, Int32) -> @base.Alias[Float, @base.EdgeDistanceTag]
+pub fn CellRow::duration(Self, Int32) -> @base.Alias[Int32, @base.EdgeDurationTag]
+pub fn CellRow::empty(Self) -> Bool
+pub fn CellRow::length(Self) -> Int32
+pub fn CellRow::metrics_are_consistent(Self) -> Bool
+pub fn CellRow::nodes(Self) -> ArrayView[UInt32]
+pub fn CellRow::size(Self) -> Int32
+pub fn CellRow::weight(Self, Int32) -> @base.Alias[Int32, @base.EdgeWeightTag]
+
 #alias(CellStorage)
 pub struct CellStorageImpl {
   // private fields
@@ -167,6 +179,8 @@ pub struct CellStorageView {
 }
 pub fn CellStorageView::from_views(@base.VectorView[UInt32], @base.VectorView[UInt32], @base.VectorView[CellData], @base.VectorView[UInt64]) -> Self
 pub fn CellStorageView::get_cell(Self, CellMetricView, Byte, UInt32) -> ConstCell
+pub fn CellStorageView::get_in_row(Self, CellMetricView, Byte, UInt32, UInt32) -> CellRow
+pub fn CellStorageView::get_out_row(Self, CellMetricView, Byte, UInt32, UInt32) -> CellRow
 pub fn CellStorageView::get_unfilled_cell(Self, Byte, UInt32) -> ConstCell
 pub fn CellStorageView::make_metric(Self) -> CellMetricImpl raise @base.Exception
 pub fn CellStorageView::new() -> Self
@@ -314,9 +328,12 @@ pub fn MultiLevelPartitionImpl::end_children(Self, Byte, UInt32) -> UInt32
 pub fn MultiLevelPartitionImpl::from_partitions(ArrayView[ArrayView[UInt32]], ArrayView[UInt32]) -> Self raise @base.Exception
 pub fn MultiLevelPartitionImpl::get_cell(Self, Byte, UInt32) -> UInt32
 pub fn MultiLevelPartitionImpl::get_highest_different_level(Self, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionImpl::get_highest_different_level_from_partition_ids(Self, UInt64, UInt64) -> Byte
 pub fn MultiLevelPartitionImpl::get_number_of_cells(Self, Byte) -> UInt32
 pub fn MultiLevelPartitionImpl::get_number_of_levels(Self) -> Byte
+pub fn MultiLevelPartitionImpl::get_partition_id(Self, UInt32) -> UInt64
 pub fn MultiLevelPartitionImpl::get_query_level(Self, UInt32, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionImpl::get_query_level_from_partition_ids(Self, UInt64, UInt64, UInt64) -> Byte
 pub fn MultiLevelPartitionImpl::new() -> Self
 pub impl PartitionStatistics for MultiLevelPartitionImpl
 pub impl PartitionStorage for MultiLevelPartitionImpl
@@ -330,9 +347,12 @@ pub fn MultiLevelPartitionView::empty() -> Self
 pub fn MultiLevelPartitionView::end_children(Self, Byte, UInt32) -> UInt32
 pub fn MultiLevelPartitionView::get_cell(Self, Byte, UInt32) -> UInt32
 pub fn MultiLevelPartitionView::get_highest_different_level(Self, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionView::get_highest_different_level_from_partition_ids(Self, UInt64, UInt64) -> Byte
 pub fn MultiLevelPartitionView::get_number_of_cells(Self, Byte) -> UInt32
 pub fn MultiLevelPartitionView::get_number_of_levels(Self) -> Byte
+pub fn MultiLevelPartitionView::get_partition_id(Self, UInt32) -> UInt64
 pub fn MultiLevelPartitionView::get_query_level(Self, UInt32, UInt32, UInt32) -> Byte
+pub fn MultiLevelPartitionView::get_query_level_from_partition_ids(Self, UInt64, UInt64, UInt64) -> Byte
 pub fn MultiLevelPartitionView::new(LevelData?, @base.VectorView[UInt64], @base.VectorView[UInt32]) -> Self
 pub impl PartitionStatistics for MultiLevelPartitionView
 pub impl PartitionStorage for MultiLevelPartitionView

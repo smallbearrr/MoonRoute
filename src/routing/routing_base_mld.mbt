@@ -37,47 +37,87 @@ pub(all) enum MLDQuery {
 }
 
 ///|
+priv struct MLDQueryEndpointPartitions {
+  source_forward : @base.PartitionID?
+  source_reverse : @base.PartitionID?
+  target_forward : @base.PartitionID?
+  target_reverse : @base.PartitionID?
+}
+
+///|
+fn make_mld_query_endpoint_partitions(
+  partition : @mld_data.MultiLevelPartitionView,
+  source : @engine_types.PhantomNode,
+  target : @engine_types.PhantomNode,
+) -> MLDQueryEndpointPartitions {
+  {
+    source_forward: if source.forward_segment_id.enabled {
+      Some(partition.get_partition_id(source.forward_segment_id.id))
+    } else {
+      None
+    },
+    source_reverse: if source.reverse_segment_id.enabled {
+      Some(partition.get_partition_id(source.reverse_segment_id.id))
+    } else {
+      None
+    },
+    target_forward: if target.forward_segment_id.enabled {
+      Some(partition.get_partition_id(target.forward_segment_id.id))
+    } else {
+      None
+    },
+    target_reverse: if target.reverse_segment_id.enabled {
+      Some(partition.get_partition_id(target.reverse_segment_id.id))
+    } else {
+      None
+    },
+  }
+}
+
+///|
 fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade] get_endpoint_query_level(
   facade : Facade,
   node : @base.NodeID,
   source : @engine_types.PhantomNode,
   target : @engine_types.PhantomNode,
+  endpoint_partitions~ : MLDQueryEndpointPartitions? = None,
 ) -> @base.LevelID {
   let partition = facade.get_multi_level_partition()
+  let node_partition = partition.get_partition_id(node)
+  let endpoints = match endpoint_partitions {
+    Some(endpoints) => endpoints
+    None => make_mld_query_endpoint_partitions(partition, source, target)
+  }
+  let source_forward = endpoints.source_forward
+  let source_reverse = endpoints.source_reverse
+  let target_forward = endpoints.target_forward
+  let target_reverse = endpoints.target_reverse
   let mut level = @base.INVALID_LEVEL_ID
-  if source.forward_segment_id.enabled && target.forward_segment_id.enabled {
+  if source_forward is Some(source_id) && target_forward is Some(target_id) {
     level = level.min(
-      partition.get_query_level(
-        source.forward_segment_id.id,
-        target.forward_segment_id.id,
-        node,
+      partition.get_query_level_from_partition_ids(
+        source_id, target_id, node_partition,
       ),
     )
   }
-  if source.forward_segment_id.enabled && target.reverse_segment_id.enabled {
+  if source_forward is Some(source_id) && target_reverse is Some(target_id) {
     level = level.min(
-      partition.get_query_level(
-        source.forward_segment_id.id,
-        target.reverse_segment_id.id,
-        node,
+      partition.get_query_level_from_partition_ids(
+        source_id, target_id, node_partition,
       ),
     )
   }
-  if source.reverse_segment_id.enabled && target.forward_segment_id.enabled {
+  if source_reverse is Some(source_id) && target_forward is Some(target_id) {
     level = level.min(
-      partition.get_query_level(
-        source.reverse_segment_id.id,
-        target.forward_segment_id.id,
-        node,
+      partition.get_query_level_from_partition_ids(
+        source_id, target_id, node_partition,
       ),
     )
   }
-  if source.reverse_segment_id.enabled && target.reverse_segment_id.enabled {
+  if source_reverse is Some(source_id) && target_reverse is Some(target_id) {
     level = level.min(
-      partition.get_query_level(
-        source.reverse_segment_id.id,
-        target.reverse_segment_id.id,
-        node,
+      partition.get_query_level_from_partition_ids(
+        source_id, target_id, node_partition,
       ),
     )
   }
@@ -93,23 +133,24 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade, P : TableProbe] lowest_di
   stop_at_zero~ : Bool,
 ) -> @base.LevelID {
   let partition = facade.get_multi_level_partition()
+  let node_partition = partition.get_partition_id(node)
   let mut level = @base.INVALID_LEVEL_ID
   for phantom in phantoms {
     if phantom.forward_segment_id.enabled {
       probe.count(LinearEndpoint)
       level = level.min(
-        partition.get_highest_different_level(
-          phantom.forward_segment_id.id,
-          node,
+        partition.get_highest_different_level_from_partition_ids(
+          partition.get_partition_id(phantom.forward_segment_id.id),
+          node_partition,
         ),
       )
     }
     if phantom.reverse_segment_id.enabled {
       probe.count(LinearEndpoint)
       level = level.min(
-        partition.get_highest_different_level(
-          phantom.reverse_segment_id.id,
-          node,
+        partition.get_highest_different_level_from_partition_ids(
+          partition.get_partition_id(phantom.reverse_segment_id.id),
+          node_partition,
         ),
       )
     }
@@ -126,10 +167,17 @@ fn[Facade : @engine_datafacade.MLDAlgorithmDataFacade, P : TableProbe] get_node_
   node : @base.NodeID,
   query : MLDQuery,
   probe : P,
+  endpoint_partitions~ : MLDQueryEndpointPartitions? = None,
 ) -> @base.LevelID {
   match query {
     Endpoints({ source_phantom, target_phantom, }) =>
-      get_endpoint_query_level(facade, node, source_phantom, target_phantom)
+      get_endpoint_query_level(
+        facade,
+        node,
+        source_phantom,
+        target_phantom,
+        endpoint_partitions~,
+      )
     CandidatesToTarget({ source_phantoms, target_phantom, }) => {
       let mut level = @base.INVALID_LEVEL_ID
       for source in source_phantoms {
@@ -402,6 +450,7 @@ fn[
   data : Data,
   query : MLDQuery,
   direction~ : Bool,
+  endpoint_partitions~ : MLDQueryEndpointPartitions? = None,
 ) -> Unit {
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
@@ -412,43 +461,34 @@ fn[
   let metric = @engine_datafacade.MLDAlgorithmDataFacade::get_cell_metric(
     facade,
   )
-  let level = get_node_query_level(facade, node, query, ())
+  let level = get_node_query_level(
+    facade,
+    node,
+    query,
+    (),
+    endpoint_partitions~,
+  )
   let distance = MLDHeapData::distance(data)
 
   if level >= 1 && !MLDHeapData::from_clique_arc(data) {
-    let cell = cells.get_cell(metric, level, partition.get_cell(level, node))
-    let boundary = if direction == FORWARD_DIRECTION {
-      cell.get_destination_nodes()
+    let row = if direction == FORWARD_DIRECTION {
+      cells.get_out_row(metric, level, partition.get_cell(level, node), node)
     } else {
-      cell.get_source_nodes()
+      cells.get_in_row(metric, level, partition.get_cell(level, node), node)
     }
-    let weights = if direction == FORWARD_DIRECTION {
-      cell.get_out_weight(node)
-    } else {
-      cell.get_in_weight(node)
-    }
-    let distances = match distance {
-      None => None
-      Some(_) =>
-        Some(
-          if direction == FORWARD_DIRECTION {
-            cell.get_out_distance(node)
-          } else {
-            cell.get_in_distance(node)
-          },
-        )
-    }
-    for i in 0..<weights.length() {
+    @base.assertion(row.metrics_are_consistent(), "Mismatched shortcut metrics")
+    let boundary = row.nodes()
+    for i in 0..<row.length() {
       let to = boundary[i]
-      let shortcut_weight = weights[i].value()
+      let shortcut_weight = row.weight(i).value()
       if shortcut_weight != @base.invalid_edge_weight.value() && node != to {
         let to_weight = weight + shortcut_weight
         let slot = heap.index_if_was_inserted(to)
         if !can_relax_mld(heap, slot, to_weight) {
           continue
         }
-        let to_distance = if distance is Some(base) && distances is Some(values) {
-          base.value() + values[i].value()
+        let to_distance = if distance is Some(base) {
+          base.value() + row.distance(i).value()
         } else {
           0.0F
         }
@@ -608,6 +648,7 @@ fn[
   force_step_nodes : ArrayView[@base.NodeID],
   query : MLDQuery,
   direction~ : Bool,
+  endpoint_partitions~ : MLDQueryEndpointPartitions? = None,
 ) -> Unit {
   let slot = heap.delete_min_index()
   let node = heap.node_at(slot)
@@ -625,7 +666,16 @@ fn[
       meeting.weight = weight
     }
   }
-  relax_mld_node(facade, heap, node, node_weight, data, query, direction~)
+  relax_mld_node(
+    facade,
+    heap,
+    node,
+    node_weight,
+    data,
+    query,
+    direction~,
+    endpoint_partitions~,
+  )
 }
 
 ///|
@@ -650,6 +700,17 @@ pub fn[
   }
   let mut forward_min = forward_heap.min_key().value()
   let mut reverse_min = reverse_heap.min_key().value()
+  let endpoint_partitions = match query {
+    Endpoints({ source_phantom, target_phantom, }) =>
+      Some(
+        make_mld_query_endpoint_partitions(
+          facade.get_multi_level_partition(),
+          source_phantom,
+          target_phantom,
+        ),
+      )
+    _ => None
+  }
   // Keep the last minimum for a direction whose heap becomes empty.
   while (!forward_heap.empty() || !reverse_heap.empty()) &&
         forward_min + reverse_min < meeting.weight {
@@ -662,6 +723,7 @@ pub fn[
         force_step_nodes,
         query,
         direction=FORWARD_DIRECTION,
+        endpoint_partitions~,
       )
       if !forward_heap.empty() {
         forward_min = forward_heap.min_key().value()
@@ -676,6 +738,7 @@ pub fn[
         force_step_nodes,
         query,
         direction=REVERSE_DIRECTION,
+        endpoint_partitions~,
       )
       if !reverse_heap.empty() {
         reverse_min = reverse_heap.min_key().value()
