@@ -102,10 +102,89 @@ fn render_number(output : &Logger, value : Double) -> Unit {
 
 ///|
 fn format_general_10(value : Double) -> String {
-  let (rounded, exponent) = round_significant_10(value.abs())
-  let digits = rounded.to_string()
-  let digits = trim_trailing_zeroes(digits)
-  let sign = if value < 0.0 { "-" } else { "" }
+  match format_shortest_general_10(value) {
+    Some(shortest) => return shortest
+    None => ()
+  }
+  format_general_10_exact(value)
+}
+
+///|
+/// A shortest round-trip decimal with at most ten significant digits is
+/// already the correctly rounded ten-digit representation.  Reusing it avoids
+/// constructing the arbitrary-precision quotient for the common case.
+fn format_shortest_general_10(value : Double) -> String? {
+  // Subnormal values do not have the normal relative ulp bound.  Their
+  // shortest decimal can be too short for a correctly rounded ten-digit form.
+  let exponent_bits = (value.abs().reinterpret_as_uint64() >> 52) & 0x7ffUL
+  if exponent_bits == 0UL {
+    return None
+  }
+  let text = value.to_string()
+  let mut start = 0
+  let negative = text.length() > 0 && text[0] == '-'
+  if negative {
+    start = 1
+  }
+  let mut exponent = 0
+  let mut exponent_at = text.length()
+  for index = start; index < text.length(); index = index + 1 {
+    if text[index] == 'e' || text[index] == 'E' {
+      exponent_at = index
+      break
+    }
+  }
+  if exponent_at < text.length() {
+    let mut index = exponent_at + 1
+    let mut sign = 1
+    if text[index] == '-' {
+      sign = -1
+      index += 1
+    } else if text[index] == '+' {
+      index += 1
+    }
+    while index < text.length() {
+      exponent = exponent * 10 + (text[index].to_int() - '0'.to_int())
+      index += 1
+    }
+    exponent *= sign
+  }
+  let mantissa_end = exponent_at
+  let mut decimal_point = mantissa_end - start
+  let mut digits = ""
+  for index = start; index < mantissa_end; index = index + 1 {
+    if text[index] == '.' {
+      decimal_point = index - start
+    } else {
+      digits += text[index:index + 1].to_owned()
+    }
+  }
+  let mut first = 0
+  while first < digits.length() && digits[first] == '0' {
+    first += 1
+  }
+  if first == digits.length() {
+    return Some("0")
+  }
+  let mut last = digits.length()
+  while last > first && digits[last - 1] == '0' {
+    last -= 1
+  }
+  let significant = digits[first:last].to_owned()
+  if significant.length() > 10 {
+    return None
+  }
+  let decimal_exponent = decimal_point + exponent - first - 1
+  let sign = if negative { "-" } else { "" }
+  Some(format_decimal_digits(sign, significant, decimal_exponent))
+}
+
+///|
+fn format_decimal_digits(
+  sign : String,
+  digits : String,
+  exponent : Int32,
+) -> String {
   if exponent < -4 || exponent >= 10 {
     let mantissa = if digits.length() == 1 {
       digits
@@ -130,6 +209,15 @@ fn format_general_10(value : Double) -> String {
       sign + digits[:point].to_owned() + "." + digits[point:].to_owned()
     }
   }
+}
+
+///|
+fn format_general_10_exact(value : Double) -> String {
+  let (rounded, exponent) = round_significant_10(value.abs())
+  let digits = rounded.to_string()
+  let digits = trim_trailing_zeroes(digits)
+  let sign = if value < 0.0 { "-" } else { "" }
+  format_decimal_digits(sign, digits, exponent)
 }
 
 ///|

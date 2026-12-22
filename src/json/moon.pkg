@@ -7,3 +7,8 @@ import {
   "moonbitlang/core/float",
   "moonbitlang/core/math",
 }
+
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/sys",
+} for "wbtest"
