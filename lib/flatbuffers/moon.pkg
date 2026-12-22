@@ -2,6 +2,11 @@ import {
   "moonbitlang/core/encoding/utf8",
 }
 
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/sys",
+} for "wbtest"
+
 rule(
   name: "embed-fixture",
   command: "sh -c 'moon tool embed -i $1 -o $2 --name flatbuffer_fixture --text && sed -i \"1i// MoonRoute infrastructure, no OSRM source.\" $2' -- $input $output",

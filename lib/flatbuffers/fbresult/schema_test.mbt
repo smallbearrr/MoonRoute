@@ -3,6 +3,16 @@
 ///|
 test "all schema builders and nested route fields" {
   let builder = @flatbuffers.Builder::new(initial_size=128)
+  let compact = @flatbuffers.Builder::new_compact(initial_size=1)
+  let expected = build_and_check_schema(builder)
+  assert_eq(build_and_check_schema(compact), expected)
+  assert_eq(compact.data.length(), 0)
+  compact.reset()
+  assert_eq(build_and_check_schema(compact), expected)
+}
+
+///|
+fn build_and_check_schema(builder : @flatbuffers.Builder) -> Bytes raise {
   let label = builder.create_string("avenue")
   let polyline = builder.create_string("_p~iF~ps|U_ulLnnqC")
   let strings = builder.create_vector_offsets([label])
@@ -161,7 +171,8 @@ test "all schema builders and nested route fields" {
   let result = result_builder.finish()
   finish_fbresult(builder, result)
 
-  let root = @flatbuffers.root_table(builder.finished_bytes()[:])
+  let snapshot = builder.finished_bytes()
+  let root = @flatbuffers.root_table(snapshot[:])
   assert_false(root.get_bool(0, false))
   assert_true(root.get_bool(0, true))
   assert_eq(root.get_table(1).unwrap().get_string(0), Some("avenue"))
@@ -286,6 +297,7 @@ test "all schema builders and nested route fields" {
   )
   assert_eq(waypoint_read.get_u32(6, 0U), 1U)
   assert_eq(waypoint_read.get_u32(7, 0U), 3U)
+  snapshot
 }
 
 ///|
