@@ -76,14 +76,14 @@ fn bind_object(state : @lua.State) -> @lua.UserType[&@osmium.OsmObject] {
     [@lua.ToLua::to_lua(item_type_number(obj.item_type()))]
   })
   object.method0("version", obj => [Integer(obj.version().to_int64())])
-  object.method2("get_value_by_key", (obj, key_value, default_value) => {
+  object.method2_unobserved("get_value_by_key", (obj, key_value, default_value) => {
     let key : String = @lua.from_lua_argument("get_value_by_key", 1, key_value)
     let tag = obj.tags().get_value_by_key(key)
     let value = match tag {
       Some(_) => tag
       None => @lua.from_lua_argument("get_value_by_key", 2, default_value)
     }
-    [@lua.ToLua::to_lua(if value == Some("") { None } else { value })]
+    @lua.ToLua::to_lua(if value == Some("") { None } else { value })
   })
   object.method1("has_key", (obj, key_value) => {
     let key : String = @lua.from_lua_argument("has_key", 1, key_value)
@@ -132,13 +132,13 @@ fn LuaScriptingContext::bind_objects(
   node_ref.method("location", (x, _) => [location.wrap(x.location)])
 
   let node : @lua.UserType[@osmium.Node] = @lua.UserType::new(state, "Node")
-  node.base(object, x => x)
+  node.base_unobserved(object, x => x)
   node.method("location", (x, _) => [location.wrap(x.location)])
   node.method("get_location_tag", (x, args) => {
     [self.location_tag(x.location, args.string(1))]
   })
   let way : @lua.UserType[@osmium.Way] = @lua.UserType::new(state, "Way")
-  way.base(object, x => x)
+  way.base_unobserved(object, x => x)
   way.method("size", (x, _) => [@lua.ToLua::to_lua(x.nodes.length())])
   way.method("is_closed", (x, _) => [Boolean(x.is_closed())])
   way.method("get_nodes", (x, _) => {
@@ -183,7 +183,7 @@ fn LuaScriptingContext::bind_objects(
   let relation : @lua.UserType[@osmium.Relation] = @lua.UserType::new(
     state, "Relation",
   )
-  relation.base(object, x => x)
+  relation.base_unobserved(object, x => x)
   relation.method("get_role", (x, args) => {
     [
       @lua.ToLua::to_lua(

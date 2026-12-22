@@ -89,7 +89,19 @@ fn State::read_bound(
   if depth >= self.max_call_depth {
     raise self.failure("stack overflow")
   }
-  match binding.lookup(key) {
+  self.finish_bound_read(binding.lookup(key), name, target, key, depth)
+}
+
+///|
+fn State::finish_bound_read(
+  self : State,
+  read : UserdataRead,
+  name : String,
+  target : Value,
+  key : Value,
+  depth : Int32,
+) -> RuntimeValue raise LuaError {
+  match read {
     Immediate(value) => RuntimeValue::from_value(value)
     Callback(get) => {
       self.push_host_frame(Some(name + ".__index"), false, [target, key])
@@ -524,6 +536,18 @@ fn exact_integer(number : Double) -> Int64? {
     Some(number.to_int64())
   } else {
     None
+  }
+}
+
+///|
+fn integer_equal_float(integer : Int64, number : Double) -> Bool {
+  if number >= -9223372036854775808.0 && number < 9223372036854775808.0 {
+    let truncated = number.to_int64()
+    // Round-trip the truncated float, never the original integer. Above
+    // 2^53, rounding the original integer could hide a difference.
+    integer == truncated && truncated.to_double() == number
+  } else {
+    false
   }
 }
 

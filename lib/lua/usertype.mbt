@@ -24,6 +24,7 @@ priv struct BaseLink[T] {
   install : (Table, () -> T) -> Unit
   includes : (Value) -> Bool
   extract : (T, Value) -> Bool
+  permits_unobserved : (Value) -> Bool
 }
 
 ///|
@@ -176,6 +177,48 @@ pub fn[T] UserType::method2(
 }
 
 ///|
+/// Register a method with two raw arguments and one result. The callback
+/// must neither reenter Lua nor observe its state or perform other observable
+/// effects. Errors must be independent of the VM stack. Ordinary calls still
+/// use the regular framed method and preserve all supplied arguments.
+pub fn[T] UserType::method2_unobserved(
+  self : UserType[T],
+  name : String,
+  f : (T, Value, Value) -> Value raise LuaError,
+) -> Unit {
+  let extractor = self.binding.extractor
+  let ordinary = fn(vm, values) raise LuaError {
+    let obj = read_method_receiver(extractor, name, vm, values)
+    [
+      f(
+        obj,
+        values.get(1).unwrap_or(Value::Nil),
+        values.get(2).unwrap_or(Value::Nil),
+      ),
+    ]
+  }
+  let single = fn(
+    binding : &@vm.UserdataBinding,
+    first,
+    second,
+  ) raise LuaError {
+    if !binding.extract_unobserved(extractor.key) {
+      return None
+    }
+    let obj = extractor.extracted
+    extractor.extracted = None
+    match obj {
+      Some(obj) => Some(f(obj, first, second))
+      None => None
+    }
+  }
+  let callable = Value::native_bound_single(
+    name, ordinary, binding_owner, single,
+  )
+  self.binding.members.set(name_bytes(name), Method(callable))
+}
+
+///|
 fn[T] read_method_receiver(
   extractor : Extractor[T],
   name : String,
@@ -259,6 +302,27 @@ pub fn[T, P] UserType::base(
   parent : UserType[P],
   as_parent : (T) -> P,
 ) -> Unit raise LuaError {
+  self.add_base(parent, as_parent, false)
+}
+
+///|
+/// Register a base projection that neither reenters Lua nor observes its
+/// state or performs other observable effects.
+pub fn[T, P] UserType::base_unobserved(
+  self : UserType[T],
+  parent : UserType[P],
+  as_parent : (T) -> P,
+) -> Unit raise LuaError {
+  self.add_base(parent, as_parent, true)
+}
+
+///|
+fn[T, P] UserType::add_base(
+  self : UserType[T],
+  parent : UserType[P],
+  as_parent : (T) -> P,
+  unobserved : Bool,
+) -> Unit raise LuaError {
   let base = parent.binding
   if base.includes(self.binding.extractor.key) {
     raise binding_error("inheritance cycle for \{self.name}")
@@ -283,6 +347,7 @@ pub fn[T, P] UserType::base(
     },
     includes: key => base.includes(key),
     extract: (obj, key) => base.extract(as_parent(obj), key),
+    permits_unobserved: key => unobserved && base.permits_unobserved(key),
   })
 }
 
@@ -345,6 +410,20 @@ fn[T] Binding::extract(self : Binding[T], obj : T, key : Value) -> Bool {
   for base in self.bases {
     if (base.includes)(key) {
       return (base.extract)(obj, key)
+    }
+  }
+  false
+}
+
+///|
+fn[T] Binding::permits_unobserved(self : Binding[T], key : Value) -> Bool {
+  if self.extractor.key.raw_equal(key) {
+    return true
+  }
+  // Check the first matching path before any projection runs.
+  for base in self.bases {
+    if (base.includes)(key) {
+      return (base.permits_unobserved)(key)
     }
   }
   false
@@ -509,6 +588,14 @@ impl[T] @vm.UserdataBinding for BoundObject[T] with fn accepts(self, key) {
 ///|
 impl[T] @vm.UserdataBinding for BoundObject[T] with fn extract(self, key) {
   self.binding.extract(self.obj, key)
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn extract_unobserved(
+  self,
+  key,
+) {
+  self.binding.permits_unobserved(key) && self.binding.extract(self.obj, key)
 }
 
 ///|

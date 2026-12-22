@@ -871,8 +871,104 @@ fn State::eval_call_operand(
   frame : Frame,
   expression : @syntax.Expr,
 ) -> RuntimeValue raise LuaError {
+  if expression
+    is @syntax.Expr::MethodCall(object, name, key, expressions, line) {
+    let receiver = self.eval_method_receiver(frame, object, line)
+    if receiver is Userdata(data) && data.active_binding() is Some(binding) {
+      let depth = self.calls.length()
+      if depth >= self.max_call_depth {
+        raise self.failure("stack overflow")
+      }
+      let arg_key = Value::bytes(key)
+      let read = binding.lookup(arg_key)
+      if read
+        is Immediate(
+          Function(Native({ bound_single: Some(single), .. })) as target,
+        ) &&
+        data.binding(single.owner) is Some(_) &&
+        expressions.length() <= 2 &&
+        (
+          expressions.length() == 0 ||
+          !expands_in_list(expressions[expressions.length() - 1])
+        ) {
+        return self.eval_bound_single(
+          frame, receiver, data, target, single, expressions, name, line,
+        )
+      }
+      let target = self
+        .finish_bound_read(read, data.type_name, receiver, arg_key, depth)
+        .to_value()
+      return self.invoke_first(
+        self.prepare_method_arguments(
+          frame, receiver, target, expressions, line, name,
+        ),
+      )
+    }
+    let target = self.resolve_method(frame, object, receiver, key)
+    return self.invoke_first(
+      self.prepare_method_arguments(
+        frame, receiver, target, expressions, line, name,
+      ),
+    )
+  }
   let request = self.prepare_call(frame, expression)
   self.invoke_first(request)
+}
+
+///|
+fn State::eval_bound_single(
+  self : State,
+  frame : Frame,
+  receiver : Value,
+  data : Userdata,
+  target : Value,
+  single : BoundSingle,
+  expressions : Array[@syntax.Expr],
+  name : String,
+  line : Int32,
+) -> RuntimeValue raise LuaError {
+  let count = expressions.length()
+  let first = if count > 0 { self.eval_one(frame, expressions[0]) } else { Nil }
+  let second = if count == 2 {
+    self.eval_one(frame, expressions[1])
+  } else {
+    Nil
+  }
+  frame.call.line = line
+  if self.calls.length() >= self.max_call_depth {
+    raise self.failure("stack overflow")
+  }
+  // Arguments may materialize or replace the metatable after lookup.
+  if data.binding(single.owner) is Some(binding) {
+    let result = (single.call)(binding, first, second) catch {
+      LuaError(value, trace) =>
+        raise LuaError(
+          value,
+          if trace == "" {
+            self.traceback(host=name)
+          } else {
+            trace
+          },
+        )
+    }
+    if result is Some(value) {
+      return RuntimeValue::from_value(value)
+    }
+  }
+  let arguments = if count == 0 {
+    [receiver]
+  } else if count == 1 {
+    [receiver, first]
+  } else {
+    [receiver, first, second]
+  }
+  self.invoke_first({
+    target,
+    arguments,
+    runtime_arguments: None,
+    inline_arguments: None,
+    site: MethodCall(name),
+  })
 }
 
 ///|
@@ -929,48 +1025,78 @@ fn State::prepare_call(
       )
     }
     @syntax.Expr::MethodCall(object, name, key, expressions, line) => {
-      let receiver = match object {
-        @syntax.Expr::Var(Local(slot), _) => frame.read(slot)
-        _ => self.eval_one(frame, object)
-      }
-      frame.call.line = line
-      let target = if receiver is String(_) && self.string_metatable is None {
-        Nil
-      } else {
-        self
-        .index_bytes_operand(
-          receiver,
-          key,
-          origin=frame.closure,
-          expression=object,
-        )
-        .to_value()
-      }
-      // A single literal never expands. Resolve the method anew before
-      // choosing the native argument layout, including after __index calls.
-      if target is Function(Native(_)) &&
-        expressions.length() == 1 &&
-        expressions[0] is @syntax.Expr::String(bytes, _) {
-        frame.call.line = line
-        return {
-          target,
-          arguments: [receiver, String(bytes)],
-          runtime_arguments: None,
-          inline_arguments: None,
-          site: MethodCall(name),
-        }
-      }
-      self.prepare_arguments(
-        frame,
-        target,
-        expressions,
-        line,
-        MethodCall(name),
-        Some(receiver),
+      let receiver = self.eval_method_receiver(frame, object, line)
+      let target = self.resolve_method(frame, object, receiver, key)
+      self.prepare_method_arguments(
+        frame, receiver, target, expressions, line, name,
       )
     }
     _ => raise self.failure("invalid call expression")
   }
+}
+
+///|
+fn State::eval_method_receiver(
+  self : State,
+  frame : Frame,
+  object : @syntax.Expr,
+  line : Int32,
+) -> Value raise LuaError {
+  let receiver = match object {
+    @syntax.Expr::Var(Local(slot), _) => frame.read(slot)
+    _ => self.eval_one(frame, object)
+  }
+  frame.call.line = line
+  receiver
+}
+
+///|
+fn State::resolve_method(
+  self : State,
+  frame : Frame,
+  object : @syntax.Expr,
+  receiver : Value,
+  key : Bytes,
+) -> Value raise LuaError {
+  if receiver is String(_) && self.string_metatable is None {
+    Nil
+  } else {
+    self
+    .index_bytes_operand(receiver, key, origin=frame.closure, expression=object)
+    .to_value()
+  }
+}
+
+///|
+fn State::prepare_method_arguments(
+  self : State,
+  frame : Frame,
+  receiver : Value,
+  target : Value,
+  expressions : Array[@syntax.Expr],
+  line : Int32,
+  name : String,
+) -> Invocation raise LuaError {
+  if target is Function(Native(_)) &&
+    expressions.length() == 1 &&
+    expressions[0] is @syntax.Expr::String(bytes, _) {
+    frame.call.line = line
+    return {
+      target,
+      arguments: [receiver, String(bytes)],
+      runtime_arguments: None,
+      inline_arguments: None,
+      site: MethodCall(name),
+    }
+  }
+  self.prepare_arguments(
+    frame,
+    target,
+    expressions,
+    line,
+    MethodCall(name),
+    Some(receiver),
+  )
 }
 
 ///|
@@ -1158,6 +1284,9 @@ fn State::eval_one(
           .eval_binary_arithmetic(frame, arith, left, right, line)
           .to_value()
       }
+      if is_comparison(op) {
+        return self.eval_comparison(frame, op, left, right, line)
+      }
       let lhs = self.eval_one(frame, left)
       if op is @syntax.BinaryOp::And && !truthy(lhs) {
         return lhs
@@ -1177,13 +1306,7 @@ fn State::eval_one(
             left_expr=left,
             right_expr=right,
           )
-        @syntax.BinaryOp::Equal => Value::bool(self.equals(lhs, rhs))
-        @syntax.BinaryOp::NotEqual => Value::bool(!self.equals(lhs, rhs))
-        @syntax.BinaryOp::Less => Value::bool(self.less_than(lhs, rhs))
-        @syntax.BinaryOp::LessEqual => Value::bool(self.less_equal(lhs, rhs))
-        @syntax.BinaryOp::Greater => Value::bool(self.less_than(rhs, lhs))
-        @syntax.BinaryOp::GreaterEqual => Value::bool(self.less_equal(rhs, lhs))
-        _ => abort("arithmetic expression handled above")
+        _ => abort("arithmetic and comparisons handled above")
       }
     }
     @syntax.Expr::Index(object, String(key, _), line) =>
@@ -1199,6 +1322,78 @@ fn State::eval_one(
       self.eval_call_operand(frame, expression).to_value()
     @syntax.Expr::Function(proto, _) => frame.make_closure(proto)
   }
+}
+
+///|
+fn is_comparison(op : @syntax.BinaryOp) -> Bool {
+  op is (Equal | NotEqual | Less | LessEqual | Greater | GreaterEqual)
+}
+
+///|
+fn State::eval_comparison(
+  self : State,
+  frame : Frame,
+  op : @syntax.BinaryOp,
+  left : @syntax.Expr,
+  right : @syntax.Expr,
+  line : Int32,
+) -> Value raise LuaError {
+  let lhs = self.eval_operand(frame, left)
+  let rhs = self.eval_operand(frame, right)
+  frame.call.line = line
+  let (a, b) = if op is (Greater | GreaterEqual) {
+    (rhs, lhs)
+  } else {
+    (lhs, rhs)
+  }
+  let equality = op is (Equal | NotEqual)
+  let inclusive = op is (LessEqual | GreaterEqual)
+  let result = match (a.kind, b.kind) {
+    (IntOperand, IntOperand) =>
+      if equality {
+        a.bits == b.bits
+      } else if inclusive {
+        a.bits <= b.bits
+      } else {
+        a.bits < b.bits
+      }
+    (FloatOperand, FloatOperand) => {
+      let x = a.bits.reinterpret_as_double()
+      let y = b.bits.reinterpret_as_double()
+      if equality {
+        x == y
+      } else if inclusive {
+        x <= y
+      } else {
+        x < y
+      }
+    }
+    (IntOperand, FloatOperand) => {
+      let y = b.bits.reinterpret_as_double()
+      if equality {
+        integer_equal_float(a.bits, y)
+      } else {
+        integer_less_float(a.bits, y) ||
+        (inclusive && integer_equal_float(a.bits, y))
+      }
+    }
+    (FloatOperand, IntOperand) => {
+      let x = a.bits.reinterpret_as_double()
+      if equality {
+        integer_equal_float(b.bits, x)
+      } else {
+        float_less_integer(x, b.bits) ||
+        (inclusive && integer_equal_float(b.bits, x))
+      }
+    }
+    _ =>
+      if equality {
+        self.equals(a.to_value(), b.to_value())
+      } else {
+        self.order(a.to_value(), b.to_value(), inclusive)
+      }
+  }
+  Value::bool(if op is NotEqual { !result } else { result })
 }
 
 ///|

@@ -203,6 +203,7 @@ pub fn Value::bytes(Bytes) -> Self
 pub fn Value::float(Double) -> Self
 pub fn Value::int(Int64) -> Self
 pub fn Value::native(String, (State, Array[Self]) -> Array[Self] raise LuaError) -> Self
+pub fn Value::native_bound_single(String, (State, Array[Self]) -> Array[Self] raise LuaError, Table, (&UserdataBinding, Self, Self) -> Self? raise LuaError) -> Self
 pub fn Value::native_reusable(String, (State, Array[Self]) -> Array[Self] raise LuaError) -> Self
 pub fn Value::nil() -> Self
 pub fn Value::raw_equal(Self, Self) -> Bool
@@ -220,4 +221,5 @@ pub(open) trait UserdataBinding {
   fn write(Self, Value, Value) -> Unit raise LuaError
   fn accepts(Self, Value) -> Bool
   fn extract(Self, Value) -> Bool
+  fn extract_unobserved(Self, Value) -> Bool = _
 }
