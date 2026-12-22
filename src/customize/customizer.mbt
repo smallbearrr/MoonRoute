@@ -113,7 +113,11 @@ fn load_and_update_edge_expanded_graph(
   )
   log_stage("read and update .osrm.ebg and .osrm.enw", reading_timer)
   let preparation_timer = @bench.monotonic_clock_start()
-  let tidied = prepare_customizer_edges(edges[:], split=true)
+  let tidied = prepare_customizer_edges(
+    edges[:],
+    split=true,
+    node_count=Some(node_count),
+  )
   log_stage("split and sort directed edges", preparation_timer)
   let graph_timer = @bench.monotonic_clock_start()
   let graph = build_customization_graph(partition, node_count, tidied[:])
