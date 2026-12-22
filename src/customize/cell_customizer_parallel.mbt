@@ -207,7 +207,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_with_workers(
   let results : CellResultBuffers = { blocks, entries_per_block, }
   let node_count = graph.number_of_nodes()
   let okay = @sys.spmd_run(workers, (worker, barrier) => {
-    let heap : CellHeap[Int32] = @ds.QueryHeap::new(node_count)
+    let heap = CellQueue::new(node_count)
     let destination_stamps = DestinationStamps::new(node_count)
     for index, plan in plans {
       if plan.entries == 0 {
@@ -293,7 +293,7 @@ fn[Graph : CellGraph] CellCustomizer::customize_all_sequential(
   cells : @mld_data.CellStorage,
   filtered_metrics : ArrayView[FilteredCellMetric],
 ) -> Unit {
-  let heap : CellHeap[Int32] = @ds.QueryHeap::new(graph.number_of_nodes())
+  let heap = CellQueue::new(graph.number_of_nodes())
   let stamps = DestinationStamps::new(graph.number_of_nodes())
   let node_cells_by_level = Array::makei(
     self.partition.get_number_of_levels().to_int() - 1,
