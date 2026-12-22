@@ -101,6 +101,7 @@ pub fn ContiguousInternalMemoryDataFacadeBase::get_continue_straight_default(Sel
 pub fn ContiguousInternalMemoryDataFacadeBase::get_coordinate_of_node(Self, UInt32) -> @geo.Coordinate
 pub fn ContiguousInternalMemoryDataFacadeBase::get_datasource_name(Self, Byte) -> String
 pub fn ContiguousInternalMemoryDataFacadeBase::get_destinations_for_id(Self, UInt32) -> String raise @base.DisabledDatasetException
+pub fn ContiguousInternalMemoryDataFacadeBase::get_directional_segment_view(Self, UInt32, Bool) -> @model.DirectionalSegmentView?
 pub fn ContiguousInternalMemoryDataFacadeBase::get_duration_penalty_for_edge_id(Self, UInt32) -> @base.Alias[Int16, @base.TurnPenaltyTag]
 pub fn ContiguousInternalMemoryDataFacadeBase::get_edges_in_box(Self, @geo.Coordinate, @geo.Coordinate) -> Array[@model.EdgeBasedNodeSegment]
 pub fn ContiguousInternalMemoryDataFacadeBase::get_entry_class(Self, UInt32) -> @model.EntryClass raise @base.DisabledDatasetException
@@ -272,6 +273,7 @@ pub(open) trait BaseDataFacade {
   fn get_uncompressed_reverse_durations(Self, UInt32) -> @model.SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
   fn get_uncompressed_forward_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
   fn get_uncompressed_reverse_datasources(Self, UInt32) -> @model.SegmentRange[Byte]
+  fn get_directional_segment_view(Self, UInt32, Bool) -> @model.DirectionalSegmentView? = _
   fn get_datasource_name(Self, Byte) -> String
   fn get_turn_instruction_for_edge_id(Self, UInt32) -> @model.TurnInstruction raise @base.DisabledDatasetException
   fn get_travel_mode(Self, UInt32) -> Byte

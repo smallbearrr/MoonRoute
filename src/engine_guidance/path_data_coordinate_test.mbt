@@ -16,11 +16,15 @@ let elsewhere : @geo.Coordinate = @geo.Coordinate::new(
 priv struct CoordinateTestFacade {
   segments : @model.SegmentDataContainer
   has_turn : Bool
+  coordinate_lookups : @ref.Ref[Int32]
+  coordinate_lookup_nodes : @ref.Ref[@base.NodeID]
+  coordinate_lookup_result : @geo.Coordinate
 }
 
 ///|
 fn CoordinateTestFacade::new(
   has_turn~ : Bool = false,
+  lookup_coordinate~ : @geo.Coordinate = origin,
 ) -> CoordinateTestFacade raise {
   let weights = @ds.PackedVector::new(width=@base.SEGMENT_WEIGHT_BITS)
   let durations = @ds.PackedVector::new(width=@base.SEGMENT_DURATION_BITS)
@@ -35,7 +39,13 @@ fn CoordinateTestFacade::new(
     [0, 0, 0, 0, 0, 0, 0, 0, 0],
     [],
   )
-  { segments, has_turn, }
+  {
+    segments,
+    has_turn,
+    coordinate_lookups: @ref.Ref(0),
+    coordinate_lookup_nodes: @ref.Ref(0U),
+    coordinate_lookup_result: lookup_coordinate,
+  }
 }
 
 ///|
@@ -76,10 +86,12 @@ impl @engine_types.CoordinateLookup for CoordinateTestFacade with fn get_coordin
 
 ///|
 impl @datafacade.BaseDataFacade for CoordinateTestFacade with fn get_coordinate_of_node(
-  _,
-  _,
+  self,
+  node,
 ) {
-  origin
+  self.coordinate_lookups.val += 1
+  self.coordinate_lookup_nodes.val = node
+  self.coordinate_lookup_result
 }
 
 ///|
@@ -500,6 +512,46 @@ test "unit_tests/engine/path_data_coordinate.cpp::path_data_coordinate/a_coordin
   let coordinate = @engine_types.coordinate_of(facade, point)
   assert_eq(coordinate.lon, elsewhere.lon)
   assert_eq(coordinate.lat, elsewhere.lat)
+}
+
+///|
+test "assembleGeometry uses the cached coordinate before facade lookup" {
+  let facade = CoordinateTestFacade::new()
+  let source = endpoint(origin)
+  let target = endpoint(origin)
+  let cached = at_node(1)
+  cached.coordinate = elsewhere
+  let facade_ref : &@datafacade.BaseDataFacade = facade
+  let cached_geometry = @engine_guidance.assembleGeometry(
+    facade_ref,
+    [cached][:],
+    source,
+    target,
+    false,
+    false,
+  )
+  assert_eq(facade.coordinate_lookups.val, 0)
+  assert_eq(cached_geometry.locations[1], elsewhere)
+
+  let uncached = at_node(1)
+  let facade_coordinate = @geo.Coordinate::new(
+    @geo.FixedLongitude(3000),
+    @geo.FixedLatitude(4000),
+  )
+  let fallback_facade : CoordinateTestFacade = CoordinateTestFacade::new(
+    lookup_coordinate=facade_coordinate,
+  )
+  let fallback_geometry = @engine_guidance.assembleGeometry(
+    fallback_facade,
+    [uncached][:],
+    source,
+    target,
+    false,
+    false,
+  )
+  assert_eq(fallback_facade.coordinate_lookups.val, 1)
+  assert_eq(fallback_facade.coordinate_lookup_nodes.val, 1U)
+  assert_eq(fallback_geometry.locations[1], facade_coordinate)
 }
 
 ///|

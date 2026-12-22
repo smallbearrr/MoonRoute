@@ -399,11 +399,14 @@ pub fn[Data : ManyToManyRouteHeapData] insert_target_in_heap(
 }
 
 ///|
-priv struct PathGeometry {
-  nodes : @model.SegmentRange[@base.NodeID]
-  weights : @model.SegmentRange[@base.SegmentWeight]
-  durations : @model.SegmentRange[@base.SegmentDuration]
-  datasources : @model.SegmentRange[@base.DatasourceID]
+priv enum PathGeometry {
+  Ranges(
+    @model.SegmentRange[@base.NodeID],
+    @model.SegmentRange[@base.SegmentWeight],
+    @model.SegmentRange[@base.SegmentDuration],
+    @model.SegmentRange[@base.DatasourceID],
+  )
+  Direct(@model.DirectionalSegmentView)
 }
 
 ///|
@@ -412,20 +415,56 @@ fn[Facade : @engine_datafacade.BaseDataFacade] read_path_geometry(
   geometry : @base.GeometryID,
 ) -> PathGeometry {
   let id = geometry.id
+  match facade.get_directional_segment_view(id, !geometry.forward) {
+    Some(view) => return PathGeometry::Direct(view)
+    None => ()
+  }
   if geometry.forward {
-    {
-      nodes: facade.get_uncompressed_forward_geometry(id),
-      weights: facade.get_uncompressed_forward_weights(id),
-      durations: facade.get_uncompressed_forward_durations(id),
-      datasources: facade.get_uncompressed_forward_datasources(id),
-    }
+    PathGeometry::Ranges(
+      facade.get_uncompressed_forward_geometry(id),
+      facade.get_uncompressed_forward_weights(id),
+      facade.get_uncompressed_forward_durations(id),
+      facade.get_uncompressed_forward_datasources(id),
+    )
   } else {
-    {
-      nodes: facade.get_uncompressed_reverse_geometry(id),
-      weights: facade.get_uncompressed_reverse_weights(id),
-      durations: facade.get_uncompressed_reverse_durations(id),
-      datasources: facade.get_uncompressed_reverse_datasources(id),
-    }
+    PathGeometry::Ranges(
+      facade.get_uncompressed_reverse_geometry(id),
+      facade.get_uncompressed_reverse_weights(id),
+      facade.get_uncompressed_reverse_durations(id),
+      facade.get_uncompressed_reverse_datasources(id),
+    )
+  }
+}
+
+///|
+fn PathGeometry::node_length(self : PathGeometry) -> Int32 {
+  match self {
+    Ranges(nodes, _, _, _) => nodes.length()
+    Direct(view) => view.node_count()
+  }
+}
+
+///|
+fn PathGeometry::weight_length(self : PathGeometry) -> Int32 {
+  match self {
+    Ranges(_, weights, _, _) => weights.length()
+    Direct(view) => view.segment_count()
+  }
+}
+
+///|
+fn PathGeometry::duration_length(self : PathGeometry) -> Int32 {
+  match self {
+    Ranges(_, _, durations, _) => durations.length()
+    Direct(view) => view.segment_count()
+  }
+}
+
+///|
+fn PathGeometry::datasource_length(self : PathGeometry) -> Int32 {
+  match self {
+    Ranges(_, _, _, datasources) => datasources.length()
+    Direct(view) => view.segment_count()
   }
 }
 
@@ -436,16 +475,32 @@ fn PathGeometry::segment(
   segment_index : Int32,
   via_index : Int32,
 ) -> @engine_types.PathData {
-  @engine_types.PathData::new(
-    node,
-    self.nodes[via_index],
-    @base.to_alias(self.weights[segment_index].value().reinterpret_as_int()),
-    @base.to_alias(0),
-    @base.to_alias(self.durations[segment_index].value().reinterpret_as_int()),
-    @base.to_alias(0),
-    self.datasources[segment_index],
-    None,
-  )
+  match self {
+    Ranges(nodes, weights, durations, datasources) =>
+      @engine_types.PathData::new(
+        node,
+        nodes[via_index],
+        @base.to_alias(weights[segment_index].value().reinterpret_as_int()),
+        @base.to_alias(0),
+        @base.to_alias(durations[segment_index].value().reinterpret_as_int()),
+        @base.to_alias(0),
+        datasources[segment_index],
+        None,
+      )
+    Direct(view) =>
+      @engine_types.PathData::new(
+        node,
+        view.node(via_index),
+        @base.to_alias(view.weight(segment_index).value().reinterpret_as_int()),
+        @base.to_alias(0),
+        @base.to_alias(
+          view.duration(segment_index).value().reinterpret_as_int(),
+        ),
+        @base.to_alias(0),
+        view.datasource(segment_index),
+        None,
+      )
+  }
 }
 
 ///|
@@ -537,11 +592,11 @@ fn[Facade : @engine_datafacade.BaseDataFacade] annotate_path_with_turn_ids(
     let turn_id = turn_id_of(unpacked_edges[index])
     let node = unpacked_nodes[index]
     let geometry = read_path_geometry(facade, facade.get_geometry_index(node))
-    let count = geometry.weights.length()
+    let count = geometry.weight_length()
     @base.assertion(
-      geometry.nodes.length() == count + 1 &&
-      geometry.durations.length() == count &&
-      geometry.datasources.length() != 0,
+      geometry.node_length() == count + 1 &&
+      geometry.duration_length() == count &&
+      geometry.datasource_length() != 0,
       "Invalid path geometry",
     )
     let start = if unpacked_path.is_empty() {
@@ -582,7 +637,7 @@ fn[Facade : @engine_datafacade.BaseDataFacade] annotate_path_with_turn_ids(
   let is_local_path = source_geometry_id == target_geometry.id &&
     unpacked_path.is_empty()
   let geometry = read_path_geometry(facade, target_geometry)
-  let count = geometry.weights.length()
+  let count = geometry.weight_length()
   let (start, end) = if target_reversed {
     (
       if is_local_path {
@@ -599,7 +654,7 @@ fn[Facade : @engine_datafacade.BaseDataFacade] annotate_path_with_turn_ids(
   let step = if start < end { 1 } else { -1 }
   for index = start; index != end; index = index + step {
     @base.assertion(
-      index >= 0 && index < geometry.nodes.length() - 1,
+      index >= 0 && index < geometry.node_length() - 1,
       "Target segment outside path geometry",
     )
     unpacked_path.push(geometry.segment(target_node, index, index + step))
@@ -745,4 +800,608 @@ pub fn[Facade : @engine_datafacade.BaseDataFacade] compute_edge_distance(
     )
   }
   @base.to_alias(distance)
+}
+
+///|
+test "direct path geometry matches the original range oracle in both directions" {
+  let weights : @model.SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [10U, 11U, 12U, 13U].map(@base.to_alias),
+  )
+  let durations : @model.SegmentDurationVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_DURATION_BITS,
+    [20U, 21U, 22U, 23U].map(@base.to_alias),
+  )
+  let data = @model.SegmentDataContainerImpl::new(
+    [0U, 1U, 4U],
+    [100U, 101U, 102U, 103U],
+    weights,
+    weights,
+    durations,
+    durations,
+    [1, 2, 3, 4],
+    [5, 6, 7, 8],
+  )
+  for reverse in [false, true] {
+    let direct = PathGeometry::Direct(
+      data.get_directional_view(1U, reverse).unwrap(),
+    )
+    let old = if reverse {
+      PathGeometry::Ranges(
+        data.get_reverse_geometry(1U),
+        data.get_reverse_weights(1U),
+        data.get_reverse_durations(1U),
+        data.get_reverse_datasources(1U),
+      )
+    } else {
+      PathGeometry::Ranges(
+        data.get_forward_geometry(1U),
+        data.get_forward_weights(1U),
+        data.get_forward_durations(1U),
+        data.get_forward_datasources(1U),
+      )
+    }
+    assert_eq(direct.node_length(), old.node_length())
+    assert_eq(direct.weight_length(), old.weight_length())
+    for index in 0..<direct.weight_length() {
+      let direct_point = direct.segment(9U, index, index + 1)
+      let old_point = old.segment(9U, index, index + 1)
+      assert_eq(direct_point.turn_via_node, old_point.turn_via_node)
+      assert_eq(
+        direct_point.weight_until_turn.value(),
+        old_point.weight_until_turn.value(),
+      )
+      assert_eq(
+        direct_point.duration_until_turn.value(),
+        old_point.duration_until_turn.value(),
+      )
+      assert_eq(direct_point.datasource_id, old_point.datasource_id)
+    }
+  }
+}
+
+///|
+priv struct AnnotationOracleFacade {
+  segments : @model.SegmentDataContainer
+  direct : Bool
+}
+
+///|
+fn[T] unexpected_annotation_lookup() -> T {
+  abort("unexpected lookup in route annotation oracle")
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_check_sum(
+  _,
+) {
+  0U
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_timestamp(
+  _,
+) {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_coordinate_of_node(
+  _,
+  _,
+) {
+  @geo.Coordinate::new(@geo.FixedLongitude(0), @geo.FixedLatitude(0))
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_osm_node_id_of_node(
+  _,
+  _,
+) {
+  @base.to_alias(0UL)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_geometry_index(
+  _,
+  node,
+) {
+  if node == 101U {
+    @base.GeometryID::new(0U, true)
+  } else {
+    @base.GeometryID::new(1U, false)
+  }
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_component_id(
+  _,
+  _,
+) {
+  { id: 0U, is_tiny: false, }
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_forward_geometry(
+  self,
+  id,
+) {
+  self.segments.get_forward_geometry(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_reverse_geometry(
+  self,
+  id,
+) {
+  self.segments.get_reverse_geometry(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_weight_penalty_for_edge_id(
+  _,
+  _,
+) {
+  @base.to_alias(7)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_duration_penalty_for_edge_id(
+  _,
+  _,
+) {
+  @base.to_alias(9)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_forward_weights(
+  self,
+  id,
+) {
+  self.segments.get_forward_weights(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_reverse_weights(
+  self,
+  id,
+) {
+  self.segments.get_reverse_weights(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_forward_durations(
+  self,
+  id,
+) {
+  self.segments.get_forward_durations(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_reverse_durations(
+  self,
+  id,
+) {
+  self.segments.get_reverse_durations(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_forward_datasources(
+  self,
+  id,
+) {
+  self.segments.get_forward_datasources(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_uncompressed_reverse_datasources(
+  self,
+  id,
+) {
+  self.segments.get_reverse_datasources(id)
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_directional_segment_view(
+  self,
+  id,
+  reverse,
+) {
+  if self.direct {
+    self.segments.get_directional_view(id, reverse)
+  } else {
+    None
+  }
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_datasource_name(
+  _,
+  _,
+) {
+  "source"
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_turn_instruction_for_edge_id(
+  _,
+  _,
+) -> @model.TurnInstruction raise {
+  @model.TurnInstruction::no_turn()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_travel_mode(
+  _,
+  _,
+) {
+  0
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_class_data(
+  _,
+  _,
+) {
+  0
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn exclude_node(
+  _,
+  _,
+) {
+  false
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_classes(
+  _,
+  _,
+) {
+  []
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_edges_in_box(
+  _,
+  _,
+  _,
+) {
+  []
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn nearest_phantom_nodes_in_range(
+  _,
+  _,
+  _,
+  _,
+  _,
+  _,
+) -> Array[@engine_types.PhantomNodeWithDistance] {
+  []
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn nearest_phantom_nodes(
+  _,
+  _,
+  _,
+  _,
+  _,
+  _,
+) -> Array[@engine_types.PhantomNodeWithDistance] {
+  []
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn nearest_candidates_with_alternative_from_big_component(
+  _,
+  _,
+  _,
+  _,
+  _,
+  _,
+) -> @engine_types.PhantomCandidateAlternatives {
+  ([], [])
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn has_lane_data(
+  _,
+  _,
+) -> Bool raise {
+  false
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_lane_data(
+  _,
+  _,
+) -> @model.LaneTupleIdPair raise {
+  unexpected_annotation_lookup()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_turn_description(
+  _,
+  _,
+) -> @model.TurnLaneDescription raise {
+  []
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_name_index(
+  _,
+  _,
+) {
+  0U
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_name_for_id(
+  _,
+  _,
+) -> String raise {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_ref_for_id(
+  _,
+  _,
+) -> String raise {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_pronunciation_for_id(
+  _,
+  _,
+) -> String raise {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_destinations_for_id(
+  _,
+  _,
+) -> String raise {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_exits_for_id(
+  _,
+  _,
+) -> String raise {
+  ""
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_continue_straight_default(
+  _,
+) {
+  false
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_map_matching_max_speed(
+  _,
+) {
+  0.0
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_max_collapse_distance(
+  _,
+) {
+  0.0
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_weight_name(
+  _,
+) {
+  "weight"
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_weight_precision(
+  _,
+) {
+  0U
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_weight_multiplier(
+  _,
+) {
+  1.0
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn pre_turn_bearing(
+  _,
+  _,
+) -> @model.TurnBearing raise {
+  unexpected_annotation_lookup()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn post_turn_bearing(
+  _,
+  _,
+) -> @model.TurnBearing raise {
+  unexpected_annotation_lookup()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_bearing_class(
+  _,
+  _,
+) -> @model.BearingClass raise {
+  unexpected_annotation_lookup()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_entry_class(
+  _,
+  _,
+) -> @model.EntryClass raise {
+  unexpected_annotation_lookup()
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn is_left_hand_driving(
+  _,
+  _,
+) {
+  false
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn is_segregated(
+  _,
+  _,
+) {
+  false
+}
+
+///|
+impl @engine_datafacade.BaseDataFacade for AnnotationOracleFacade with fn get_overrides_that_start_at(
+  _,
+  _,
+) {
+  []
+}
+
+///|
+fn annotation_oracle_path(
+  direct : Bool,
+  local~ : Bool = false,
+) -> Array[@engine_types.PathData] raise @base.Exception {
+  let weights : @model.SegmentWeightVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_WEIGHT_BITS,
+    [10U, 11U, 12U, 20U, 21U, 22U].map(@base.to_alias),
+  )
+  let durations : @model.SegmentDurationVector = @ds.PackedVector::from_array(
+    width=@base.SEGMENT_DURATION_BITS,
+    [30U, 31U, 32U, 40U, 41U, 42U].map(@base.to_alias),
+  )
+  let facade : AnnotationOracleFacade = {
+    segments: @model.SegmentDataContainerImpl::new(
+      [0U, 3U, 6U],
+      [101U, 102U, 103U, 201U, 202U, 203U],
+      weights,
+      weights,
+      durations,
+      durations,
+      [1, 2, 3, 4, 5, 6],
+      [11, 12, 13, 14, 15, 16],
+    ),
+    direct,
+  }
+  let source = @engine_types.PhantomNode::new()
+  source.forward_segment_id = @base.SegmentID::new(101U, true)
+  source.reverse_segment_id = @base.SegmentID::new(101U, true)
+  source.fwd_segment_position = 1
+  source.forward_weight = @base.to_alias(5)
+  source.forward_duration = @base.to_alias(6)
+  let target = @engine_types.PhantomNode::new()
+  if local {
+    target.forward_segment_id = @base.SegmentID::new(101U, true)
+    target.reverse_segment_id = @base.SegmentID::new(101U, true)
+    target.fwd_segment_position = 2
+    target.forward_weight = @base.to_alias(0)
+    target.forward_duration = @base.to_alias(0)
+  } else {
+    target.forward_segment_id = @base.SegmentID::new(999U, true)
+    target.reverse_segment_id = @base.SegmentID::new(201U, true)
+    target.fwd_segment_position = 0
+    target.reverse_weight = @base.to_alias(0)
+    target.reverse_duration = @base.to_alias(0)
+  }
+  let endpoints : @engine_types.PhantomEndpoints = {
+    source_phantom: source,
+    target_phantom: target,
+  }
+  let path = []
+  annotate_path_with_turn_ids(
+    facade,
+    endpoints,
+    if local {
+      [101U][:]
+    } else {
+      [101U, 201U][:]
+    },
+    if local {
+      []
+    } else {
+      [0U][:]
+    },
+    path,
+    _ => 10U,
+  )
+  path
+}
+
+///|
+test "route annotation oracle dispatches direct and fallback geometries identically" {
+  let direct = annotation_oracle_path(true)
+  let fallback = annotation_oracle_path(false)
+  assert_eq(direct.length(), 2)
+  assert_eq(fallback.length(), direct.length())
+  for index in 0..<direct.length() {
+    let expected = direct[index]
+    let actual = fallback[index]
+    assert_eq(actual.from_edge_based_node, expected.from_edge_based_node)
+    assert_eq(actual.turn_via_node, expected.turn_via_node)
+    assert_eq(
+      actual.weight_until_turn.value(),
+      expected.weight_until_turn.value(),
+    )
+    assert_eq(actual.weight_of_turn.value(), expected.weight_of_turn.value())
+    assert_eq(
+      actual.duration_until_turn.value(),
+      expected.duration_until_turn.value(),
+    )
+    assert_eq(
+      actual.duration_of_turn.value(),
+      expected.duration_of_turn.value(),
+    )
+    assert_eq(actual.datasource_id, expected.datasource_id)
+    assert_eq(actual.turn_edge, expected.turn_edge)
+  }
+  assert_eq(direct[0].turn_edge, Some(10U))
+  assert_eq(direct[0].weight_of_turn.value(), 7)
+  assert_eq(direct[0].duration_of_turn.value(), 9)
+  assert_eq(direct[0].weight_until_turn.value(), 14)
+  assert_eq(direct[0].duration_until_turn.value(), 35)
+  assert_eq(direct[1].turn_edge, None)
+  assert_eq(direct[0].from_edge_based_node, 101U)
+  assert_eq(direct[0].turn_via_node, 103U)
+  assert_eq(direct[0].datasource_id, 3)
+  assert_eq(direct[1].from_edge_based_node, 201U)
+  assert_eq(direct[1].turn_via_node, 202U)
+  assert_eq(direct[1].weight_until_turn.value(), 21)
+  assert_eq(direct[1].duration_until_turn.value(), 41)
+  assert_eq(direct[1].datasource_id, 15)
+  let local_direct = annotation_oracle_path(true, local=true)
+  let local_fallback = annotation_oracle_path(false, local=true)
+  assert_eq(local_direct.length(), 1)
+  assert_eq(local_fallback.length(), 1)
+  assert_eq(local_direct[0].turn_via_node, local_fallback[0].turn_via_node)
+  assert_eq(
+    local_direct[0].weight_until_turn.value(),
+    local_fallback[0].weight_until_turn.value(),
+  )
+  assert_eq(
+    local_direct[0].duration_until_turn.value(),
+    local_fallback[0].duration_until_turn.value(),
+  )
+  assert_eq(local_direct[0].turn_via_node, 103U)
+  assert_eq(local_direct[0].datasource_id, 3)
+  assert_eq(local_direct[0].turn_edge, None)
 }

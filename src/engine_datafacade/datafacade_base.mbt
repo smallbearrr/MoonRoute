@@ -45,6 +45,11 @@ pub(open) trait BaseDataFacade {
   fn get_uncompressed_reverse_durations(Self, id : @base.PackedGeometryID) -> DurationReverseRange
   fn get_uncompressed_forward_datasources(Self, id : @base.PackedGeometryID) -> DatasourceForwardRange
   fn get_uncompressed_reverse_datasources(Self, id : @base.PackedGeometryID) -> DatasourceReverseRange
+  fn get_directional_segment_view(
+    Self,
+    id : @base.PackedGeometryID,
+    reverse : Bool,
+  ) -> @model.DirectionalSegmentView? = _
   fn get_datasource_name(Self, id : @base.DatasourceID) -> String
   fn get_turn_instruction_for_edge_id(Self, edge_based_edge_id : @base.EdgeID) -> @model.TurnInstruction raise @base.DisabledDatasetException
   fn get_travel_mode(Self, edge_based_node_id : @base.NodeID) -> @model.TravelMode
@@ -120,4 +125,9 @@ impl BaseDataFacade with fn get_open_areas_at(_self, _coordinate) {
 ///|
 impl BaseDataFacade with fn get_open_area_rings(_self, _area) {
   []
+}
+
+///|
+impl BaseDataFacade with fn get_directional_segment_view(_self, _id, _reverse) {
+  None
 }

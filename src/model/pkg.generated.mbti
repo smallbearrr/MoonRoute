@@ -680,6 +680,16 @@ pub fn Datasources::new() -> Self
 pub fn Datasources::set_source_name(Self, Byte, String) -> Unit
 pub impl @io.Bytewise for Datasources
 
+pub struct DirectionalSegmentView {
+  // private fields
+}
+pub fn DirectionalSegmentView::datasource(Self, Int32) -> Byte
+pub fn DirectionalSegmentView::duration(Self, Int32) -> @base.Alias[UInt32, @base.SegmentDurationTag]
+pub fn DirectionalSegmentView::node(Self, Int32) -> UInt32
+pub fn DirectionalSegmentView::node_count(Self) -> Int32
+pub fn DirectionalSegmentView::segment_count(Self) -> Int32
+pub fn DirectionalSegmentView::weight(Self, Int32) -> @base.Alias[UInt32, @base.SegmentWeightTag]
+
 pub(all) struct EdgeBasedEdge {
   mut source : UInt32
   mut target : UInt32
@@ -1154,6 +1164,7 @@ pub struct SegmentDataContainerImpl {
   mut archive_view_lengths : (Int32, Int32, Int32, Int32)?
 }
 pub fn SegmentDataContainerImpl::default() -> Self raise @base.Exception
+pub fn SegmentDataContainerImpl::get_directional_view(Self, UInt32, Bool) -> DirectionalSegmentView?
 pub fn SegmentDataContainerImpl::get_forward_datasources(Self, UInt32) -> SegmentRange[Byte]
 pub fn SegmentDataContainerImpl::get_forward_durations(Self, UInt32) -> SegmentRange[@base.Alias[UInt32, @base.SegmentDurationTag]]
 pub fn SegmentDataContainerImpl::get_forward_geometry(Self, UInt32) -> SegmentRange[UInt32]

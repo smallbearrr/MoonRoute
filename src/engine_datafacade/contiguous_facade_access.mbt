@@ -111,6 +111,15 @@ pub impl BaseDataFacade for ContiguousInternalMemoryDataFacadeBase with fn get_u
 }
 
 ///|
+pub impl BaseDataFacade for ContiguousInternalMemoryDataFacadeBase with fn get_directional_segment_view(
+  self,
+  id,
+  reverse,
+) {
+  self.get_directional_segment_view(id, reverse)
+}
+
+///|
 pub impl BaseDataFacade for ContiguousInternalMemoryDataFacadeBase with fn get_weight_penalty_for_edge_id(
   self,
   edge,
@@ -507,6 +516,13 @@ pub impl[Algorithm] BaseDataFacade for ContiguousInternalMemoryDataFacade[
   Algorithm,
 ] with fn get_uncompressed_reverse_datasources(self, id) {
   self.base.get_uncompressed_reverse_datasources(id)
+}
+
+///|
+pub impl[Algorithm] BaseDataFacade for ContiguousInternalMemoryDataFacade[
+  Algorithm,
+] with fn get_directional_segment_view(self, id, reverse) {
+  self.base.get_directional_segment_view(id, reverse)
 }
 
 ///|

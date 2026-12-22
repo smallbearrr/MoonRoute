@@ -1,24 +1,15 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/engine/guidance/assemble_geometry.hpp
 
 ///|
-priv struct FacadeCoordinateLookup {
-  facade : &@datafacade.BaseDataFacade
-}
-
-///|
-impl @engine_types.CoordinateLookup for FacadeCoordinateLookup with fn get_coordinate_of_node(
-  self,
-  node,
-) {
-  self.facade.get_coordinate_of_node(node)
-}
-
-///|
 fn path_coordinate(
   facade : &@datafacade.BaseDataFacade,
   point : @engine_types.PathData,
 ) -> @geo.Coordinate {
-  @engine_types.coordinate_of(FacadeCoordinateLookup::{ facade, }, point)
+  if point.coordinate.is_valid() {
+    point.coordinate
+  } else {
+    facade.get_coordinate_of_node(point.turn_via_node)
+  }
 }
 
 ///|

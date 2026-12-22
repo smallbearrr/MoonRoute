@@ -71,6 +71,19 @@ pub fn CheapRuler::distance(self : CheapRuler, a : Point, b : Point) -> Double {
 }
 
 ///|
+fn CheapRuler::distance_xy(
+  self : CheapRuler,
+  ax : Double,
+  ay : Double,
+  bx : Double,
+  by : Double,
+) -> Double {
+  let dx = long_diff(ax, bx) * self.kx
+  let dy = (ay - by) * self.ky
+  (dx * dx + dy * dy).sqrt()
+}
+
+///|
 pub fn CheapRuler::bearing(self : CheapRuler, a : Point, b : Point) -> Double {
   let dx = long_diff(b.x, a.x) * self.kx
   let dy = (b.y - a.y) * self.ky
