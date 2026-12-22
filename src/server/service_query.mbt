@@ -40,7 +40,7 @@ fn select_service_format(
   result : Ref[@engine_api.ResultT],
 ) -> Unit {
   if format is Some(FLATBUFFERS) {
-    result.val = FlatBufferBuilder(@flatbuffers.Builder::new())
+    result.val = FlatBufferBuilder(@flatbuffers.Builder::new_compact())
   }
 }
 
