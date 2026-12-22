@@ -15,5 +15,6 @@ options(
   targets: {
     "contractor_graph_hsgr_native_test.mbt": [ "native" ],
     "spmd_contraction_native_wbtest.mbt": [ "native" ],
+    "whole_graph_contraction_native_wbtest.mbt": [ "native" ],
   },
 )

@@ -8,6 +8,9 @@ pub struct SpmdBarrier {
 }
 
 ///|
+let grouped_launch_blocked : Ref[Int32] = { val: 0, }
+
+///|
 /// Waits for all participants. Returns false if the group aborts or a worker
 /// exits while the group is waiting for it.
 pub fn SpmdBarrier::wait(self : SpmdBarrier) -> Bool {
@@ -17,10 +20,10 @@ pub fn SpmdBarrier::wait(self : SpmdBarrier) -> Bool {
 ///|
 /// Releases any participants waiting at this barrier with a failure result.
 pub fn SpmdBarrier::abort(self : SpmdBarrier) -> Unit {
-  self.aborted = true
-  if self.storage != 0L {
+  if !self.aborted && self.storage != 0L {
     spmd_barrier_abort(self.storage)
   }
+  self.aborted = true
 }
 
 ///|
@@ -36,8 +39,15 @@ pub fn spmd_run(
   guard workers > 0 else {
     raise @base.exception("SPMD worker count must be positive")
   }
+  grouped_launch_blocked.val += 1
+  defer {
+    grouped_launch_blocked.val -= 1
+  }
   if workers == 1 {
     let barrier = SpmdBarrier::{ storage: 0L, aborted: false, }
+    defer {
+      barrier.aborted = true
+    }
     callback(0, barrier)
     return !barrier.aborted
   }

@@ -1,6 +1,17 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+test "portable grouped execution leaves fallback in the caller" {
+  let output = ForkJoinBuffer::new(2, 4)
+  defer output.close()
+  let mut called = false
+  assert_false(spmd_run_groups(2, 4, output, (_, _, _) => called = true))
+  assert_false(called)
+  output.set_int(1, 42)
+  assert_eq(output.get_int(1), 42)
+}
+
+///|
 test "portable file access and platform defaults" {
   vfs_clear()
   assert_true(vfs_enabled())

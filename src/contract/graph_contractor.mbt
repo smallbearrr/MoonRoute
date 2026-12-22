@@ -666,6 +666,7 @@ fn run_contractions(
           shared,
           capacity: capacity.to_int(),
           workers: process_count,
+          group: None,
           failed: false,
           after_worker_phase,
           on_worker_failure,
@@ -841,6 +842,10 @@ fn run_contractions_inner(
     let next = []
     for contraction in active {
       contraction.compact_if_needed(edge_list_compaction_threshold)
+      if context.group is Some(_) &&
+        contraction.timings.rounds >= SPMD_GROUP_ROUND_LIMIT {
+        context.failed = true
+      }
       let (independent, inserted) = if context.failed {
         update_priorities_serial({
           contraction,

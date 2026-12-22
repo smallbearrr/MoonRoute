@@ -256,7 +256,7 @@ test "excludable graph matches independent filter contractions across worker cou
   } else {
     Some(filter_archive(reference, expected_flags))
   }
-  for workers in [1, 2, 4] {
+  for workers in [1, 2, 4, 12] {
     if !@sys.vfs_enabled() {
       assert_eq(@sys.spmd_worker_count(workers), workers)
     }
