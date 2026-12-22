@@ -57,13 +57,17 @@ priv struct CachedSubcellEdge {
 // reached by a source search, so a large graph does not create a per-cell copy.
 priv struct CellAdjacencyCache {
   enabled : Bool
+  filtered : Bool
   arcs : Map[@base.NodeID, Array[CachedInternalEdge]]
   subcell_rows : Map[@base.NodeID, Array[CachedSubcellEdge]]
 }
 
 ///|
-fn CellAdjacencyCache::new(enabled : Bool) -> CellAdjacencyCache {
-  { enabled, arcs: Map([]), subcell_rows: Map([]), }
+fn CellAdjacencyCache::new(
+  enabled : Bool,
+  filtered : Bool,
+) -> CellAdjacencyCache {
+  { enabled, filtered, arcs: Map([]), subcell_rows: Map([]), }
 }
 
 ///|
@@ -72,24 +76,41 @@ fn[Graph : CellGraph] CellAdjacencyCache::get(
   graph : Graph,
   level : @base.LevelID,
   node : @base.NodeID,
+  allowed_nodes : ArrayView[Bool],
+  subcell_id : @base.CellID,
+  node_cells : ArrayView[@base.CellID],
 ) -> Array[CachedInternalEdge] {
   match self.arcs.get(node) {
     Some(arcs) => arcs
     None => {
       let edges = graph.internal_edges(level, node)
-      let arcs = Array::makei(edges.end - edges.start, index => {
-        let edge = edges.edge_id(edges.start + index)
+      let arcs : Array[CachedInternalEdge] = []
+      for index in edges.start..<edges.end {
+        let edge = edges.edge_id(index)
         let target = graph.target(edge)
+        if self.filtered &&
+          (
+            !allowed_nodes[target.reinterpret_as_int()] ||
+            (
+              node_cells.length() > 0 &&
+              subcell_id == node_cells[target.reinterpret_as_int()]
+            )
+          ) {
+          continue
+        }
         let edge_data = graph.edge_data(edge)
-        {
+        if self.filtered && !edge_data.forward {
+          continue
+        }
+        arcs.push({
           edge,
           target,
           weight: edge_data.weight.value(),
           duration: edge_data.duration.value(),
           distance: edge_data.distance.value(),
           forward: edge_data.forward,
-        }
-      })
+        })
+      }
       self.arcs[node] = arcs
       arcs
     }
@@ -104,6 +125,7 @@ fn CellAdjacencyCache::get_subcell_row(
   sublevel : @base.LevelID,
   subcell_id : @base.CellID,
   node : @base.NodeID,
+  allowed_nodes : ArrayView[Bool],
 ) -> Array[CachedSubcellEdge] {
   match self.subcell_rows.get(node) {
     Some(row) => row
@@ -113,12 +135,24 @@ fn CellAdjacencyCache::get_subcell_row(
       let weights = subcell.get_out_weight(node)
       let durations = subcell.get_out_duration(node)
       let distances = subcell.get_out_distance(node)
-      let row = Array::makei(weights.size(), index => {
-        target: destinations[index],
-        weight: weights[index].value(),
-        duration: durations[index].value(),
-        distance: distances[index].value(),
-      })
+      let row : Array[CachedSubcellEdge] = []
+      for index in 0..<weights.size() {
+        let target = destinations[index]
+        let weight = weights[index].value()
+        if self.filtered &&
+          (
+            weight == @base.invalid_edge_weight.value() ||
+            !allowed_nodes[target.reinterpret_as_int()]
+          ) {
+          continue
+        }
+        row.push({
+          target,
+          weight,
+          duration: durations[index].value(),
+          distance: distances[index].value(),
+        })
+      }
       self.subcell_rows[node] = row
       row
     }
@@ -847,7 +881,10 @@ fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::customize_rows(
       allowed_source_count += 1
     }
   }
-  let adjacency = CellAdjacencyCache::new(allowed_source_count > 1)
+  let adjacency = CellAdjacencyCache::new(
+    allowed_source_count > 1,
+    allowed_source_count > 1 && stats is None,
+  )
   for row, source in source_nodes {
     if !allowed_nodes[source.reinterpret_as_int()] {
       continue
@@ -1097,8 +1134,19 @@ fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::relax_node(
     if adjacency.enabled {
       for
         subcell_edge in adjacency.get_subcell_row(
-          cells, metric, sublevel, subcell_id, node,
+          cells, metric, sublevel, subcell_id, node, allowed_nodes,
         ) {
+        if adjacency.filtered {
+          relax_target(
+            heap,
+            subcell_edge.target,
+            weight + subcell_edge.weight,
+            data.duration + subcell_edge.duration,
+            data.distance + subcell_edge.distance,
+            from_clique=true,
+          )
+          continue
+        }
         relax_subcell_edge(
           heap,
           allowed_nodes,
@@ -1131,7 +1179,21 @@ fn[Graph : CellGraph, Q : SearchQueue] CellCustomizer::relax_node(
     }
   }
   if adjacency.enabled {
-    for edge_data in adjacency.get(graph, level, node) {
+    for
+      edge_data in adjacency.get(
+        graph, level, node, allowed_nodes, subcell_id, node_cells,
+      ) {
+      if adjacency.filtered {
+        relax_target(
+          heap,
+          edge_data.target,
+          weight + edge_data.weight,
+          data.duration + edge_data.duration,
+          data.distance + edge_data.distance,
+          from_clique=false,
+        )
+        continue
+      }
       relax_internal_edge(
         heap,
         allowed_nodes,
