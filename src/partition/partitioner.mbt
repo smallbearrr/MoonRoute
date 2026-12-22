@@ -1,11 +1,22 @@
 // Ported from osrm-backend v26.11.0 (BSD-2-Clause): include/partitioner/partitioner.hpp, src/partitioner/partitioner.cpp
 
 ///|
-pub struct Partitioner {}
+#derive(Eq, @debug.Debug)
+priv enum AnnotationPath {
+  BoundaryCandidates
+  BoundaryFullScan
+  PackedPermutation
+  ComparisonPermutation
+}
+
+///|
+pub struct Partitioner {
+  priv observe_annotation : ((AnnotationPath) -> Unit)?
+}
 
 ///|
 pub fn Partitioner::new() -> Partitioner {
-  Partitioner::{ }
+  { observe_annotation: None, }
 }
 
 ///|
@@ -529,14 +540,18 @@ fn process_file_stages_legacy(
 
 ///|
 pub fn Partitioner::run(
-  _self : Partitioner,
+  self : Partitioner,
   config : PartitionerConfig,
 ) -> Int32 raise {
-  run_partition_phases(config, (name, seconds) => {
-    @base.Log::new(@base.LogDebug)
-    .write("Partition stage \{name} took \{seconds} seconds.")
-    .flush()
-  })
+  run_partition_phases(
+    config,
+    (name, seconds) => {
+      @base.Log::new(@base.LogDebug)
+      .write("Partition stage \{name} took \{seconds} seconds.")
+      .flush()
+    },
+    observe_annotation=self.observe_annotation,
+  )
 }
 
 ///|
@@ -544,6 +559,7 @@ fn run_partition_phases(
   config : PartitionerConfig,
   observe : (String, Double) -> Unit,
   legacy~ : Bool = false,
+  observe_annotation~ : ((AnnotationPath) -> Unit)? = None,
 ) -> Int32 raise {
   let phases = PartitionPhases::{ timer: @platform.Timer::start(), observe, }
   let node_based_partition_ids = get_graph_bisection(config, phases)
@@ -570,8 +586,14 @@ fn run_partition_phases(
     edge_based_partition_ids[:],
     config.max_cell_sizes[:],
   )
-  let num_unconnected = remove_unconnected_boundary_nodes(
-    edge_based_graph, partitions,
+  // The loader emits both endpoint orders of each retained input edge and
+  // merges each order independently. Thus outgoing neighbors cover incoming
+  // neighbors as well, regardless of the forward and backward flags.
+  let num_unconnected = remove_unconnected_boundary_nodes_dynamic(
+    edge_based_graph,
+    partitions,
+    loaded=true,
+    observe_annotation~,
   )
   @base.Log::new(@base.LogInfo)
   .write("Fixed \{num_unconnected} unconnected nodes")
@@ -587,7 +609,9 @@ fn run_partition_phases(
     .flush()
   }
 
-  let permutation = make_permutation(edge_based_graph, partitions)
+  let permutation = make_permutation_with_observer(
+    edge_based_graph, partitions, observe_annotation,
+  )
   phases.finish("annotate_permutation") |> ignore
   renumber_dynamic_edge_based_graph(edge_based_graph, permutation[:])
   renumber_partitions(partitions, permutation[:])

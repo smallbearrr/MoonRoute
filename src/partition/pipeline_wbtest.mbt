@@ -214,3 +214,152 @@ test "pipeline artifacts are identical for one two and four workers" {
     }
   }
 }
+
+///|
+fn[T] time_partition_annotation(run : () -> T) -> (T, Int64, Int64) {
+  let cpu = @sys.spmd_cpu_time_microseconds().unwrap_or(0L)
+  let timer = @platform.Timer::start()
+  let result = run()
+  let wall = timer.stop().usec()
+  (result, @sys.spmd_cpu_time_microseconds().unwrap_or(0L) - cpu, wall)
+}
+
+///|
+test "loaded partition annotation matches the full scans and comparison sort" {
+  let native_cpu = @sys.spmd_cpu_time_microseconds() is Some(_)
+  let side = if native_cpu { 128 } else { 16 }
+  let prefix = "partition-annotation-test"
+  let input = prefix + "-input"
+  let output = prefix + "-output"
+  let shared_extensions = [
+    ".osrm.cnbg_to_ebg", ".osrm.fileIndex", ".osrm.ebg_nodes", ".osrm.enw", ".osrm.maneuver_overrides",
+    ".osrm.ebg",
+  ]
+  defer {
+    for ext in shared_extensions + [".osrm.cnbg", ".osrm.nbg_nodes"] {
+      @sys.fileio_remove(input + ext) catch {
+        _ => ()
+      }
+    }
+    for ext in shared_extensions + [".osrm.partition", ".osrm.cells"] {
+      @sys.fileio_remove(output + ext) catch {
+        _ => ()
+      }
+    }
+  }
+  pipeline_fixture(input, side)
+  let config = PartitionerConfig::new()
+  config.base_path = input
+  config.output_path = output
+  config.requested_num_threads = 1U
+  config.small_component_size = 0
+  config.num_optimizing_cuts = 2
+  config.max_cell_sizes = [64, 256, 1024, 4096]
+
+  let graph = @mld_data.load_edge_based_graph(input + ".osrm.ebg")
+  // This fixture maps each edge node to the node with the same original ID.
+  let bisections = get_graph_bisection(config, {
+    timer: @platform.Timer::start(),
+    observe: (_, _) => (),
+  })
+  let (initial, cell_counts) = bisection_to_partition(
+    bisections,
+    config.max_cell_sizes[:],
+  )
+  guard initial_boundary_candidates(graph, initial, loaded=true)
+    is Some(candidates) else {
+    fail("expected candidates for the loaded graph")
+  }
+  assert_eq(
+    initial_boundary_candidates(graph, initial, loaded=false),
+    Some(candidates),
+  )
+  let nodes = graph.get_number_of_nodes()
+  let edges = graph.get_number_of_edges()
+  let levels = initial.length()
+  let mut candidate_nodes = 0
+  let mut candidate_edges = 0
+  for node in 0..<nodes {
+    let marked_levels = candidates[node] + 1
+    candidate_nodes += marked_levels
+    candidate_edges += marked_levels * graph.get_out_degree(node.to_uint())
+  }
+  assert_true(candidate_nodes > 0 && candidate_nodes < nodes * levels)
+  assert_true(edges + candidate_edges < edges * levels)
+
+  // With no moves on the grid, the initial candidates give the exact witness
+  // scan counts. The focused boundary tests exercise updates after moves.
+  let oracle = initial.map(level => level.copy())
+  assert_eq(remove_unconnected_boundary_nodes(graph, oracle), 0)
+  let expected = reference_permutation(graph, oracle)
+  assert_eq(packed_permutation(graph, oracle), Some(expected))
+  for round in 0..<3 {
+    let old = initial.map(level => level.copy())
+    let actual = initial.map(level => level.copy())
+    let (old_count, old_cleanup_cpu, old_cleanup_wall) = time_partition_annotation(() => {
+        remove_unconnected_boundary_nodes(graph, old)
+      },
+    )
+    let (count, cleanup_cpu, cleanup_wall) = time_partition_annotation(() => {
+      remove_unconnected_boundary_nodes_dynamic(graph, actual, loaded=true)
+    })
+    let (old_permutation, old_sort_cpu, old_sort_wall) = time_partition_annotation(() => {
+        make_permutation_by_comparison(graph, old)
+      },
+    )
+    let (permutation, sort_cpu, sort_wall) = time_partition_annotation(() => {
+      make_permutation(graph, actual)
+    })
+    assert_eq(count, old_count)
+    assert_eq(actual, oracle)
+    assert_eq(old, oracle)
+    assert_eq(old_permutation, expected)
+    assert_eq(permutation, expected)
+    if native_cpu {
+      println(
+        "annotation cleanup round=\{round} full_nodes=\{nodes * levels} candidate_nodes=\{candidate_nodes} full_edges=\{edges * levels} seed_edges=\{edges} witness_edges=\{candidate_edges} full_cpu_us=\{old_cleanup_cpu} candidate_cpu_us=\{cleanup_cpu} full_wall_us=\{old_cleanup_wall} candidate_wall_us=\{cleanup_wall}",
+      )
+      println(
+        "annotation permutation round=\{round} keys=\{nodes} full_edges=\{edges * levels} packed_edges=\{edges} full_cpu_us=\{old_sort_cpu} packed_cpu_us=\{sort_cpu} full_wall_us=\{old_sort_wall} packed_wall_us=\{sort_wall}",
+      )
+    }
+  }
+  if native_cpu {
+    @sys.flush_stdout()
+  }
+
+  let paths : Array[AnnotationPath] = []
+  let partitioner : Partitioner = {
+    observe_annotation: Some(path => paths.push(path)),
+  }
+  assert_eq(partitioner.run(config), 0)
+  let mapping : Array[@model.NBGToEBG] = @model.read_nbg_mapping(
+    output + ".osrm.cnbg_to_ebg",
+  )
+  assert_eq(mapping.map(entry => entry.forward_ebg_node), expected)
+  renumber_partitions(oracle, expected[:])
+  let expected_mlp = @mld_data.MultiLevelPartitionImpl::from_partitions(
+    oracle.map(level => level[:])[:],
+    cell_counts[:],
+  )
+  let actual_mlp = @mld_data.MultiLevelPartitionImpl::new()
+  @mld_data.read_partition(output + ".osrm.partition", actual_mlp)
+  assert_eq(
+    actual_mlp.get_number_of_levels(),
+    expected_mlp.get_number_of_levels(),
+  )
+  for level in 1..<=levels {
+    let id = level.to_byte()
+    assert_eq(
+      actual_mlp.get_number_of_cells(id),
+      expected_mlp.get_number_of_cells(id),
+    )
+    for node in 0..<nodes {
+      assert_eq(
+        actual_mlp.get_cell(id, node.to_uint()),
+        expected_mlp.get_cell(id, node.to_uint()),
+      )
+    }
+  }
+  assert_eq(paths, [BoundaryCandidates, PackedPermutation])
+}

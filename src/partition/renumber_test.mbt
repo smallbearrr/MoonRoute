@@ -58,3 +58,31 @@ test "unit_tests/partitioner/renumber.cpp::renumber_tests/unsplitable_case" {
   let permutation = @partition.make_permutation(graph, [l1, l2, l3, l4])
   assert_eq(permutation, [0U, 7U, 8U, 5U, 6U, 11U, 4U, 3U, 9U, 10U, 1U, 2U])
 }
+
+///|
+test "make_permutation_keeps_border_field_at_exact_uint64_capacity" {
+  let edges : Array[@mld_data.DynamicEdgeBasedGraphEdge] = [
+    @mld_data.dynamic_edge_based_graph_edge(
+      2U,
+      0U,
+      data=@mld_data.EdgeBasedGraphEdgeData::with_values(
+        0U,
+        @base.to_alias(1),
+        @base.to_alias(1.0F),
+        @base.to_alias(1),
+        true,
+        false,
+      ),
+    ),
+  ]
+  let graph = @mld_data.DynamicEdgeBasedGraph::from_edges(3, edges[:])
+  let low_max = 268435455U
+  let high_max = 4294967295U
+  let partitions : Array[@partition.Partition] = [
+    [low_max, 0U, 0U],
+    [high_max, 0U, 0U],
+  ]
+
+  let permutation = @partition.make_permutation(graph, partitions)
+  assert_eq(permutation, [1U, 2U, 0U])
+}
