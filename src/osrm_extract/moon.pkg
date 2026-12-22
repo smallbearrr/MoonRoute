@@ -1,6 +1,11 @@
 import {
+  "moonbitlang/core/env",
+  "moonbitlang/core/path",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/base",
   "smallbearrr/moonroute/src/extractor_main",
   "smallbearrr/moonroute/src/lua_runtime",
+  "smallbearrr/moonroute/src/native_profile",
 }
 
 import {
@@ -19,8 +24,22 @@ import {
 options(
   targets: {
     "driving_side_test.mbt": [ "native" ],
+    "car_profile_native_wbtest.mbt": [ "native" ],
+    "car_extract_native_test.mbt": [ "native" ],
     "extract_native_test.mbt": [ "native" ],
     "extract_output_native_test.mbt": [ "native" ],
     "parallel_extract_native_test.mbt": [ "native" ],
   },
 )
+
+import {
+  "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/osmium",
+  "smallbearrr/moonroute/lib/sys",
+  "smallbearrr/moonroute/src/model",
+  "smallbearrr/moonroute/src/profile_api",
+  "smallbearrr/moonroute/src/osm_ext",
+  "smallbearrr/moonroute/src/base",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+} for "wbtest"

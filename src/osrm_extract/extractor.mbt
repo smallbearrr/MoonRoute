@@ -28,15 +28,34 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
   let driving_side_mode = @extractor_main.parse_mode(config.driving_side_index).unwrap_or(
     @extractor_main.Off,
   )
-  let scripting_environment = @lua_runtime.Sol2ScriptingEnvironment::new(
-    config.profile_path,
-    config.location_dependent_data_paths,
-    driving_side_mode~,
-  )
   let extractor = @extractor_main.Extractor::new(config)
-  ignore(
-    extractor.run_with_block_profile(scripting_environment, () => {
-      scripting_environment.block_profile()
-    }),
-  )
+  let native_requested = @env.get_env_var("MOONROUTE_NATIVE_CAR_PROFILE") ==
+    Some("1")
+  if use_native_car(native_requested, config, driving_side_mode) {
+    @base.Log::new(@base.LogInfo)
+    .write("Using native standard car profile")
+    .flush()
+    let environment = @native_profile.NativeCarEnvironment::new()
+    ignore(
+      extractor.run_with_block_profile(environment, () => {
+        Some(environment.block_profile())
+      }),
+    )
+  } else {
+    if native_requested {
+      @base.Log::new(@base.LogInfo)
+      .write("Native standard car profile unavailable, using Lua profile")
+      .flush()
+    }
+    let environment = @lua_runtime.Sol2ScriptingEnvironment::new(
+      config.profile_path,
+      config.location_dependent_data_paths,
+      driving_side_mode~,
+    )
+    ignore(
+      extractor.run_with_block_profile(environment, () => {
+        environment.block_profile()
+      }),
+    )
+  }
 }
