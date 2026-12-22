@@ -1,6 +1,36 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+test "production tag and numeric comparison benchmark" {
+  let context = LuaScriptingContext::new(
+    @profile_api.LocationDependentData::new([]),
+    @extractor_main.DrivingSideIndex::new(Off),
+  )
+  let buffer = @osmium.Buffer::new()
+  ignore(buffer.add_way(id=1L, nodes=[], tags=[("highway", "residential")]))
+  let binding = context.get_objects().way
+  let way = buffer.ways()[0]
+  let runner = context.state.load(
+    b"local way,n=...; local hits=0; for i=1,n do local road=way:get_value_by_key('highway'); local missing=way:get_value_by_key('surface','paved'); if road and missing and i>=1.0 and i<=n then hits=hits+1 end end; return hits",
+    "tag benchmark",
+  )
+  for count in [10000L, 50000L, 150000L] {
+    let args = [binding.wrap_lazy(way), @lua.Value::int(count)]
+    let samples = []
+    for _ in 0..<5 {
+      let start = @bench.monotonic_clock_start()
+      let result = context.state.call(runner, args)
+      samples.push(@bench.monotonic_clock_end(start) / 1000.0)
+      assert_eq(result[0].as_int(), Some(count))
+    }
+    samples.sort()
+    println(
+      "tag benchmark iterations=\{count}, median_ms=\{samples[2]}, samples=\{Repr(samples)}, peak_rss_bytes=\{@platform.peak_ram_used_in_bytes()}",
+    )
+  }
+}
+
+///|
 fn put_varint(out : @buffer.Buffer, n : Int32) -> Unit {
   let mut value = n
   while value >= 128 {

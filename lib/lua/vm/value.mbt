@@ -73,6 +73,14 @@ pub(open) trait UserdataBinding {
   fn write(Self, Value, Value) -> Unit raise LuaError
   fn accepts(Self, Value) -> Bool
   fn extract(Self, Value) -> Bool
+  /// Extract through an owner-checked binding using only non-observing code.
+  /// Check the full extraction path before invoking any projection.
+  fn extract_unobserved(Self, Value) -> Bool = _
+}
+
+///|
+impl UserdataBinding with fn extract_unobserved(_, _) {
+  false
 }
 
 ///|
@@ -142,15 +150,56 @@ pub fn Value::bytes(value : Bytes) -> Value {
 ///|
 pub fn Value::native(name : String, f : NativeFunction) -> Value {
   Function(
-    Native({ id: new_identity(), name, f, preserves_call_frames: true, }),
+    Native({
+      id: new_identity(),
+      name,
+      f,
+      preserves_call_frames: true,
+      bound_single: None,
+    }),
   )
 }
 
 ///|
 pub fn Value::native_reusable(name : String, f : NativeFunction) -> Value {
   Function(
-    Native({ id: new_identity(), name, f, preserves_call_frames: false, }),
+    Native({
+      id: new_identity(),
+      name,
+      f,
+      preserves_call_frames: false,
+      bound_single: None,
+    }),
   )
+}
+
+///|
+/// Opt in to an unframed, single-result call after direct lookup on an active
+/// binding with this owner. The receiver is checked again after evaluation of
+/// arguments. The callback must neither reenter the VM nor observe its stack
+/// or perform other observable effects. None declines the call without effects.
+/// Raised errors must be independent of VM state. The VM supplies the trace.
+pub fn Value::native_bound_single(
+  name : String,
+  f : NativeFunction,
+  owner : Table,
+  call : (&UserdataBinding, Value, Value) -> Value? raise LuaError,
+) -> Value {
+  Function(
+    Native({
+      id: new_identity(),
+      name,
+      f,
+      preserves_call_frames: true,
+      bound_single: Some({ owner, call, }),
+    }),
+  )
+}
+
+///|
+priv struct BoundSingle {
+  owner : Table
+  call : (&UserdataBinding, Value, Value) -> Value? raise LuaError
 }
 
 ///|
@@ -159,6 +208,7 @@ pub struct NativeFunctionRecord {
   name : String
   f : NativeFunction
   priv preserves_call_frames : Bool
+  priv bound_single : BoundSingle?
 }
 
 ///|
@@ -358,20 +408,30 @@ fn Value::identity(self : Value) -> UInt64? {
 }
 
 ///|
+fn Value::has_identity(self : Value, id : UInt64) -> Bool {
+  match self {
+    Table(value) => value.id == id
+    Function(Lua(value)) => value.id == id
+    Function(Native(value)) => value.id == id
+    Userdata(value) => value.id == id
+    _ => false
+  }
+}
+
+///|
 pub fn Value::raw_equal(self : Value, other : Value) -> Bool {
   match (self, other) {
     (Nil, Nil) => true
     (Boolean(a), Boolean(b)) => a == b
     (Integer(a), Integer(b)) => a == b
     (Float(a), Float(b)) => a == b
-    (Integer(a), Float(b)) | (Float(b), Integer(a)) =>
-      exact_integer(b) == Some(a)
+    (Integer(a), Float(b)) | (Float(b), Integer(a)) => integer_equal_float(a, b)
     (String(a), String(b)) => physical_equal(a, b) || a == b
-    _ =>
-      match self.identity() {
-        Some(id) => other.identity() == Some(id)
-        None => false
-      }
+    (Table(value), _) => other.has_identity(value.id)
+    (Function(Lua(value)), _) => other.has_identity(value.id)
+    (Function(Native(value)), _) => other.has_identity(value.id)
+    (Userdata(value), _) => other.has_identity(value.id)
+    _ => false
   }
 }
 

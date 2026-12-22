@@ -714,8 +714,11 @@ fn State::location(self : State, index : Int32) -> String {
 }
 
 ///|
-fn State::traceback(self : State) -> String {
+fn State::traceback(self : State, host? : String) -> String {
   let out = StringBuilder()
+  if host is Some(name) {
+    out.write_string("[host]:0: in function <\{name}>\n")
+  }
   for at = self.calls.length() - 1; at >= 0; at = at - 1 {
     let frame = self.calls[at]
     let name = frame.name.unwrap_or("anonymous")
