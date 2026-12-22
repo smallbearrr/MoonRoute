@@ -8,11 +8,23 @@ pub struct RecursiveBisectionState {
   priv graph : BisectionGraph
   priv ids : Array[@base.BisectionID]
   priv mut scc_levels : UInt32
+  priv mut cuts : Int64
+  priv mut remove_calls : Int64
+  priv mut copied_edges : Int64
+  priv mut slope_workers : Int32
 }
 
 ///|
 pub fn RecursiveBisectionState::new(graph : BisectionGraph) -> Self {
-  { graph, ids: Array::make(graph.number_of_nodes(), 0U), scc_levels: 0U, }
+  {
+    graph,
+    ids: Array::make(graph.number_of_nodes(), 0U),
+    scc_levels: 0U,
+    cuts: 0L,
+    remove_calls: 0L,
+    copied_edges: 0L,
+    slope_workers: 1,
+  }
 }
 
 ///|
@@ -44,6 +56,7 @@ pub fn RecursiveBisectionState::apply_bisection(
   partition : ArrayView[Bool],
 ) -> NodeIterator {
   let graph = self.graph
+  self.cuts += 1L
   let flag = 1U << (BISECTION_ID_BITS - depth - 1)
   let range = graph.nodes()[begin:end]
   let flags = partition[:range.length()]
@@ -54,15 +67,17 @@ pub fn RecursiveBisectionState::apply_bisection(
       self.ids[original_id] = self.ids[original_id] | flag
     }
   }
-  let is_left = (node : BisectionGraphNode) => {
-    (self.get_bisection_id(node.value.original_id) & flag) == 0U
-  }
+  // Targets refer to positions in this range before the stable regrouping.
+  // Read the accumulated bit so a repeated cut also sees earlier assignments.
+  let is_left = FixedArray::makei(nodes.length(), index => {
+    (self.get_bisection_id(nodes[index].value.original_id) & flag) == 0U
+  })
 
   let mapping = FixedArray::make(nodes.length(), 0U)
   let mut left_count = 0
   let mut right_count = 0
   for index, node in nodes {
-    let left = is_left(node)
+    let left = is_left[index]
     if left {
       mapping[index] = left_count.reinterpret_as_uint()
       left_count += 1
@@ -72,16 +87,26 @@ pub fn RecursiveBisectionState::apply_bisection(
     }
 
     let old_end = node.edges_end
-    let retained_end = graph.remove_edges(node, edge => {
-      left != is_left(nodes[edge.value.target.reinterpret_as_int()])
-    })
+    let mut retained_end = old_end
+    for edge_index in node.edges_begin..<old_end {
+      let target = graph.edges[edge_index].value.target.reinterpret_as_int()
+      if left != is_left[target] {
+        retained_end = graph.remove_edges(node, edge => {
+          left != is_left[edge.value.target.reinterpret_as_int()]
+        })
+        // Stable compaction writes each retained and removed slot once.
+        self.remove_calls += 1L
+        self.copied_edges += (old_end - node.edges_begin).to_int64()
+        break
+      }
+    }
     for edge_index in retained_end..<old_end {
       graph.edges[edge_index].graph_index = edge_index
     }
   }
   let center = begin + left_count
   for index, node in nodes {
-    let group_begin = if is_left(node) { begin } else { center }
+    let group_begin = if is_left[index] { begin } else { center }
     let position = group_begin + mapping[index].reinterpret_as_int()
     graph.nodes[position] = node
     node.graph_index = position
