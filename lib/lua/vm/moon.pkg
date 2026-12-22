@@ -10,6 +10,8 @@ import {
 
 import {
   "moonbitlang/core/bench",
+  "smallbearrr/moonroute/lib/lua",
+  "smallbearrr/moonroute/lib/sys",
 } for "test"
 
 import {

@@ -512,6 +512,20 @@ fn State::unwind_call(
 }
 
 ///|
+fn State::push_host_frame(
+  self : State,
+  name : String?,
+  is_method : Bool,
+  args : Array[Value],
+) -> Unit {
+  self.mark_calls_exposed()
+  // The host may keep this frame. Leave the reusable frame at this depth
+  // for a later unobserved call.
+  self.calls.push({ chunk: None, name, is_method, values: args, line: 0, })
+  self.call_exposed.push(true)
+}
+
+///|
 fn State::call_native(
   self : State,
   invocation : Invocation,
@@ -530,15 +544,12 @@ fn State::call_native(
   let name = Some(invocation.site.display_name().unwrap_or(native.name))
   let is_method = invocation.site is MethodCall(_)
   if native.preserves_call_frames {
-    self.mark_calls_exposed()
-    // The host may keep this frame. Leave the reusable frame at this depth
-    // for a later unobserved call.
-    self.calls.push({ chunk: None, name, is_method, values: args, line: 0, })
+    self.push_host_frame(name, is_method, args)
   } else {
     self.calls.push(self.take_call_frame(depth, None, name, is_method, args, 0))
     self.unexposed_call_count += 1
+    self.call_exposed.push(false)
   }
-  self.call_exposed.push(native.preserves_call_frames)
   (native.f)(self, args)
 }
 

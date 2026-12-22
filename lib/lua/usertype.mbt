@@ -23,6 +23,7 @@ priv struct BaseLink[T] {
   lookup : (Bytes) -> Member[T]?
   install : (Table, () -> T) -> Unit
   includes : (Value) -> Bool
+  extract : (T, Value) -> Bool
 }
 
 ///|
@@ -281,6 +282,7 @@ pub fn[T, P] UserType::base(
       base.install_extractors(meta, () => as_parent(get_obj()))
     },
     includes: key => base.includes(key),
+    extract: (obj, key) => base.extract(as_parent(obj), key),
   })
 }
 
@@ -333,6 +335,22 @@ fn[T] Binding::install_extractors(
 }
 
 ///|
+/// Match the first depth-first installation of a private key. Only convert
+/// along the selected path, since a parent projection can run host code.
+fn[T] Binding::extract(self : Binding[T], obj : T, key : Value) -> Bool {
+  if self.extractor.key.raw_equal(key) {
+    self.extractor.extracted = Some(obj)
+    return true
+  }
+  for base in self.bases {
+    if (base.includes)(key) {
+      return (base.extract)(obj, key)
+    }
+  }
+  false
+}
+
+///|
 fn[T] Extractor::lookup(self : Extractor[T], value : Value) -> Value {
   match value {
     Userdata(data) =>
@@ -347,14 +365,20 @@ fn[T] Extractor::read(
   vm : @vm.State,
   value : Value,
 ) -> T raise LuaError {
-  if self.lookup(value) is Function(Native(native)) {
+  if value is Userdata(data) && data.binding(binding_owner) is Some(binding) {
+    if !binding.extract(self.key) {
+      raise expected(value, self.name)
+    }
+  } else if self.lookup(value) is Function(Native(native)) {
     // This is a private data access, so it consumes no Lua call frame.
     ignore((native.f)(vm, []))
-    let obj = self.extracted
-    self.extracted = None
-    if obj is Some(obj) {
-      return obj
-    }
+  } else {
+    raise expected(value, self.name)
+  }
+  let obj = self.extracted
+  self.extracted = None
+  if obj is Some(obj) {
+    return obj
   }
   raise expected(value, self.name)
 }
@@ -371,6 +395,9 @@ pub fn[T] UserType::unwrap(
 pub fn[T] UserType::parameter(self : UserType[T]) -> Parameter {
   let extractor = self.binding.extractor
   Parameter::new(self.name, value => {
+    if value is Userdata(data) && data.binding(binding_owner) is Some(binding) {
+      return binding.accepts(extractor.key)
+    }
     extractor.lookup(value) is Function(Native(_))
   })
 }
@@ -380,27 +407,28 @@ fn[T] Binding::read(
   self : Binding[T],
   obj : T,
   key : Value,
-) -> Value raise LuaError {
+) -> @vm.UserdataRead {
   if key is String(bytes) {
     match self.find_member(bytes) {
-      Some(Method(callable)) => return callable
-      Some(Property(get, _)) => return get(obj)
+      Some(Method(callable)) => return Immediate(callable)
+      Some(Property(get, _)) => return Callback(() => get(obj))
       None => ()
     }
     if self.string_map is Some(mapping) {
-      let name : String = FromLua::from_lua(key)
-      return (mapping.get)(obj, name)
+      return Callback(() => (mapping.get)(obj, FromLua::from_lua(key)))
     }
   }
   if self.sequence is Some(seq) {
-    let index : Result[Int32, LuaError] = Ok(FromLua::from_lua(key)) catch {
-      err => Err(err)
-    }
-    if index is Ok(i) && i >= 1 && i <= (seq.len)(obj) {
-      return (seq.get)(obj, i - 1)
-    }
+    return Callback(() => {
+      let i : Int32 = FromLua::from_lua(key) catch { _ => return Value::Nil }
+      if i >= 1 && i <= (seq.len)(obj) {
+        (seq.get)(obj, i - 1)
+      } else {
+        Value::Nil
+      }
+    })
   }
-  Value::Nil
+  Immediate(Value::Nil)
 }
 
 ///|
@@ -439,15 +467,48 @@ pub fn[T] UserType::wrap(self : UserType[T], obj : T) -> Value {
 }
 
 ///|
-/// Wrap an object whose type registration is complete. Member access and
-/// unwrapping materialize its metatable on first use.
+/// Wrap an object whose type registration is complete. Only metatable
+/// observation or other meta operations need to build its per-object table.
 pub fn[T] UserType::wrap_lazy(self : UserType[T], obj : T) -> Value {
-  let binding = self.binding
+  let receiver = BoundObject::{ binding: self.binding, obj, }
   Value::userdata(
-    @vm.Userdata::with_lazy_metatable(self.name, 0UL, () => {
-      binding.object_metatable(obj)
-    }),
+    @vm.Userdata::with_binding(self.name, binding_owner, receiver),
   )
+}
+
+///|
+/// Keep extractor keys within this binding implementation.
+let binding_owner : Table = Table::new()
+
+///|
+priv struct BoundObject[T] {
+  binding : Binding[T]
+  obj : T
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn metatable(self) {
+  self.binding.object_metatable(self.obj)
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn lookup(self, key) {
+  self.binding.read(self.obj, key)
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn write(self, key, value) {
+  self.binding.write(self.obj, key, value)
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn accepts(self, key) {
+  self.binding.includes(key)
+}
+
+///|
+impl[T] @vm.UserdataBinding for BoundObject[T] with fn extract(self, key) {
+  self.binding.extract(self.obj, key)
 }
 
 ///|
@@ -471,7 +532,10 @@ fn[T] Binding::object_metatable(self : Binding[T], obj : T) -> Table {
   meta.set_str(
     "__index",
     Value::native(name + ".__index", (_, args) => {
-      [self.read(obj, args.get(1).unwrap_or(Value::Nil))]
+      match self.read(obj, args.get(1).unwrap_or(Value::Nil)) {
+        Immediate(value) => [value]
+        Callback(get) => [get()]
+      }
     }),
   )
   meta.set_str(

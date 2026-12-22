@@ -78,6 +78,49 @@ fn State::index_named(
 }
 
 ///|
+fn State::read_bound(
+  self : State,
+  binding : &UserdataBinding,
+  name : String,
+  target : Value,
+  key : Value,
+) -> RuntimeValue raise LuaError {
+  let depth = self.calls.length()
+  if depth >= self.max_call_depth {
+    raise self.failure("stack overflow")
+  }
+  match binding.lookup(key) {
+    Immediate(value) => RuntimeValue::from_value(value)
+    Callback(get) => {
+      self.push_host_frame(Some(name + ".__index"), false, [target, key])
+      let value = get() catch { error => raise self.unwind_call(depth, error) }
+      self.pop_calls(depth)
+      RuntimeValue::from_value(value)
+    }
+  }
+}
+
+///|
+fn State::write_bound(
+  self : State,
+  binding : &UserdataBinding,
+  name : String,
+  target : Value,
+  key : Value,
+  value : Value,
+) -> Unit raise LuaError {
+  let depth = self.calls.length()
+  if depth >= self.max_call_depth {
+    raise self.failure("stack overflow")
+  }
+  self.push_host_frame(Some(name + ".__newindex"), false, [target, key, value])
+  binding.write(key, value) catch {
+    error => raise self.unwind_call(depth, error)
+  }
+  self.pop_calls(depth)
+}
+
+///|
 fn State::index_operand(
   self : State,
   object : Value,
@@ -92,6 +135,8 @@ fn State::index_operand(
       if !value.is_nil() {
         return value
       }
+    } else if target is Userdata(data) && data.active_binding() is Some(binding) {
+      return self.read_bound(binding, data.type_name, target, key)
     }
     match self.metafield(target, b"__index") {
       Nil => {
@@ -135,6 +180,8 @@ fn State::index_bytes_operand(
       if !value.is_nil() {
         return value
       }
+    } else if target is Userdata(data) && data.active_binding() is Some(binding) {
+      return self.read_bound(binding, data.type_name, target, Value::bytes(key))
     }
     match self.metafield(target, b"__index") {
       Nil => {
@@ -184,6 +231,15 @@ fn State::set_index_operand(
 ) -> Unit raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
+    if target is Userdata(data) && data.active_binding() is Some(binding) {
+      return self.write_bound(
+        binding,
+        data.type_name,
+        target,
+        key,
+        value.to_value(),
+      )
+    }
     let setter = self.metafield(target, b"__newindex")
     if target is Table(table) &&
       (setter is Nil || !table.get_operand(key).is_nil()) {
@@ -220,6 +276,15 @@ fn State::set_index_bytes_operand(
 ) -> Unit raise LuaError {
   let mut target = object
   for _ in 0..<2000 {
+    if target is Userdata(data) && data.active_binding() is Some(binding) {
+      return self.write_bound(
+        binding,
+        data.type_name,
+        target,
+        Value::bytes(key),
+        value.to_value(),
+      )
+    }
     let setter = self.metafield(target, b"__newindex")
     if target is Table(table) &&
       (setter is Nil || !table.get_bytes_operand(key).is_nil()) {
