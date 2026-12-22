@@ -47,6 +47,7 @@ pub fn Builder::finished_bytes(Self) -> Bytes
 pub fn Builder::finished_size(Self) -> Int32
 pub fn Builder::force_defaults(Self, Bool) -> Unit
 pub fn Builder::new(initial_size? : Int32) -> Self
+pub fn Builder::new_compact(initial_size? : Int32) -> Self
 pub fn Builder::reset(Self) -> Unit
 pub fn Builder::start_table(Self) -> Unit
 

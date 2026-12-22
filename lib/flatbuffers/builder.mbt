@@ -19,14 +19,7 @@ struct VtableEntry {
 
 ///|
 fn u32_bytes(value : UInt32) -> Bytes {
-  Bytes::from_array(
-    [
-      value.to_byte(),
-      (value >> 8).to_byte(),
-      (value >> 16).to_byte(),
-      (value >> 24).to_byte(),
-    ][:],
-  )
+  Bytes::makei(4, index => (value >> (index * 8)).to_byte())
 }
 
 ///|
@@ -49,10 +42,11 @@ fn i16_bytes(value : Int16) -> Bytes {
 ///|
 pub struct Builder {
   mut data : Array[Byte]
+  priv compact : Bool
   priv mut storage : Array[Byte]
   priv mut cursor : Int32
   priv mut expansion_count : Int32
-  priv mut moved_bytes : Int32
+  priv mut moved_bytes : Int64
   mut fields : Array[FieldValue]
   mut vtables : Array[VtableEntry]
   mut object_start : Int32
@@ -62,15 +56,53 @@ pub struct Builder {
 }
 
 ///|
+/// Builds directly in the public `data` array. Retained references observe
+/// subsequent writes until reset or replacement of the array.
 pub fn Builder::new(initial_size? : Int32) -> Builder {
+  let data = match initial_size {
+    Some(size) if size > 0 => Array(capacity=size)
+    _ => []
+  }
+  Builder::init(data, [], compact=false)
+}
+
+///|
+/// Builds backwards in private storage, reusing capacity on reset.
+/// `data` starts empty and is ignored throughout construction and finish.
+/// Use `finished_size()` for the current length and `finished_bytes()` for
+/// an independent snapshot, including before finish.
+///
+/// ```mbt check
+/// test {
+///   let builder = @flatbuffers.Builder::new_compact(initial_size=8)
+///   builder.start_table()
+///   builder.finish(builder.end_table())
+///   assert_eq(builder.finished_bytes().length(), builder.finished_size())
+/// }
+/// ```
+pub fn Builder::new_compact(initial_size? : Int32) -> Builder {
   let capacity = match initial_size {
     Some(size) if size > 0 => size
     _ => 64
   }
+  Builder::init([], Array::make(capacity, 0), compact=true)
+}
+
+///|
+fn Builder::init(
+  data : Array[Byte],
+  storage : Array[Byte],
+  compact~ : Bool,
+) -> Builder {
   {
-    data: [],
-    storage: Array::make(capacity, b'\x00'),
-    cursor: capacity,
+    data,
+    compact,
+    storage,
+    cursor: if compact {
+      storage.length()
+    } else {
+      0
+    },
     expansion_count: 0,
     moved_bytes: 0,
     fields: [],
@@ -83,82 +115,80 @@ pub fn Builder::new(initial_size? : Int32) -> Builder {
 }
 
 ///|
-fn Builder::size(self : Builder) -> Int32 {
-  self.storage.length() - self.cursor
-}
-
-///|
-fn Builder::ensure_space(self : Builder, count : Int32) -> Unit {
-  if count > self.cursor {
-    let used = self.size()
-    let required = used + count
-    let mut capacity = self.storage.length()
-    if capacity == 0 {
-      capacity = 64
-    }
-    while capacity < required {
-      capacity = capacity * 2
-    }
-    let next = Array::make(capacity, b'\x00')
-    for i in 0..<used {
-      next[capacity - used + i] = self.storage[self.cursor + i]
-    }
-    self.storage = next
-    self.cursor = capacity - used
-    self.expansion_count += 1
-    self.moved_bytes += used
+fn Builder::buffer(self : Builder) -> Array[Byte] {
+  if self.compact {
+    self.storage
+  } else {
+    self.data
   }
 }
 
 ///|
+fn Builder::size(self : Builder) -> Int32 {
+  self.buffer().length() - self.cursor
+}
+
+///|
+fn growth_capacity(current : Int32, required : Int32) -> Int32 {
+  let mut capacity = if current == 0 { 8 } else { current }
+  while capacity < required {
+    if capacity > 0x3fff_ffff {
+      return 0x7fff_ffff
+    }
+    capacity *= 2
+  }
+  capacity
+}
+
+///|
+// Reserve one contiguous prefix. The public array always starts at zero,
+// while the private message occupies storage[cursor:] and grows to the left.
 fn Builder::reserve(self : Builder, count : Int32) -> Int32 {
-  self.ensure_space(count)
-  self.cursor = self.cursor - count
+  guard! count >= 0
+  if count <= self.cursor {
+    self.cursor -= count
+    return self.cursor
+  }
+  let used = self.size()
+  guard! count <= 0x7fff_ffff - used
+  let required = used + count
+  if !self.compact {
+    let data = self.data
+    if required > data.capacity() {
+      data.reserve_capacity(growth_capacity(data.capacity(), required))
+    }
+    data.resize(required, 0)
+    data[:used].blit_to(data, dst_offset=count)
+    return 0
+  }
+  let capacity = growth_capacity(self.storage.length(), required)
+  let next = Array::make(capacity, b'\x00')
+  self.storage[self.cursor:].blit_to(next, dst_offset=capacity - used)
+  self.storage = next
+  self.cursor = capacity - required
+  self.expansion_count += 1
+  self.moved_bytes += used.to_int64()
   self.cursor
 }
 
 ///|
-fn Builder::write_logical(self : Builder, at : Int32, byte : Byte) -> Unit {
-  self.storage[self.cursor + at] = byte
-}
-
-///|
-fn Builder::sync_data(self : Builder) -> Unit {
-  let size = self.size()
-  let result = Array::make(size, b'\x00')
-  for i in 0..<size {
-    result[i] = self.storage[self.cursor + i]
-  }
-  self.data = result
-}
-
-///|
-fn Builder::prepend_byte(self : Builder, byte : Byte) -> Unit {
-  let at = self.reserve(1)
-  self.storage[at] = byte
-}
-
-///|
-fn Builder::prepend_bytes(self : Builder, bytes : Bytes) -> Unit {
+fn Builder::prepend_bytes(self : Builder, bytes : BytesView) -> Unit {
   let at = self.reserve(bytes.length())
+  let buffer = self.buffer()
   for i in 0..<bytes.length() {
-    self.storage[at + i] = bytes[i]
-  }
-}
-
-///|
-fn Builder::prepend_bytes_view(self : Builder, bytes : BytesView) -> Unit {
-  let at = self.reserve(bytes.length())
-  for i in 0..<bytes.length() {
-    self.storage[at + i] = bytes[i]
+    buffer[at + i] = bytes[i]
   }
 }
 
 ///|
 fn Builder::pad(self : Builder, count : Int32) -> Unit {
+  if count == 0 {
+    return
+  }
   let at = self.reserve(count)
+  let buffer = self.buffer()
   for i in 0..<count {
-    self.storage[at + i] = 0
+    buffer[at + i] = 0
   }
 }
 
@@ -167,6 +197,7 @@ fn Builder::align(self : Builder, size : Int32, extra : Int32) -> Unit {
   if size > self.min_align {
     self.min_align = size
   }
+  guard! extra >= 0 && extra <= 0x7fff_ffff - self.size()
   let padding = (size - (self.size() + extra) % size) % size
   self.pad(padding)
 }
@@ -186,8 +217,8 @@ fn Builder::offset_value(self : Builder, target : Offset) -> Unit {
 
 ///|
 pub fn Builder::reset(self : Builder) -> Unit {
-  self.cursor = self.storage.length()
   self.data = []
+  self.cursor = if self.compact { self.storage.length() } else { 0 }
   self.expansion_count = 0
   self.moved_bytes = 0
   self.fields = []
@@ -208,13 +239,23 @@ pub fn Builder::create_string(self : Builder, value : String) -> Offset {
   let bytes = @utf8.encode(value[:])
   self.align(4, bytes.length() + 5)
   let at = self.reserve(bytes.length() + 1)
+  let buffer = self.buffer()
   for i in 0..<bytes.length() {
-    self.storage[at + i] = bytes[i]
+    buffer[at + i] = bytes[i]
   }
-  self.storage[at + bytes.length()] = 0
+  buffer[at + bytes.length()] = 0
   self.prepend_bytes(u32_bytes(bytes.length().reinterpret_as_uint()))
-  self.sync_data()
   { pos: self.size().reinterpret_as_uint(), }
+}
+
+///|
+fn vector_byte_count(count : Int32, element_size : Int32) -> Int32? {
+  guard count >= 0 &&
+    element_size >= 0 &&
+    (element_size == 0 || count <= 0x7fff_ffff / element_size) else {
+    return None
+  }
+  Some(count * element_size)
 }
 
 ///|
@@ -225,7 +266,7 @@ fn Builder::create_vector_raw(
   alignment : Int32,
   write : (Int32, Int32) -> Unit,
 ) -> Offset {
-  let byte_count = count * element_size
+  let byte_count = vector_byte_count(count, element_size).unwrap()
   self.align(4, byte_count)
   self.align(alignment, byte_count)
   let at = self.reserve(byte_count)
@@ -233,14 +274,14 @@ fn Builder::create_vector_raw(
     write(i, at + i * element_size)
   }
   self.prepend_bytes(u32_bytes(count.reinterpret_as_uint()))
-  self.sync_data()
   { pos: self.size().reinterpret_as_uint(), }
 }
 
 ///|
 fn Builder::write_bytes_at(self : Builder, at : Int32, bytes : Bytes) -> Unit {
+  let buffer = self.buffer()
   for i in 0..<bytes.length() {
-    self.storage[at + i] = bytes[i]
+    buffer[at + i] = bytes[i]
   }
 }
 
@@ -250,7 +291,7 @@ pub fn Builder::create_vector_bool(
   values : Array[Bool],
 ) -> Offset {
   self.create_vector_raw(values.length(), 1, 1, fn(i, at) {
-    self.storage[at] = if values[i] { b'\x01' } else { b'\x00' }
+    self.buffer()[at] = if values[i] { b'\x01' } else { b'\x00' }
   })
 }
 
@@ -259,9 +300,18 @@ pub fn Builder::create_vector_u8(
   self : Builder,
   values : Array[Byte],
 ) -> Offset {
-  self.create_vector_raw(values.length(), 1, 1, fn(i, at) {
-    self.storage[at] = values[i]
-  })
+  // Capture aliased input before padding or opening a prefix in data.
+  let source = if !self.compact && physical_equal(values, self.data) {
+    values.copy()
+  } else {
+    values
+  }
+  let count = source.length()
+  self.align(4, count)
+  let at = self.reserve(count)
+  source.blit_to(self.buffer(), dst_offset=at)
+  self.prepend_bytes(u32_bytes(count.reinterpret_as_uint()))
+  { pos: self.size().reinterpret_as_uint(), }
 }
 
 ///|
@@ -329,14 +379,13 @@ pub fn Builder::create_vector_offsets(
   self : Builder,
   values : Array[Offset],
 ) -> Offset {
-  self.align(4, values.length() * 4 + 4)
+  self.align(4, vector_byte_count(values.length(), 4).unwrap())
   let mut i = values.length() - 1
   while i >= 0 {
     self.offset_value(values[i])
     i = i - 1
   }
   self.prepend_bytes(u32_bytes(values.length().reinterpret_as_uint()))
-  self.sync_data()
   { pos: self.size().reinterpret_as_uint(), }
 }
 
@@ -348,18 +397,21 @@ pub fn Builder::create_vector_structs(
   align : Int32,
   write : (Int32, FixedArray[Byte], Int32) -> Unit,
 ) -> Offset {
-  let bytes = FixedArray::make(count * struct_size, b'\x00')
+  let bytes = FixedArray::make(
+    vector_byte_count(count, struct_size).unwrap(),
+    b'\x00',
+  )
   for i in 0..<count {
     write(i, bytes, i * struct_size)
   }
-  self.align(4, count * struct_size)
-  self.align(align, count * struct_size)
+  self.align(4, bytes.length())
+  self.align(align, bytes.length())
   let at = self.reserve(bytes.length())
+  let buffer = self.buffer()
   for i in 0..<bytes.length() {
-    self.storage[at + i] = bytes[i]
+    buffer[at + i] = bytes[i]
   }
   self.prepend_bytes(u32_bytes(count.reinterpret_as_uint()))
-  self.sync_data()
   { pos: self.size().reinterpret_as_uint(), }
 }
 
@@ -380,7 +432,6 @@ fn Builder::add_scalar(
   if self.force || !is_default {
     self.scalar(bytes, alignment)
     self.fields.push({ slot, at: self.size(), })
-    self.sync_data()
   }
 }
 
@@ -478,7 +529,6 @@ pub fn Builder::add_offset(
   if value.pos != 0 {
     self.offset_value(value)
     self.fields.push({ slot, at: self.size(), })
-    self.sync_data()
   }
 }
 
@@ -490,9 +540,8 @@ pub fn Builder::add_struct(
   alignment : Int32,
 ) -> Unit {
   self.align(alignment, bytes.length())
-  self.prepend_bytes_view(bytes)
+  self.prepend_bytes(bytes)
   self.fields.push({ slot, at: self.size(), })
-  self.sync_data()
 }
 
 ///|
@@ -543,11 +592,8 @@ pub fn Builder::end_table(self : Builder) -> Offset {
     Some(pos) =>
       (0, -(self.size().reinterpret_as_uint() - pos).reinterpret_as_int())
     None => {
-      let mut i = vtable_size - 1
-      while i >= 0 {
-        self.prepend_byte(vtable[i])
-        i = i - 1
-      }
+      let at = self.reserve(vtable_size)
+      vtable.blit_to(self.buffer(), dst_offset=at)
       self.vtables.push({
         bytes: vtable,
         pos: self.size().reinterpret_as_uint(),
@@ -555,11 +601,10 @@ pub fn Builder::end_table(self : Builder) -> Offset {
       (vtable_size, vtable_size)
     }
   }
-  let replacement = u32_bytes(relative_offset.reinterpret_as_uint())
-  for i in 0..<4 {
-    self.write_logical(offset_at + i, replacement[i])
-  }
-  self.sync_data()
+  self.write_bytes_at(
+    self.cursor + offset_at,
+    u32_bytes(relative_offset.reinterpret_as_uint()),
+  )
   { pos: (self.size() - offset_at).reinterpret_as_uint(), }
 }
 
@@ -568,17 +613,14 @@ pub fn Builder::finish(self : Builder, root : Offset) -> Unit {
   self.align(self.min_align, 4)
   self.offset_value(root)
   self.finished = true
-  self.sync_data()
 }
 
 ///|
 pub fn Builder::finished_size(self : Builder) -> Int32 {
-  self.sync_data()
   self.size()
 }
 
 ///|
 pub fn Builder::finished_bytes(self : Builder) -> Bytes {
-  self.sync_data()
-  Bytes::from_array(self.data[:])
+  Bytes::from_array(self.buffer()[self.cursor:])
 }

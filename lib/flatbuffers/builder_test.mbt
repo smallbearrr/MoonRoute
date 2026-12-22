@@ -1,6 +1,94 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+test "retained data observes prepends and backpatches until reset" {
+  let builder = @flatbuffers.Builder::new(initial_size=1)
+  let retained = builder.data
+  let text = builder.create_string("old")
+  assert_eq(Bytes::from_array(retained[:]), b"\x03\x00\x00\x00old\x00")
+  retained[4] = b'g'
+  builder.start_table()
+  builder.add_offset(0, text)
+  let root = builder.end_table()
+  builder.finish(root)
+  assert_true(physical_equal(retained, builder.data))
+  let snapshot = builder.finished_bytes()
+  assert_eq(snapshot, Bytes::from_array(retained[:]))
+  assert_eq(@flatbuffers.root_table(snapshot[:]).get_string(0), Some("gld"))
+  builder.reset()
+  assert_false(physical_equal(retained, builder.data))
+  assert_eq(Bytes::from_array(retained[:]), snapshot)
+}
+
+///|
+test "default builder can finish a new message after reset" {
+  let build = fn(builder : @flatbuffers.Builder) {
+    let text = builder.create_string("reused")
+    builder.start_table()
+    builder.add_u32(0, 42U, 0U)
+    builder.add_offset(1, text)
+    builder.add_bool(2, false, false)
+    builder.finish(builder.end_table())
+    builder.finished_bytes()
+  }
+  let expected = build(@flatbuffers.Builder::new())
+  for
+    builder in [
+      @flatbuffers.Builder::new(),
+      @flatbuffers.Builder::new(initial_size=128),
+    ] {
+    builder.force_defaults(true)
+    builder.start_table()
+    builder.add_u64(0, 123UL, 0UL)
+    builder.finish(builder.end_table())
+    for _ in 0..<2 {
+      let previous = builder.data
+      let snapshot = builder.finished_bytes()
+      builder.reset()
+      let current = builder.data
+      assert_false(physical_equal(previous, current))
+      assert_eq(builder.finished_size(), 0)
+      assert_eq(builder.finished_bytes(), b"")
+      assert_false(builder.finished)
+      assert_false(builder.force)
+      assert_eq(builder.min_align, 1)
+      let actual = build(builder)
+      assert_true(builder.finished)
+      assert_true(physical_equal(current, builder.data))
+      assert_eq(builder.finished_size(), expected.length())
+      assert_eq(Bytes::from_array(current[:]), expected)
+      assert_eq(actual, expected)
+      assert_eq(Bytes::from_array(previous[:]), snapshot)
+      let table = @flatbuffers.root_table(actual[:])
+      assert_eq(table.get_u32(0, 0U), 42U)
+      assert_eq(table.get_string(1), Some("reused"))
+      assert_true(table.get_bool(2, true))
+    }
+  }
+}
+
+///|
+test "direct edits affect snapshots and subsequent writes" {
+  let builder = @flatbuffers.Builder::new()
+  builder.start_table()
+  builder.add_u8(0, 7, 0)
+  builder.data[0] = 9
+  let snapshot = builder.finished_bytes()
+  assert_eq(snapshot, b"\x09")
+  let root = builder.end_table()
+  builder.finish(root)
+  let finished = builder.finished_bytes()
+  assert_eq(@flatbuffers.root_table(finished[:]).get_u8(0, 0), 9)
+  builder.data[builder.finished_size() - 1] = 11
+  assert_eq(
+    @flatbuffers.root_table(builder.finished_bytes()[:]).get_u8(0, 0),
+    11,
+  )
+  assert_eq(@flatbuffers.root_table(finished[:]).get_u8(0, 0), 9)
+  assert_eq(snapshot, b"\x09")
+}
+
+///|
 test "empty root table bytes" {
   let builder = Builder::new()
   builder.start_table()
@@ -78,7 +166,15 @@ test "defaults and forced default fields" {
 
 ///|
 test "scalar vector round trips" {
-  let builder = Builder::new()
+  let expected = scalar_vectors(@flatbuffers.Builder::new())
+  assert_eq(
+    scalar_vectors(@flatbuffers.Builder::new_compact(initial_size=1)),
+    expected,
+  )
+}
+
+///|
+fn scalar_vectors(builder : @flatbuffers.Builder) -> Bytes raise {
   let booleans = builder.create_vector_bool([true, false, true])
   let short_values = builder.create_vector_i16([-2, 5])
   let ushort_values = builder.create_vector_u16([3, 65530])
@@ -96,7 +192,8 @@ test "scalar vector round trips" {
   builder.add_offset(6, doubles)
   let root = builder.end_table()
   builder.finish(root)
-  let table = root_table(builder.finished_bytes()[:])
+  let snapshot = builder.finished_bytes()
+  let table = @flatbuffers.root_table(snapshot[:])
   assert_eq(table.vector_bool(0), [true, false, true])
   assert_eq(table.vector_i16(1), [-2, 5])
   assert_eq(table.vector_u16(2), [3, 65530])
@@ -104,6 +201,89 @@ test "scalar vector round trips" {
   assert_eq(table.vector_u64(4), [1UL, 9000000000UL])
   assert_eq(table.vector_f32(5), [1.25, -4.5])
   assert_eq(table.vector_f64(6), [1.25, -4.5])
+  snapshot
+}
+
+///|
+fn mixed_message(builder : @flatbuffers.Builder) -> (Bytes, Bytes) raise {
+  let empty = builder.create_string("")
+  let text = builder.create_string("路线 🚲")
+  let strings = builder.create_vector_offsets([text, empty, text])
+  let empty_vector = builder.create_vector_u64([])
+  let calls = []
+  let structs = builder.create_vector_structs(3, 4, 2, fn(index, bytes, at) {
+    calls.push((index, at, bytes.length()))
+    bytes[at] = (index + 1).to_byte()
+    bytes[at + 3] = 42
+  })
+  assert_eq(calls, [(0, 0, 12), (1, 4, 12), (2, 8, 12)])
+  builder.start_table()
+  builder.force_defaults(true)
+  builder.add_bool(0, false, false)
+  builder.add_u8(1, 255, 0)
+  builder.add_i16(2, -1234, 0)
+  builder.add_u16(3, 65535, 0)
+  builder.add_u32(4, 0xffff_ffffU, 0U)
+  builder.add_u64(5, 0x0123456789abcdefUL, 0UL)
+  builder.add_f32(6, -1.25, 0.0)
+  builder.add_f64(7, 7.5, 0.0)
+  builder.add_struct(8, b"ABCDEFGH"[:], 8)
+  let child = builder.end_table()
+  builder.start_table()
+  builder.add_offset(0, child)
+  builder.add_offset(1, strings)
+  builder.add_offset(2, empty_vector)
+  builder.add_offset(3, structs)
+  let root = builder.end_table()
+  builder.finish(root)
+  let first = builder.finished_bytes()
+  assert_eq(first.length(), builder.finished_size())
+  assert_eq(first.length() % 8, 0)
+  builder.finish(root)
+  let second = builder.finished_bytes()
+  for bytes in [first, second] {
+    let table = @flatbuffers.root_table(bytes[:])
+    let nested = table.get_table(0).unwrap()
+    assert_false(nested.get_bool(0, true))
+    assert_eq(nested.get_u8(1, 0), 255)
+    assert_eq(nested.get_i16(2, 0), -1234)
+    assert_eq(nested.get_u16(3, 0), 65535)
+    assert_eq(nested.get_u32(4, 0U), 0xffff_ffffU)
+    assert_eq(nested.get_u64(5, 0UL), 0x0123456789abcdefUL)
+    assert_eq(nested.get_f32(6, 0.0), -1.25)
+    assert_eq(nested.get_f64(7, 0.0), 7.5)
+    assert_eq(nested.get_struct_bytes(8, 8), Some(b"ABCDEFGH"))
+    assert_eq(table.vector_strings(1), ["路线 🚲", "", "路线 🚲"])
+    assert_eq(table.vector_u64(2), [])
+    assert_eq(table.vector_struct_bytes(3, 4), [
+      b"\x01\x00\x00*", b"\x02\x00\x00*", b"\x03\x00\x00*",
+    ])
+  }
+  (first, second)
+}
+
+///|
+test "mixed snapshots survive repeated finish and reuse at varied capacities" {
+  let expected = mixed_message(@flatbuffers.Builder::new())
+  for capacity in [-1, 0, 1, 3, 1024] {
+    let compact = @flatbuffers.Builder::new_compact(initial_size=capacity)
+    compact.data.push(99)
+    assert_eq(compact.finished_size(), 0)
+    assert_eq(compact.finished_bytes(), b"")
+    let snapshots = mixed_message(compact)
+    assert_eq(compact.data, [99])
+    assert_eq(snapshots, expected)
+    compact.reset()
+    assert_false(compact.finished)
+    assert_false(compact.force)
+    assert_eq(compact.min_align, 1)
+    assert_eq(compact.data.length(), 0)
+    assert_eq(compact.finished_size(), 0)
+    let _ = compact.create_vector_u8(Array::make(128, 7))
+    assert_eq(snapshots, expected)
+    compact.reset()
+    assert_eq(mixed_message(compact), expected)
+  }
 }
 
 ///|
