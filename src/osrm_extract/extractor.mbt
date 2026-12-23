@@ -40,7 +40,12 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
     @base.Log::new(@base.LogInfo)
     .write("Using native standard car profile")
     .flush()
-    let environment = @native_profile.NativeCarEnvironment::new()
+    let driving_side_index = @lua_runtime.new_driving_side_index(
+      driving_side_mode,
+    )
+    let environment = @native_profile.NativeCarEnvironment::new(
+      driving_side_index~,
+    )
     ignore(
       extractor.run_with_pbf_fused_profile(environment, () => {
         Some(environment.block_profile())

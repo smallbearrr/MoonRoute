@@ -12,6 +12,18 @@ priv struct DrivingSideClassifier {
 }
 
 ///|
+pub fn new_driving_side_index(
+  mode : @extractor_main.Mode,
+) -> @extractor_main.DrivingSideIndex raise {
+  let classifier : &@extractor_main.Index? = match mode {
+    @extractor_main.Off => None
+    @extractor_main.Auto | @extractor_main.Always =>
+      Some(DrivingSideClassifier::from_geojson(driving_side_geojson))
+  }
+  @extractor_main.DrivingSideIndex::new(mode, classifier~)
+}
+
+///|
 fn DrivingSideClassifier::from_geojson(source : String) -> Self raise {
   guard @json.parse(source) is { "features": Array(features), .. } else {
     raise @base.exception("Driving side data must contain a feature collection")

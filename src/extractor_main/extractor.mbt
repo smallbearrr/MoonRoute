@@ -533,6 +533,12 @@ fn Extractor::parse_osm_data(
     !@profile_api.ScriptingEnvironment::has_location_dependent_data(
       scripting_environment,
     ) &&
+    (
+      !@profile_api.ScriptingEnvironment::needs_way_locations(
+        scripting_environment,
+      ) ||
+      !pbf_fused_capability
+    ) &&
     !@profile_api.ScriptingEnvironment::observes_nodes_for_driving_side(
       scripting_environment,
     ) &&
