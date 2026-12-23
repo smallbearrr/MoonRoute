@@ -149,6 +149,75 @@ fn initial_node_count(contraction : Contraction) -> Int64 {
 }
 
 ///|
+test "production filter groups match independent hierarchy archives on a skewed graph" {
+  guard @sys.operating_system() == 1 else { return }
+  let policy = @base.get_instance()
+  let level = policy.get_level()
+  defer policy.set_level(level)
+  policy.set_level(LogDebug)
+  let count = 4608
+  let edges : Array[ContractorEdge] = []
+  let mut seed = 0xa76e595bU
+  for node in 0..<count {
+    let dense = node < 36 * 32
+    let width = if dense { 32 } else { 4 }
+    let degree = if dense { 9 } else { 1 }
+    for k in 0..<degree {
+      seed = seed * 1664525U + 1013904223U
+      let step = if k == 0 { 1 } else { k + 1 + ((seed >> 24) % 7U).to_int() }
+      let target = node / width * width + (node + step) % width
+      let weight = 1 + ((seed >> 16) % 41U).to_int()
+      let data = {
+        ..unit_edge(edges.length().reinterpret_as_uint(), true),
+        weight: @base.to_alias(weight),
+      }
+      edges.push({ source: node.to_uint(), target: target.to_uint(), data, })
+    }
+  }
+  let graph = to_contractor_graph(count.to_uint(), edges[:])
+  assert_true(
+    graph.get_out_degree(0U) > graph.get_out_degree((count - 1).to_uint()) * 4,
+  )
+  let masks = ring_filters(96 * 32, count)
+  let filters = [masks[0], masks[1], masks[0].copy(), masks[2]]
+
+  let shared = graph.filter(_ => true)
+  let core = contract_graph(
+    shared,
+    node_is_contractible=Array::makei(count, i => filters.all(mask => mask[i])),
+    core_factor=0.9F.to_double(),
+    workers=1,
+  )
+  let expected = initial_container(shared, core, filters)
+  let shared_core = shared.filter(node => core[node.reinterpret_as_int()])
+  ignore(contract_each_filter(shared_core, core, filters, expected))
+  let expected_graph = make_query_graph(count.to_uint(), expected.edges)
+  let expected_flags = expected.make_edge_filters()
+
+  let timings : Array[ContractTimings] = []
+  let (actual, flags) = contract_excludable_graph_impl(graph, filters, 12, timing => {
+    timings.push(timing)
+  })
+  assert_eq(timings.length(), 3)
+  for timing in timings {
+    assert_eq(timing.work.get("group_workers"), Some(4L))
+    assert_eq(timing.work.get("spmd_fallback_rounds"), Some(0L))
+    assert_true(timing.work.get("priority_block_rounds").unwrap_or(0L) > 0L)
+    assert_true(timing.work.get("parallel_witness_rounds").unwrap_or(0L) > 0L)
+  }
+  assert_eq(flags, expected_flags)
+  let expected_archive = filter_archive(expected_graph, expected_flags)
+  assert_true(filter_archive(actual, flags) == expected_archive)
+  let (public_graph, public_flags) = contract_excludable_graph(
+    graph,
+    filters,
+    workers=12,
+  )
+  assert_eq(public_flags, expected_flags)
+  assert_true(filter_archive(public_graph, public_flags) == expected_archive)
+}
+
+///|
 test "a filtered graph that cannot publish makes the whole batch fall back" {
   guard @sys.operating_system() == 1 else { return }
   let policy = @base.get_instance()

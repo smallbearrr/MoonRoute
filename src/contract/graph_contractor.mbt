@@ -313,6 +313,8 @@ fn Contraction::collect_node_shortcuts(
   inserted : Array[ContractorEdge],
   relax_count : @ref.Ref[Int64]?,
 ) -> Unit {
+  // Search uses the read-only graph directly. The owner's neighbour cache
+  // is a snapshot for the later deletion and priority propagation passes.
   contract_node(
     self.graph,
     node,
@@ -948,6 +950,16 @@ pub fn contract_excludable_graph(
   filters : Array[Array[Bool]],
   workers~ : Int32 = 1,
 ) -> GraphAndFilter raise @base.Exception {
+  contract_excludable_graph_impl(graph, filters, workers, _ => ())
+}
+
+///|
+fn contract_excludable_graph_impl(
+  graph : ContractorGraph,
+  filters : Array[Array[Bool]],
+  workers : Int32,
+  on_contraction : (ContractTimings) -> Unit,
+) -> GraphAndFilter raise @base.Exception {
   let node_count = graph.get_number_of_nodes()
   if filters.length() == 1 && filters[0].all(value => value) {
     return contract_full_graph(graph, workers~)
@@ -979,7 +991,12 @@ pub fn contract_excludable_graph(
     is_shared_core[node.reinterpret_as_int()]
   })
   contract_filtered_cores(
-    shared_core, is_shared_core, filters, container, workers,
+    shared_core,
+    is_shared_core,
+    filters,
+    container,
+    workers,
+    on_contraction~,
   )
   (
     make_query_graph(node_count.reinterpret_as_uint(), container.edges),

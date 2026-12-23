@@ -69,7 +69,7 @@ test "persistent contraction matches sequential bytes with two and eight workers
   let expected = spmd_test_contraction()
   run_contractions([expected], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
   let bytes = contraction_test_bytes(expected)
-  for workers in [2, 8] {
+  for workers in [2, 3, 4, 8, 12] {
     let contraction = spmd_test_contraction()
     let seen = @sys.ForkJoinBuffer::new(workers, 4)
     defer seen.close()
@@ -93,6 +93,156 @@ test "persistent contraction matches sequential bytes with two and eight workers
     }
     assert_true(contraction_test_bytes(contraction) == bytes)
   }
+}
+
+///|
+fn witness_range_fixture() -> Contraction {
+  let edges : Array[ContractorEdge] = []
+  for i in 0U..<3072U {
+    let data = unit_edge(edges.length().reinterpret_as_uint(), true)
+    edges.push({ source: 1024U + i, target: 1024U + (i + 1U) % 3072U, data, })
+    let data = unit_edge(edges.length().reinterpret_as_uint(), true)
+    edges.push({ source: i % 1024U, target: 1024U + i, data, })
+  }
+  new_round_contraction(to_contractor_graph(4096U, edges[:]))
+}
+
+///|
+test "witness capacity retry and incomplete results preserve ordered shortcuts" {
+  let policy = @base.get_instance()
+  let level = policy.get_level()
+  defer policy.set_level(level)
+  policy.set_level(LogDebug)
+  let expected = witness_range_fixture()
+  update_priorities_serial({
+    contraction: expected,
+    nodes: expected.priorities_to_update,
+  })
+  let (expected_nodes, expected_edges) = contract_round_serial(expected)
+  assert_eq(expected_nodes.length(), 1024)
+  assert_eq(expected_edges.length(), 12288)
+  guard @sys.spmd_worker_count(3) == 3 else { return }
+  for incomplete in [false, true] {
+    let actual = witness_range_fixture()
+    let samples : Array[(String, Int32, Int32, Int64, Int64)] = []
+    actual.timings.sample.val = Some((stage, worker, nodes, arcs, us) => {
+      samples.push((stage, worker, nodes, arcs, us))
+    })
+    // Leave room for the priorities but force the shortcut result slots
+    // to overflow. The parent can replay ranges after the join.
+    let capacity = 4096 * 4
+    let shared = @sys.ForkJoinBuffer::new(1, capacity + 3 * SPMD_WORKER_BYTES)
+    defer shared.close()
+    let mut failure = false
+    let mut phases = 0
+    let context : SpmdContractionContext = {
+      shared,
+      capacity,
+      workers: 3,
+      group: None,
+      failed: false,
+      after_worker_phase: worker => {
+        if incomplete && worker == 1 {
+          phases += 1
+          if phases == 2 {
+            let count = shared.get_int(0)
+            let size = (capacity - SPMD_HEADER_BYTES - 4 * count) / 2
+            shared.set_int(0, -2, offset=witness_slot(count, worker, size))
+          }
+        }
+      },
+      on_worker_failure: _ => failure = true,
+    }
+    let (nodes, edges, success) = spmd_contract_round(context, actual)
+    assert_eq(success, !incomplete)
+    assert_eq(failure, incomplete)
+    if !incomplete {
+      assert_true(
+        actual.timings.work.get("witness_capacity_retries").unwrap_or(0L) > 0L,
+      )
+      assert_eq(actual.timings.parallel_rounds, 1)
+      assert_true(
+        actual.timings.work.get("witness_discarded_nodes").unwrap_or(0L) > 0L,
+      )
+      assert_true(
+        actual.timings.work.get("witness_discarded_arcs").unwrap_or(0L) > 0L,
+      )
+      assert_true(
+        samples.any(row => row.0 == "W-overflow" && row.2 > 0 && row.3 > 0L),
+      )
+      assert_true(
+        samples.any(row => row.0 == "W-retry" && row.2 > 0 && row.3 > 0L),
+      )
+      assert_true(samples.any(row => row.0 == "W-wait"))
+      assert_true(samples.any(row => row.0 == "exit-reap"))
+    }
+    assert_eq(nodes, expected_nodes)
+    let serialize = (edges : Array[ContractorEdge]) => {
+      let bytes = FixedArray::make(edges.length() * EDGE_RESULT_WIDTH, b'\x00')
+      for index, edge in edges {
+        write_shortcut(bytes, index * EDGE_RESULT_WIDTH, edge)
+      }
+      Bytes::from_array(bytes[:])
+    }
+    assert_eq(serialize(edges), serialize(expected_edges))
+  }
+}
+
+///|
+test "witness diagnostics separate computation encoding wait and reap" {
+  let policy = @base.get_instance()
+  let level = policy.get_level()
+  defer policy.set_level(level)
+  policy.set_level(LogDebug)
+  let actual = witness_range_fixture()
+  let capacity = 1024 * 1024
+  let shared = @sys.ForkJoinBuffer::new(1, capacity + 3 * SPMD_WORKER_BYTES)
+  defer shared.close()
+  let owner_done = @sys.ForkJoinBuffer::new(1, 4)
+  defer owner_done.close()
+  let samples : Array[(String, Int32, Int32, Int64, Int64)] = []
+  actual.timings.sample.val = Some((stage, worker, nodes, arcs, us) => {
+    samples.push((stage, worker, nodes, arcs, us))
+    if stage == "W" && worker == 0 {
+      owner_done.set_int(0, 1) catch {
+        _ => ()
+      }
+    }
+  })
+  let mut phases = 0
+  let context : SpmdContractionContext = {
+    shared,
+    capacity,
+    workers: 3,
+    group: None,
+    failed: false,
+    after_worker_phase: worker => {
+      if worker == 1 {
+        phases += 1
+        if phases == 2 {
+          // Hold this child in the witness phase until the owner has
+          // completed its search, then keep the completion barrier waiting.
+          for _ in 0..<200 {
+            if owner_done.get_int(0) == 1 {
+              break
+            }
+            @sys.sleep_millis(5)
+          }
+          guard owner_done.get_int(0) == 1 else {
+            raise @base.exception("owner witness did not finish")
+          }
+          @sys.sleep_millis(50)
+        }
+      }
+    },
+    on_worker_failure: _ => (),
+  }
+  let (_, _, success) = spmd_contract_round(context, actual)
+  assert_true(success)
+  assert_true(samples.any(row => row.0 == "W" && row.1 == 1 && row.2 > 0))
+  assert_true(samples.any(row => row.0 == "W-encode" && row.1 == 1))
+  assert_true(samples.any(row => row.0 == "W-wait" && row.4 >= 20000L))
+  assert_true(samples.any(row => row.0 == "exit-reap"))
 }
 
 ///|
