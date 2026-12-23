@@ -9,6 +9,7 @@ async fn run_car_extract_with_env(
   native_env~ : String?,
   native~ : Bool,
   workers~ : Int32 = 1,
+  driving_side~ : String = "off",
   regions? : String,
 ) -> String {
   @fs.mkdir(output)
@@ -21,7 +22,7 @@ async fn run_car_extract_with_env(
     "--threads",
     workers.to_string(),
     "--driving-side-index",
-    "off",
+    driving_side,
     "--verbosity",
     "DEBUG",
   ]
@@ -78,6 +79,7 @@ async fn run_car_extract(
   opt_in~ : Bool,
   native~ : Bool,
   workers~ : Int32 = 1,
+  driving_side~ : String = "off",
   regions? : String,
 ) -> String {
   run_car_extract_with_env(
@@ -88,6 +90,7 @@ async fn run_car_extract(
     native_env=Some(if opt_in { "1" } else { "0" }),
     native~,
     workers~,
+    driving_side~,
     regions?,
   )
 }

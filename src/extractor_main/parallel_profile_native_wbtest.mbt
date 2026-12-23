@@ -50,6 +50,7 @@ test "PBF batches evaluate contiguous blocks in children and replay in input ord
     )
     assert_eq(replayed, 8)
     assert_eq(seen, [0L, 1L, 2L, 3L, 4L, 5L, 6L, 7L])
+    assert_true(pids.length() >= 2)
     assert_eq(pids.length(), workers.reinterpret_as_int())
     for _, ids in pids {
       assert_eq(ids.length(), 8 / workers.reinterpret_as_int())

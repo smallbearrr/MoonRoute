@@ -1025,3 +1025,91 @@ async test "standard car way fields match Lua on every way in the PBF fixture" {
   }
   assert_eq(ways, 27377)
 }
+
+///|
+fn run_native_standard_car_block_profile(
+  input : String,
+  output : String,
+  workers : UInt32,
+  worker_markers : @sys.ForkJoinBuffer,
+) -> Unit raise {
+  let config = @extractor_main.ExtractorConfig::new()
+  config.input_path = input
+  config.use_default_output_names(output + "/map")
+  config.requested_num_threads = workers
+  config.dump_nbg_graph = true
+  let environment = @native_profile.NativeCarEnvironment::new(
+    driving_side_index=@lua_runtime.new_driving_side_index(
+      @extractor_main.Always,
+    ),
+  )
+  let restrictions = @profile_api.RestrictionParser::new(
+    true,
+    false,
+    @profile_api.ScriptingEnvironment::get_restrictions(environment),
+  )
+  let maneuvers = @profile_api.ManeuverOverrideRelationParser::new()
+  let state = @profile_api.ScriptingEnvironment::state(environment)
+  let profile = @extractor_main.BlockProfile::new(buffer => {
+    let pid = @sys.shm_process_id()
+    worker_markers.set_int(pid % 256, pid)
+    let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+    environment.process_elements(results, restrictions, maneuvers)
+    let ways = []
+    for (_, way) in results.resulting_ways {
+      ways.push(way)
+    }
+    let node_ids : Array[@base.OSMNodeID] = []
+    for (node, _) in results.resulting_nodes {
+      node_ids.push(@base.to_alias(node.id.reinterpret_as_uint64()))
+    }
+    node_ids.sort()
+    state.obstacle_map.fixupNodes(node_ids[:])
+    let obstacles = []
+    for index, node_id in node_ids {
+      for obstacle in state.obstacle_map.get_all(index.reinterpret_as_uint()) {
+        obstacles.push((node_id.value().reinterpret_as_int64(), obstacle))
+      }
+    }
+    (ways, obstacles)
+  })
+  let extractor = @extractor_main.Extractor::new(config)
+  assert_eq(
+    extractor.run_with_block_profile(environment, () => Some(profile)),
+    0,
+  )
+}
+
+///|
+async test "native standard car on block workers complete and replay in input order" {
+  let dir = "src/osrm_extract/testdata/.native-on-block-\{@sys.shm_process_id()}"
+  @fs.mkdir(dir)
+  defer @fs.remove(dir, recursive=true)
+  let input = "src/osrm_extract/testdata/monaco.osm.pbf"
+  let serial = dir + "/serial"
+  let parallel = dir + "/parallel"
+  @fs.mkdir(serial)
+  @fs.mkdir(parallel)
+  let serial_markers = @sys.ForkJoinBuffer::new(256, 4)
+  defer serial_markers.close()
+  let parallel_markers = @sys.ForkJoinBuffer::new(256, 4)
+  defer parallel_markers.close()
+  run_native_standard_car_block_profile(input, serial, 1U, serial_markers)
+  run_native_standard_car_block_profile(input, parallel, 4U, parallel_markers)
+  let mut completed_workers = 0
+  for index in 0..<256 {
+    if parallel_markers.get_int(index) != 0 {
+      completed_workers += 1
+    }
+  }
+  assert_true(completed_workers >= 2)
+  let files = @fs.readdir(serial, sort=true)
+  assert_eq(@fs.readdir(parallel, sort=true), files)
+  for file in files {
+    assert_eq(
+      @fs.read_binary(parallel + "/" + file),
+      @fs.read_binary(serial + "/" + file),
+      msg=file,
+    )
+  }
+}
