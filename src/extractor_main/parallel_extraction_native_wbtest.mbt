@@ -405,6 +405,8 @@ async test "PBF fused worker result overflow falls back through the extractor en
   let fallback_output = dir + "/fallback"
   @fs.mkdir(old_output)
   @fs.mkdir(fallback_output)
+  let rejected_output = dir + "/rejected"
+  @fs.mkdir(rejected_output)
 
   let old_config = ExtractorConfig::new()
   old_config.input_path = input
@@ -511,7 +513,7 @@ async test "PBF fused worker result overflow falls back through the extractor en
     "map.osrm.tld", "map.osrm.tls", "map.osrm.turn_duration_penalties", "map.osrm.turn_penalties_index",
     "map.osrm.turn_weight_penalties",
   ]
-  let old_files = @fs.readdir(old_output)
+  let old_files = @fs.readdir(old_output, sort=true)
   let fallback_files = @fs.readdir(fallback_output)
   assert_eq(old_files.length(), expected_files.length())
   assert_eq(fallback_files.length(), expected_files.length())
@@ -523,6 +525,177 @@ async test "PBF fused worker result overflow falls back through the extractor en
       @fs.read_binary(old_output + "/" + file),
       msg=file,
     )
+  }
+
+  let rejected_config = ExtractorConfig::new()
+  rejected_config.input_path = input
+  rejected_config.use_default_output_names(rejected_output + "/map")
+  rejected_config.requested_num_threads = 4U
+  let rejected_profile : ParallelTestProfile = {
+    state: @profile_api.ScriptingEnvironmentState::new(),
+    parent: @sys.shm_process_id(),
+    parent_way_ids: [],
+    parent_node_ids: [],
+    way_locations_required: false,
+  }
+  let rejected_stats : Array[@osmium.PbfTransformStats] = []
+  assert_eq(
+    Extractor::new(rejected_config).run_with_pbf_fused_profile(
+      rejected_profile,
+      () => {
+        Some(
+          BlockProfile::new_with_result_capacity(
+            buffer => {
+              let ways = []
+              let obstacles = []
+              for way in buffer.ways() {
+                ways.push(rejected_profile.evaluate_way(way))
+              }
+              if buffer.get(0) is Node(node) && node.id == 1L {
+                // The worker can encode this member, but the parent rejects it.
+                // The original PBF block contains only the valid node.
+                ignore(
+                  buffer.add_relation(id=1001L, members=[
+                    @osmium.RelationMember::new(ref=1L, member_type=Area),
+                  ]),
+                )
+                obstacles.push(
+                  (node.id, @osm_ext.Obstacle::new(@osm_ext.Type::Stop)),
+                )
+              }
+              (ways, obstacles)
+            },
+            FUSED_PBF_RESULT_CAPACITY,
+            on_stats=actual => rejected_stats.push(actual),
+          ),
+        )
+      },
+    ),
+    0,
+  )
+  assert_eq(rejected_stats.length(), 1)
+  let rejected = rejected_stats[0]
+  assert_eq(rejected.worker_attempts, 10)
+  assert_eq(rejected.worker_results, 9)
+  assert_eq(rejected.parent_fallbacks, 1)
+  assert_eq(rejected.capacity_failures, 0)
+  assert_eq(rejected_profile.parent_node_ids, [1L])
+  assert_true(rejected_profile.parent_way_ids.is_empty())
+  assert_parallel_profile_obstacle(rejected_profile)
+  assert_pbf_workers_reaped()
+  assert_eq(@fs.readdir(rejected_output, sort=true), old_files)
+  for file in expected_files {
+    assert_eq(
+      @fs.read_binary(rejected_output + "/" + file),
+      @fs.read_binary(old_output + "/" + file),
+      msg=file,
+    )
+  }
+
+  let (old_coordinates, old_ids) = @model.read_nodes(
+    old_output + "/map.osrm.nbg_nodes",
+  )
+  for label in ["truncated", "trailing", "oversized"] {
+    let output = dir + "/" + label
+    @fs.mkdir(output)
+    let config = ExtractorConfig::new()
+    config.input_path = input
+    config.use_default_output_names(output + "/map")
+    config.requested_num_threads = 4U
+    let profile : ParallelTestProfile = {
+      state: @profile_api.ScriptingEnvironmentState::new(),
+      parent: @sys.shm_process_id(),
+      parent_way_ids: [],
+      parent_node_ids: [],
+      way_locations_required: false,
+    }
+    let captured = []
+    let extractor = Extractor::new(config)
+    let parsed = extractor.parse_osm_data(
+      profile,
+      () => {
+        Some(
+          BlockProfile::new_with_result_capacity(
+            buffer => (buffer.ways().map(way => profile.evaluate_way(way)), []),
+            if label == "oversized" {
+              512
+            } else {
+              FUSED_PBF_RESULT_CAPACITY
+            },
+            on_stats=stats => captured.push(stats),
+          ),
+        )
+      },
+      false,
+      true,
+      encode_worker_result=(buffer, ways, obstacles, capacity) => {
+        if buffer.get(0) is Node(node) && node.id == 1L {
+          assert_true(@sys.shm_process_id() != profile.parent)
+          if label == "oversized" {
+            ignore(
+              buffer.add_relation(id=1001L, members=[
+                @osmium.RelationMember::new(
+                  ref=1L,
+                  member_type=Node,
+                  role="路".repeat(1024),
+                ),
+              ]),
+            )
+            return encode_fused_block_results(buffer, ways, obstacles, capacity)
+          }
+          let complete = encode_fused_block_results(
+            buffer,
+            ways,
+            [(1L, @osm_ext.Obstacle::new(@osm_ext.Type::Gate))],
+            capacity,
+          ).unwrap()
+          Some(
+            if label == "truncated" {
+              complete[:complete.length() - 1].to_owned()
+            } else {
+              complete + b"\xff"
+            },
+          )
+        } else {
+          encode_fused_block_results(buffer, ways, obstacles, capacity)
+        }
+      },
+    )
+    assert_eq(captured.length(), 1, msg=label)
+    assert_eq(captured[0].worker_attempts, 10, msg=label)
+    assert_eq(captured[0].worker_results, 9, msg=label)
+    assert_eq(captured[0].parent_fallbacks, 1, msg=label)
+    assert_eq(
+      captured[0].capacity_failures,
+      if label == "oversized" {
+        1
+      } else {
+        0
+      },
+      msg=label,
+    )
+    assert_eq(profile.parent_node_ids, [1L], msg=label)
+    assert_true(profile.parent_way_ids.is_empty(), msg=label)
+    assert_eq(parsed.used_nodes.length(), 4, msg=label)
+    assert_true(parsed.osm_coordinates == old_coordinates, msg=label)
+    assert_eq(parsed.osm_node_ids.size(), old_ids.size(), msg=label)
+    for index in 0..<old_ids.size() {
+      assert_eq(
+        parsed.osm_node_ids[index].value(),
+        old_ids[index].value(),
+        msg=label,
+      )
+    }
+    assert_parallel_profile_obstacle(profile)
+    for suffix in [".names", ".properties", ".timestamp"] {
+      let file = "/map.osrm" + suffix
+      assert_eq(
+        @fs.read_binary(output + file),
+        @fs.read_binary(old_output + file),
+        msg=label + file,
+      )
+    }
+    assert_pbf_workers_reaped()
   }
 }
 
@@ -561,4 +734,104 @@ test "an early worker exit preserves attempts and replays in file order" {
   assert_eq(stats.empty_blocks, 0)
   assert_eq(stats.capacity_failures, 0)
   assert_eq(actual, expected)
+  assert_pbf_workers_reaped()
+}
+
+///|
+fn assert_pbf_workers_reaped() -> Unit raise {
+  if @sys.fileio_platform() == @sys.Linux &&
+    @sys.fs_path_status("/proc/thread-self/children") == 0 {
+    let children = @sys.fileio_open(
+      "/proc/thread-self/children", false, false, false, false, false,
+    )
+    defer @sys.fileio_close(children)
+    assert_eq(@sys.fileio_read(children, Bytes::make(32, 0), 32L), 0L)
+  }
+}
+
+///|
+test "ordered replay survives completion inversion and a callback error" {
+  let input = parallel_test_map(side=5)
+  let reader = @osmium.Reader::new(@osmium.BytesSource::new(input))
+  defer reader.close()
+  let expected = []
+  while reader.read() is Some(block) {
+    expected.push(block.get(0).id())
+  }
+  let marker = @sys.ForkJoinBuffer::new(1, 4)
+  defer marker.close()
+  let actual = []
+  let previous = Ref(None)
+  let stats = @osmium.for_each_pbf_transformed(
+    @osmium.BytesSource::new(input),
+    workers=2U,
+    read_meta=false,
+    result_capacity=32,
+    block => {
+      let id = block.get(0).id()
+      if id == 99L {
+        // Slot 16 (node 15) must be published before slot 0 (relation 99).
+        let start = @bench.monotonic_clock_start()
+        while marker.get_int(0) == 0 &&
+              @bench.monotonic_clock_end(start) < 2_000_000.0 {
+          @sys.sleep_millis(1)
+        }
+        guard marker.get_int(0) == 1 else { fail("later worker did not run") }
+      } else if id == 16L {
+        // Entering the next callback on the same worker proves that the
+        // worker has already written node 15's payload and ready status.
+        guard previous.val == Some(15L) else {
+          fail("node 15 did not precede the marker on this worker")
+        }
+        marker.set_int(0, 1)
+      }
+      let payload = @buffer.Buffer()
+      payload.write_int64_le(id)
+      previous.val = Some(id)
+      Some(payload.to_bytes())
+    },
+    payload => {
+      actual.push(payload.unsafe_read_uint64_le(0).reinterpret_as_int64())
+      true
+    },
+    _ => fail("expected a complete worker result"),
+  )
+  assert_eq(marker.get_int(0), 1)
+  assert_eq(stats.batch_count, 3)
+  assert_eq(stats.worker_results, expected.length())
+  assert_eq(actual, expected)
+
+  let interrupted = []
+  try {
+    ignore(
+      @osmium.for_each_pbf_transformed(
+        @osmium.BytesSource::new(input),
+        workers=2U,
+        read_meta=false,
+        result_capacity=32,
+        _ => Some(b"result"),
+        _ => {
+          interrupted.push(1)
+          raise @base.exception("stop replay")
+        },
+        _ => fail("expected a complete worker result"),
+      ),
+    )
+    fail("expected replay error")
+  } catch {
+    @base.Exception(message) => assert_eq(message, "stop replay")
+    other => raise other
+  }
+  assert_eq(interrupted, [1])
+  assert_pbf_workers_reaped()
+  let probe = @sys.ForkJoinBuffer::new(2, 4)
+  defer probe.close()
+  let parent = @sys.shm_process_id()
+  @sys.fork_join(2, probe, workers=2, (start, end, output) => {
+    for index in start..<end {
+      output.set_int(index, @sys.shm_process_id())
+    }
+  })
+  assert_true(probe.get_int(0) != parent)
+  assert_true(probe.get_int(1) != parent)
 }

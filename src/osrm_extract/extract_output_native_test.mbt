@@ -51,21 +51,33 @@ let raster_profile : String =
   #|}
 
 ///|
-async fn build_extract(build_dir : String) -> String {
+async fn build_extract(build_dir : String, release~ : Bool = false) -> String {
   let moon = @env.get_env_var("MOON_HOME")
     .map(home => home + "/bin/moon")
     .unwrap_or("moon")
   let build = @process.run(
     moon,
     [
-      "build", "--target", "native", "--debug", "-j", "1", "--target-dir", build_dir,
+      "build",
+      "--target",
+      "native",
+      if release {
+        "--release"
+      } else {
+        "--debug"
+      },
+      "-j",
+      "1",
+      "--target-dir",
+      build_dir,
       "cmd/osrm-extract",
     ],
     stdout=Collect,
     stderr=Collect,
   )
   assert_eq(build.exit_code, 0, msg=build.stdout_text() + build.stderr_text())
-  build_dir + "/native/debug/build/cmd/osrm-extract/osrm-extract.exe"
+  let mode = if release { "release" } else { "debug" }
+  build_dir + "/native/" + mode + "/build/cmd/osrm-extract/osrm-extract.exe"
 }
 
 ///|
@@ -245,4 +257,5 @@ async test "extract command reports location errors and logs multipolygon and ra
   let car = dir + "/car"
   @fs.mkdir(car)
   check_car_extraction_selection(extract, car)
+  check_multi_batch_car_extraction(extract, dir)
 }

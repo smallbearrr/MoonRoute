@@ -359,11 +359,20 @@ test "first decode error wins over a later truncated header" {
     b"OSMData",
     encode_field(2, 10UL) + encode_message(3, b"broken-zlib"),
   )
-  let input = pbf_header + valid_data + invalid_zlib + b"\x00\x00"
+  let writer = @buffer.Buffer()
+  writer.write_bytesview(pbf_header[:])
+  for _ in 0..<35 {
+    writer.write_bytesview(valid_data[:])
+  }
+  writer.write_bytesview(invalid_zlib[:])
+  writer.write_bytesview(valid_data[:])
+  writer.write_bytesview(b"\x00\x00"[:])
+  let input = writer.to_bytes()
   let (expected_prefix, expected_error) = old_pbf_prefix_and_error(input)
   let (actual_prefix, actual_error) = transformed_pbf_prefix_and_error(input)
   assert_true(expected_error is Some(_))
   assert_true(expected_error.unwrap().contains("zlib"))
+  assert_eq(expected_prefix.length(), 35)
   assert_eq(actual_error, expected_error)
   assert_eq(actual_prefix, expected_prefix)
 }
