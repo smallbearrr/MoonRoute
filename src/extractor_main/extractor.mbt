@@ -49,6 +49,27 @@ pub fn Extractor::run_with_block_profile(
   scripting_environment : &@profile_api.ScriptingEnvironment,
   block_profile : () -> BlockProfile? raise,
 ) -> Int32 raise {
+  self.run_with_profile_capability(scripting_environment, block_profile, false)
+}
+
+///|
+/// Runs the explicitly selected native profile through PBF decode and
+/// evaluation workers when its extractor capabilities permit that route.
+pub fn Extractor::run_with_pbf_fused_profile(
+  self : Extractor,
+  scripting_environment : &@profile_api.ScriptingEnvironment,
+  block_profile : () -> BlockProfile? raise,
+) -> Int32 raise {
+  self.run_with_profile_capability(scripting_environment, block_profile, true)
+}
+
+///|
+fn Extractor::run_with_profile_capability(
+  self : Extractor,
+  scripting_environment : &@profile_api.ScriptingEnvironment,
+  block_profile : () -> BlockProfile? raise,
+  pbf_fused_capability : Bool,
+) -> Int32 raise {
   @base.get_instance().unmute()
   let stage_timing = @sys.fs_getenv("OSRM_EXTRACT_STAGE_TIMING") is Some("1")
   let mut stage_start = if stage_timing {
@@ -73,22 +94,36 @@ pub fn Extractor::run_with_block_profile(
     }
   }
   let parsed = self.parse_osm_data(
-    scripting_environment, block_profile, stage_timing,
+    scripting_environment, block_profile, stage_timing, pbf_fused_capability,
   )
-  report_stage_elapsed("PBF reading", parsed.stage_times.pbf_read_microseconds)
-  report_stage_elapsed(
-    "PBF byte-source reads",
-    parsed.stage_times.pbf_source_microseconds,
-  )
-  report_stage_elapsed(
-    "PBF decode and entity materialization",
-    parsed.stage_times.pbf_decode_microseconds,
-  )
-  report_stage_elapsed("Lua evaluation", parsed.stage_times.lua_microseconds)
-  report_stage_elapsed(
-    "Cross-process result merge",
-    parsed.stage_times.profile_merge_microseconds,
-  )
+  if parsed.stage_times.used_fused_pbf_profile {
+    report_stage_elapsed(
+      "PBF byte-source reads",
+      parsed.stage_times.pbf_source_microseconds,
+    )
+    report_stage_elapsed(
+      "PBF fused decode, profile, and callback pipeline",
+      parsed.stage_times.fused_profile_microseconds,
+    )
+  } else {
+    report_stage_elapsed(
+      "PBF reading",
+      parsed.stage_times.pbf_read_microseconds,
+    )
+    report_stage_elapsed(
+      "PBF byte-source reads",
+      parsed.stage_times.pbf_source_microseconds,
+    )
+    report_stage_elapsed(
+      "PBF decode and entity materialization",
+      parsed.stage_times.pbf_decode_microseconds,
+    )
+    report_stage_elapsed("Lua evaluation", parsed.stage_times.lua_microseconds)
+    report_stage_elapsed(
+      "Cross-process result merge",
+      parsed.stage_times.profile_merge_microseconds,
+    )
+  }
   report_stage_elapsed(
     "Node location updates",
     parsed.stage_times.node_location_microseconds,
@@ -376,6 +411,8 @@ priv struct ParsedOSMData {
 
 ///|
 priv struct ExtractorStageTimes {
+  used_fused_pbf_profile : Bool
+  fused_profile_microseconds : Double
   pbf_read_microseconds : Double
   pbf_source_microseconds : Double
   pbf_decode_microseconds : Double
@@ -393,6 +430,7 @@ fn Extractor::parse_osm_data(
   scripting_environment : &@profile_api.ScriptingEnvironment,
   block_profile : () -> BlockProfile? raise,
   stage_timing : Bool,
+  pbf_fused_capability : Bool,
 ) -> ParsedOSMData raise {
   let profile_properties = @profile_api.ScriptingEnvironment::get_profile_properties(
     scripting_environment,
@@ -495,21 +533,35 @@ fn Extractor::parse_osm_data(
   } else {
     None
   }
-  let reader = @osmium.Reader::new(
-    data_input,
-    read_meta=self.config.use_metadata,
-  )
-  let locations = @osmium.LocationIndex::new()
-  let location_handler = @osmium.NodeLocationsForWays::new(locations)
-  location_handler.ignore_errors()
   let cache_locations = @profile_api.ScriptingEnvironment::needs_way_locations(
       scripting_environment,
     ) &&
     self.config.use_locations_cache
+  let fused_profile = if pbf_fused_capability &&
+    parallel_profile is Some(_) &&
+    !self.config.use_metadata &&
+    !cache_locations &&
+    !@profile_api.ScriptingEnvironment::needs_way_locations(
+      scripting_environment,
+    ) {
+    parallel_profile
+  } else {
+    None
+  }
+  let reader = if fused_profile is None {
+    Some(@osmium.Reader::new(data_input, read_meta=self.config.use_metadata))
+  } else {
+    None
+  }
+  defer (if reader is Some(reader) { reader.close() })
+  let locations = @osmium.LocationIndex::new()
+  let location_handler = @osmium.NodeLocationsForWays::new(locations)
+  location_handler.ignore_errors()
   let mut node_count = 0
   let mut way_count = 0
   let mut restriction_count = 0
   let mut pbf_read_microseconds = 0.0
+  let mut fused_profile_microseconds = 0.0
   let profile_merge_microseconds = Ref(0.0)
   let mut lua_microseconds = 0.0
   let mut node_location_microseconds = 0.0
@@ -525,7 +577,10 @@ fn Extractor::parse_osm_data(
     } else {
       None
     }
-    let result = reader.read()
+    let result = match reader {
+      Some(reader) => reader.read()
+      None => None
+    }
     if timer is Some(start) {
       pbf_read_microseconds += @bench.monotonic_clock_end(start)
     }
@@ -585,7 +640,62 @@ fn Extractor::parse_osm_data(
       extraction_microseconds += @bench.monotonic_clock_end(start)
     }
   }
-  if parallel_profile is Some(profile) {
+  if fused_profile is Some(profile) {
+    let timer = if stage_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
+    let stats = @osmium.for_each_pbf_transformed(
+      data_input,
+      workers~,
+      read_meta=false,
+      result_capacity=profile.result_capacity,
+      buffer => {
+        let (ways, obstacles) = (profile.evaluate)(buffer)
+        encode_fused_block_results(
+          buffer,
+          ways,
+          obstacles,
+          profile.result_capacity,
+        )
+      },
+      payload => {
+        let decoded = Some(decode_fused_block_results(payload)) catch {
+          _ => None
+        }
+        match decoded {
+          None => false
+          Some(block) => {
+            for (id, obstacle) in block.obstacles {
+              state.obstacle_map.emplace_osm(
+                @base.to_alias(id.reinterpret_as_uint64()),
+                obstacle,
+              )
+            }
+            process_block(block.callbacks)
+            consume_block(block.callbacks)
+            true
+          }
+        }
+      },
+      buffer => {
+        prepare_block(buffer)
+        let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
+        process_block(results)
+        consume_block(results)
+      },
+    )
+    (profile.on_stats)(stats)
+    if timer is Some(start) {
+      fused_profile_microseconds += @bench.monotonic_clock_end(start)
+    }
+    @base.Log::new(@base.LogDebug)
+    .write(
+      "PBF fused profile stats blobs=\{stats.blob_count} batches=\{stats.batch_count} worker_attempts=\{stats.worker_attempts} worker_results=\{stats.worker_results} parent_fallbacks=\{stats.parent_fallbacks} serial_blocks=\{stats.serial_blocks} empty_blocks=\{stats.empty_blocks} capacity_failures=\{stats.capacity_failures}",
+    )
+    .flush()
+  } else if parallel_profile is Some(profile) {
     process_pbf_blocks(
       read_pbf_block,
       workers,
@@ -746,6 +856,8 @@ fn Extractor::parse_osm_data(
   }
   {
     stage_times: {
+      used_fused_pbf_profile: fused_profile is Some(_),
+      fused_profile_microseconds,
       pbf_read_microseconds,
       pbf_source_microseconds,
       pbf_decode_microseconds,

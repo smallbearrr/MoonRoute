@@ -21,6 +21,8 @@ import {
 import {
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/env",
+  "smallbearrr/moonroute/lib/osmium",
 } for "wbtest"
 
 options(

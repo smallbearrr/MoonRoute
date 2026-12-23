@@ -24,6 +24,7 @@ pub struct BlockProfile {
   // private fields
 }
 pub fn BlockProfile::new((@osmium.Buffer) -> (Array[@profile_api.ExtractionWay], Array[(Int64, @osm_ext.Obstacle)]) raise) -> Self
+pub fn BlockProfile::new_with_result_capacity((@osmium.Buffer) -> (Array[@profile_api.ExtractionWay], Array[(Int64, @osm_ext.Obstacle)]) raise, Int32, on_stats? : (@osmium.PbfTransformStats) -> Unit) -> Self
 
 pub(all) enum Classification {
   Yes
@@ -52,6 +53,7 @@ pub struct Extractor {
 pub fn Extractor::new(ExtractorConfig) -> Self
 pub fn Extractor::run(Self, &@profile_api.ScriptingEnvironment) -> Int32 raise
 pub fn Extractor::run_with_block_profile(Self, &@profile_api.ScriptingEnvironment, () -> BlockProfile? raise) -> Int32 raise
+pub fn Extractor::run_with_pbf_fused_profile(Self, &@profile_api.ScriptingEnvironment, () -> BlockProfile? raise) -> Int32 raise
 
 pub struct ExtractorCallbacks {
   external_memory : @ebg.ExtractionContainers
