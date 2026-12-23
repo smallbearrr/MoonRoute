@@ -1,12 +1,12 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
-async fn run_car_extract(
+async fn run_car_extract_with_env(
   extract : String,
   input : String,
   profile : String,
   output : String,
-  opt_in~ : Bool,
+  native_env~ : String?,
   native~ : Bool,
   workers~ : Int32 = 1,
   regions? : String,
@@ -29,10 +29,26 @@ async fn run_car_extract(
     args.push("--location-dependent-data")
     args.push(path)
   }
+  let extra_env : Map[String, String] = match native_env {
+    Some(value) => { "MOONROUTE_NATIVE_CAR_PROFILE": value }
+    None => {}
+  }
+  let command_args = match native_env {
+    None => {
+      let command_args = ["-u", "MOONROUTE_NATIVE_CAR_PROFILE", extract]
+      command_args.append(args)
+      command_args
+    }
+    Some(_) => args
+  }
+  let command = match native_env {
+    None => "env"
+    Some(_) => extract
+  }
   let result = @process.run(
-    extract,
-    args[:],
-    extra_env={ "MOONROUTE_NATIVE_CAR_PROFILE": if opt_in { "1" } else { "0" } },
+    command,
+    command_args[:],
+    extra_env~,
     stdout=Collect,
     stderr=Collect,
   )
@@ -47,10 +63,33 @@ async fn run_car_extract(
   assert_eq(logs.contains("Using profile api version 4"), !native, msg=logs)
   assert_eq(
     logs.contains("Native standard car profile unavailable, using Lua profile"),
-    opt_in && !native,
+    native_env == Some("1") && !native,
     msg=logs,
   )
   logs
+}
+
+///|
+async fn run_car_extract(
+  extract : String,
+  input : String,
+  profile : String,
+  output : String,
+  opt_in~ : Bool,
+  native~ : Bool,
+  workers~ : Int32 = 1,
+  regions? : String,
+) -> String {
+  run_car_extract_with_env(
+    extract,
+    input,
+    profile,
+    output,
+    native_env=Some(if opt_in { "1" } else { "0" }),
+    native~,
+    workers~,
+    regions?,
+  )
 }
 
 ///|
@@ -214,6 +253,16 @@ async fn check_car_extraction_selection(extract : String, dir : String) -> Unit 
     ),
   )
   ignore(
+    run_car_extract_with_env(
+      extract,
+      pbf,
+      standard,
+      dir + "/unset",
+      native_env=None,
+      native=true,
+    ),
+  )
+  ignore(
     run_car_extract(
       extract,
       pbf,
@@ -245,6 +294,7 @@ async fn check_car_extraction_selection(extract : String, dir : String) -> Unit 
   assert_eq(log_count_after(workers, "parent_fallbacks="), 1, msg=workers)
   assert_eq(log_count_after(workers, "capacity_failures="), 1, msg=workers)
   assert_car_archives(dir + "/native", dir + "/lua")
+  assert_car_archives(dir + "/unset", dir + "/lua")
   assert_car_archives(dir + "/workers", dir + "/lua")
 
   let one_blob_path = dir + "/one-blob.osm.pbf"
