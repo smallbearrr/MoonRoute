@@ -171,8 +171,10 @@ fn use_native_car(
   mode : @extractor_main.Mode,
 ) -> Bool {
   requested &&
-  config.driving_side_index == "off" &&
-  mode == @extractor_main.Off &&
+  (
+    (mode == @extractor_main.Off && config.driving_side_index == "off") ||
+    (mode == @extractor_main.Always && config.driving_side_index == "on")
+  ) &&
   config.location_dependent_data_paths.is_empty() &&
   native_car_source_supported(config.profile_path)
 }

@@ -193,6 +193,9 @@ fn car_surface_and_speed(
 fn evaluate_way(
   way : @osmium.Way,
   _properties : @model.ProfileProperties,
+  driving_side_index~ : @extractor_main.DrivingSideIndex = @extractor_main.DrivingSideIndex::new(
+    @extractor_main.Off,
+  ),
 ) -> @profile_api.ExtractionWay raise {
   let result = @profile_api.ExtractionWay::new()
   let highway = car_tag(way.tags, "highway")
@@ -288,8 +291,29 @@ fn evaluate_way(
       result.backward_travel_mode == @model.TRAVEL_MODE_DRIVING
     ) &&
     !(highway == Some("service") && forward_access == Some("private"))
-  result.is_left_hand_driving = car_tag(way.tags, "driving_side") ==
-    Some("left")
+  match car_tag(way.tags, "driving_side") {
+    Some("left") => result.is_left_hand_driving = true
+    Some("right") => result.is_left_hand_driving = false
+    _ => {
+      let nodes = way.nodes.map(node => {
+        @extractor_main.WayNode::new(
+          if node.location.valid() {
+            Some(
+              (
+                node.location.lat_without_check(),
+                node.location.lon_without_check(),
+              ),
+            )
+          } else {
+            None
+          },
+        )
+      })
+      result.is_left_hand_driving = driving_side_index
+        .is_left_hand_traffic(@extractor_main.DrivingWay::new(nodes))
+        .unwrap_or(false)
+    }
+  }
   car_names(way, result, highway.unwrap_or(""))
   // Standard setup uses routability and leaves both turn classification tables
   // empty. The distance weight and custom turn classes make no assignments.

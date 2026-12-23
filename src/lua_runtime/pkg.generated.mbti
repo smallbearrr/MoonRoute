@@ -19,6 +19,8 @@ pub const SUPPORTED_MIN_API_VERSION : Int32 = 0
 
 pub async fn lua_add_script_folder_to_load_path(@lua.State, String) -> Unit
 
+pub fn new_driving_side_index(@extractor_main.Mode) -> @extractor_main.DrivingSideIndex raise
+
 // Errors
 
 // Types and methods

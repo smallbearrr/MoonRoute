@@ -4,10 +4,15 @@
 pub struct NativeCarEnvironment {
   state : @profile_api.ScriptingEnvironmentState
   properties : @model.ProfileProperties
+  driving_side_index : @extractor_main.DrivingSideIndex
 }
 
 ///|
-pub fn NativeCarEnvironment::new() -> NativeCarEnvironment {
+pub fn NativeCarEnvironment::new(
+  driving_side_index~ : @extractor_main.DrivingSideIndex = @extractor_main.DrivingSideIndex::new(
+    @extractor_main.Off,
+  ),
+) -> NativeCarEnvironment {
   let properties = @model.ProfileProperties::new()
   properties.set_max_speed_for_map_matching(50.0)
   properties.set_weight_name("routability")
@@ -16,7 +21,11 @@ pub fn NativeCarEnvironment::new() -> NativeCarEnvironment {
   properties.use_turn_restrictions = true
   // The setup key is process_call_tagless_node. The host reads
   // call_tagless_node_function, so this profile keeps the host default.
-  { state: @profile_api.ScriptingEnvironmentState::new(), properties, }
+  {
+    state: @profile_api.ScriptingEnvironmentState::new(),
+    properties,
+    driving_side_index,
+  }
 }
 
 ///|
@@ -795,7 +804,14 @@ pub fn NativeCarEnvironment::block_profile(
       match item {
         Node(node) =>
           evaluate_node(node, self.state.obstacle_map, Some(obstacles))
-        Way(way) => ways.push(evaluate_way(way, properties))
+        Way(way) =>
+          ways.push(
+            evaluate_way(
+              way,
+              properties,
+              driving_side_index=self.driving_side_index,
+            ),
+          )
         _ => ()
       }
     }
@@ -821,7 +837,16 @@ pub fn NativeCarEnvironment::process_elements(
         results.resulting_nodes.push((node, empty_node_result))
       }
       Way(way) =>
-        results.resulting_ways.push((way, evaluate_way(way, self.properties)))
+        results.resulting_ways.push(
+          (
+            way,
+            evaluate_way(
+              way,
+              self.properties,
+              driving_side_index=self.driving_side_index,
+            ),
+          ),
+        )
       Relation(relation) => {
         let restrictions = restriction_parser.try_parse(relation)
         if !restrictions.is_empty() {
@@ -930,24 +955,41 @@ pub impl @profile_api.ScriptingEnvironment for NativeCarEnvironment with fn has_
 
 ///|
 pub impl @profile_api.ScriptingEnvironment for NativeCarEnvironment with fn needs_way_locations(
-  _,
+  self,
 ) {
-  false
+  self.driving_side_index.needs_way_lookups()
 }
 
 ///|
 pub impl @profile_api.ScriptingEnvironment for NativeCarEnvironment with fn observes_nodes_for_driving_side(
-  _,
+  self,
 ) {
-  false
+  self.driving_side_index.observes_nodes()
 }
 
 ///|
 pub impl @profile_api.ScriptingEnvironment for NativeCarEnvironment with fn observe_nodes_for_driving_side(
-  _,
-  _,
+  self,
+  buffer,
 ) {
-  ()
+  if self.driving_side_index.observes_nodes() {
+    self.driving_side_index.observe_nodes(
+      buffer
+      .nodes()
+      .map(node => {
+        if node.location.valid() {
+          Some(
+            (
+              node.location.lat_without_check(),
+              node.location.lon_without_check(),
+            ),
+          )
+        } else {
+          None
+        }
+      }),
+    )
+  }
 }
 
 ///|

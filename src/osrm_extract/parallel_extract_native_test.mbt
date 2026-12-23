@@ -69,13 +69,18 @@ async test "PBF extraction writes identical files with one, two and four workers
       }
     }
     assert_eq(result.exit_code, 0, msg=result.stderr_text())
-    let used_child_results = result
-      .stdout_text()
-      .contains("PBF blocks with Lua results from child processes")
+    let output = result.stdout_text() + result.stderr_text()
+    assert_true(
+      output.contains("Using native standard car profile"),
+      msg="\{name}: expected native standard car profile",
+    )
+    let used_child_results = output.contains(
+      "PBF blocks with Lua results from child processes",
+    )
     assert_eq(
       used_child_results,
-      workers > 1,
-      msg="\{name}: expected child results iff using multiple workers",
+      false,
+      msg="\{name}: native location-aware extraction must stay in the parent",
     )
     let files = @fs.readdir(output_dir, sort=true)
     if workers == 1 {
@@ -94,4 +99,33 @@ async test "PBF extraction writes identical files with one, two and four workers
     }
   }
   assert_true(differences.is_empty(), msg=differences.join("\n"))
+}
+
+///|
+async test "default-on Lua driving-side extraction remains parallel" {
+  let dir = "src/osrm_extract/testdata/.lua-parallel-\{@sys.shm_process_id()}"
+  @fs.mkdir(dir)
+  defer @fs.remove(dir, recursive=true)
+  let test_build_dir = @path.Path(@env.args()[0]).dirname().to_string()
+  let build_dir = "\{test_build_dir}/extract-lua-parallel-\{@sys.shm_process_id()}"
+  defer @fs.remove(build_dir, recursive=true, allow_missing=true)
+  let extract = build_extract(build_dir)
+  let output = dir + "/map"
+  let result = @process.run(
+    extract,
+    [
+      "src/osrm_extract/testdata/monaco.osm.pbf", "--profile", "profiles/car.lua",
+      "--output", output, "--threads", "2", "--verbosity", "DEBUG",
+    ],
+    extra_env={ "MOONROUTE_NATIVE_CAR_PROFILE": "0" },
+    stdout=Collect,
+    stderr=Collect,
+  )
+  let logs = result.stdout_text() + result.stderr_text()
+  assert_eq(result.exit_code, 0, msg=logs)
+  assert_true(logs.contains("Using script profiles/car.lua"), msg=logs)
+  assert_true(
+    logs.contains("PBF blocks with Lua results from child processes"),
+    msg=logs,
+  )
 }
