@@ -77,6 +77,12 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
   let config = self.config
   let preparing = @bench.monotonic_clock_start()
   let timings = ContractTimings::new()
+  timings.label = "preprocessing"
+  let cpu_start = if timings.enabled {
+    @sys.spmd_cpu_time_microseconds()
+  } else {
+    None
+  }
 
   contractor_log("Reading node weights.")
   let node_weights = @model.read_edge_based_node_weights(
@@ -140,6 +146,17 @@ pub fn Contractor::run(self : Contractor) -> Int32 raise {
   timings.mark("write_hsgr")
   timings.report()
   let preparing_seconds = @bench.monotonic_clock_end(preparing) / 1_000_000.0
+  if timings.enabled {
+    let cpu_us = cpu_start.bind(start => {
+      @sys.spmd_cpu_time_microseconds().map(end => end - start)
+    })
+    let rss = @sys.peak_resident_memory_bytes()
+    @base.Log::new(LogDebug)
+    .write(
+      "contract total workers=\{requested} wall_s=\{preparing_seconds} cpu_us=\{cpu_us} owner_peak_rss_bytes=\{rss}",
+    )
+    .flush()
+  }
   contractor_log("Preprocessing : \{preparing_seconds} seconds")
   contractor_log("finished preprocessing")
   0

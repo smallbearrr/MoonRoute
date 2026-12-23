@@ -224,12 +224,12 @@ fn update_priorities_serial(update : PriorityUpdate) -> Unit {
     update.contraction.timings.add_work("priority_arc_relaxations", count.val)
   }
   update.contraction.timings.mark("priority_update")
-  if update.contraction.timings.sample.val is Some(sample) {
+  if update.contraction.timings.enabled {
     let arcs = match counter {
       Some(count) => count.val
       None => 0L
     }
-    sample(
+    update.contraction.timings.record_worker(
       "serial-P",
       0,
       update.nodes.length(),
@@ -499,8 +499,8 @@ fn contract_round_serial(
     .get("witness_arc_relaxations")
     .unwrap_or(0L)
   contraction.collect_shortcuts(independent[:], inserted)
-  if contraction.timings.sample.val is Some(sample) {
-    sample(
+  if contraction.timings.enabled {
+    contraction.timings.record_worker(
       "serial-W",
       0,
       independent.length(),
@@ -838,7 +838,10 @@ fn contract_filtered_cores(
   let { representatives, group_of, last_use, } = group_effective_filters(
     is_shared_core, filters,
   )
-  let new_contraction = (filter : Array[Bool]) => {
+  let timing = ContractTimings::new()
+  timing.label = "filters"
+  let new_contraction = (group : Int32, filter : Array[Bool]) => {
+    timing.begin()
     let graph = shared_core.filter(node => filter[node.reinterpret_as_int()])
     let contraction = Contraction::new(
       graph,
@@ -846,6 +849,10 @@ fn contract_filtered_cores(
       is_shared_core,
       1.0,
     )
+    if timing.enabled {
+      contraction.timings.label = "filter[\{group}]"
+    }
+    timing.mark("filter_build")
     on_contraction(contraction.timings)
     contraction
   }
@@ -854,12 +861,14 @@ fn contract_filtered_cores(
       count + (if is_core { 1 } else { 0 })
     }) >=
     MIN_PARALLEL_FILTER_NODES {
-    let contractions = representatives.map(new_contraction)
+    let contractions = representatives.mapi(new_contraction)
+    timing.begin()
     run_contractions(
       contractions,
       workers,
       DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
     )
+    timing.mark("filter_batch")
     Some(contractions)
   } else {
     None
@@ -878,12 +887,14 @@ fn contract_filtered_cores(
         let contraction = match batch {
           Some(contractions) => contractions[group]
           None => {
-            let contraction = new_contraction(representatives[group])
+            let contraction = new_contraction(group, representatives[group])
+            timing.begin()
             run_contractions(
               [contraction],
               workers,
               DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD,
             )
+            timing.mark("filter_compute")
             contraction
           }
         }
@@ -893,8 +904,15 @@ fn contract_filtered_cores(
         }
       }
     }
-    container.merge(edges)
+    if timing.enabled {
+      timing.begin()
+      container.merge(edges)
+      timing.mark("merge[\{index}]")
+    } else {
+      container.merge(edges)
+    }
     cache[group] = if index == last_use[group] { None } else { Some(edges) }
     after_merge(cache)
   }
+  timing.report()
 }

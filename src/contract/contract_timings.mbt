@@ -5,24 +5,51 @@
 // participant. Each mark ends one phase and starts the next one.
 priv struct ContractTimings {
   enabled : Bool
+  worker_samples : Bool
   mut start : @bench.Timestamp
   elapsed : Map[String, Double]
   work : Map[String, Int64]
   mut rounds : Int32
   mut parallel_rounds : Int32
   sample : @ref.Ref[((String, Int32, Int32, Int64, Int64) -> Unit)?]
+  mut label : String
 }
 
 ///|
 fn ContractTimings::new() -> ContractTimings {
+  let enabled = @base.get_instance().get_level() == LogDebug
   {
-    enabled: @base.get_instance().get_level() == LogDebug,
+    enabled,
+    worker_samples: enabled &&
+    @sys.fs_getenv("MOONROUTE_CONTRACT_WORKER_TIMINGS") == Some("1"),
     start: @bench.monotonic_clock_start(),
     elapsed: {},
     work: {},
     rounds: 0,
     parallel_rounds: 0,
     sample: @ref.Ref(None),
+    label: "shared",
+  }
+}
+
+///|
+fn ContractTimings::record_worker(
+  self : ContractTimings,
+  stage : String,
+  worker : Int32,
+  nodes : Int32,
+  arcs : Int64,
+  us : Int64,
+) -> Unit {
+  if self.sample.val is Some(sample) {
+    sample(stage, worker, nodes, arcs, us)
+  }
+  if self.worker_samples {
+    @base.Log::new(LogDebug)
+    .write(
+      "contract worker \{self.label} round=\{self.rounds} stage=\{stage} worker=\{worker} nodes=\{nodes} arcs=\{arcs} wall_us=\{us}",
+    )
+    .flush()
   }
 }
 
@@ -78,7 +105,7 @@ fn ContractTimings::report(self : ContractTimings) -> Unit {
   if self.enabled {
     let log = @base.Log::new(LogDebug)
     log.write(
-      "contract timing (ms) rounds=\{self.rounds} parallel=\{self.parallel_rounds}",
+      "contract timing (ms) \{self.label} rounds=\{self.rounds} parallel=\{self.parallel_rounds}",
     )
     |> ignore
     for stage, ms in self.elapsed {

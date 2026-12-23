@@ -13,29 +13,32 @@ pub fn ContractedEdgeContainer::new() -> ContractedEdgeContainer {
 }
 
 ///|
-fn edge_precedes(lhs : @ch_data.QueryEdge, rhs : @ch_data.QueryEdge) -> Bool {
+fn compare_merge_edges(
+  lhs : @ch_data.QueryEdge,
+  rhs : @ch_data.QueryEdge,
+) -> Int32 {
   if lhs.source != rhs.source {
-    return lhs.source < rhs.source
+    return lhs.source.compare(rhs.source)
   }
   if lhs.target != rhs.target {
-    return lhs.target < rhs.target
+    return lhs.target.compare(rhs.target)
   }
   if lhs.data.shortcut != rhs.data.shortcut {
-    return lhs.data.shortcut < rhs.data.shortcut
+    return lhs.data.shortcut.compare(rhs.data.shortcut)
   }
   if lhs.data.turn_id != rhs.data.turn_id {
-    return lhs.data.turn_id < rhs.data.turn_id
+    return lhs.data.turn_id.compare(rhs.data.turn_id)
   }
   if lhs.data.weight != rhs.data.weight {
-    return lhs.data.weight < rhs.data.weight
+    return lhs.data.weight.value().compare(rhs.data.weight.value())
   }
   if lhs.data.duration != rhs.data.duration {
-    return lhs.data.duration < rhs.data.duration
+    return lhs.data.duration.compare(rhs.data.duration)
   }
   if lhs.data.forward != rhs.data.forward {
-    return lhs.data.forward < rhs.data.forward
+    return lhs.data.forward.compare(rhs.data.forward)
   }
-  lhs.data.backward < rhs.data.backward
+  lhs.data.backward.compare(rhs.data.backward)
 }
 
 ///|
@@ -43,7 +46,7 @@ fn edges_merge_equal(
   lhs : @ch_data.QueryEdge,
   rhs : @ch_data.QueryEdge,
 ) -> Bool {
-  !edge_precedes(lhs, rhs) && !edge_precedes(rhs, lhs)
+  compare_merge_edges(lhs, rhs) == 0
 }
 
 ///|
@@ -87,43 +90,62 @@ pub fn ContractedEdgeContainer::merge(
   let flag = (1U << self.index).to_byte()
   self.index += 1
 
-  let kept_edges : Array[@ch_data.QueryEdge] = []
+  let old_edges = self.edges
+  let old_flags = self.flags
+  // Store the first comparison field alongside the index so most comparisons
+  // can avoid dereferencing edges. Keep the same input sequence and comparator
+  // signs for the unstable sort, including equal keys with different distance.
+  let order = Array::makei(old_edges.length(), index => {
+    merge_order_entry(old_edges[index].source, index)
+  })
   let mut old_index = 0
-  for edge in new_edges {
-    while old_index < self.edges.length() &&
-          edge_precedes(self.edges[old_index], edge) {
+  for incoming, edge in new_edges {
+    let mut matched = false
+    while old_index < old_edges.length() {
+      let comparison = compare_merge_edges(old_edges[old_index], edge)
+      if comparison >= 0 {
+        if comparison == 0 {
+          old_flags[old_index] = old_flags[old_index] | flag
+          matched = true
+        }
+        break
+      }
       old_index += 1
     }
-    if old_index < self.edges.length() &&
-      edges_merge_equal(edge, self.edges[old_index]) {
-      self.flags[old_index] = self.flags[old_index] | flag
-    } else {
-      kept_edges.push(edge)
+    if !matched {
+      order.push(merge_order_entry(edge.source, incoming.lnot()))
     }
   }
-
-  let ordered : Array[(@ch_data.QueryEdge, Byte)] = []
-  for edge_index in 0..<self.edges.length() {
-    ordered.push((self.edges[edge_index], self.flags[edge_index]))
-  }
-  for edge in kept_edges {
-    ordered.push((edge, flag))
-  }
-  ordered.sort_by((lhs, rhs) => {
-    if edge_precedes(lhs.0, rhs.0) {
-      -1
-    } else if edge_precedes(rhs.0, lhs.0) {
-      1
+  let edge_at = (entry : UInt64) => {
+    let index = entry.to_uint().reinterpret_as_int()
+    if index >= 0 {
+      old_edges[index]
     } else {
-      0
+      new_edges[index.lnot()]
+    }
+  }
+  order.sort_by((lhs, rhs) => {
+    let source_order = (lhs >> 32).compare(rhs >> 32)
+    if source_order == 0 {
+      compare_merge_edges(edge_at(lhs), edge_at(rhs))
+    } else {
+      source_order
     }
   })
-  self.edges = []
-  self.flags = []
-  for (edge, edge_flags) in ordered {
-    self.edges.push(edge)
-    self.flags.push(edge_flags)
-  }
+  self.edges = order.map(edge_at)
+  self.flags = order.map(entry => {
+    let index = entry.to_uint().reinterpret_as_int()
+    if index >= 0 {
+      old_flags[index]
+    } else {
+      flag
+    }
+  })
+}
+
+///|
+fn merge_order_entry(source : UInt32, index : Int32) -> UInt64 {
+  (source.to_uint64() << 32) | index.reinterpret_as_uint().to_uint64()
 }
 
 ///|

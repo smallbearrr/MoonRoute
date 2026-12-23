@@ -62,7 +62,7 @@ fn contract_each_filter(
     let contraction = Contraction::new(graph, core.copy(), core, 1.0)
     run_contractions([contraction], 1, DEFAULT_EDGE_LIST_COMPACTION_THRESHOLD)
     timings.push(contraction.timings)
-    container.merge(to_edges(graph))
+    old_merge(container, to_edges(graph))
   }
   timings
 }

@@ -6,7 +6,7 @@
 const WHOLE_GRAPH_EDGE_WIDTH : Int32 = 36
 
 ///|
-const WHOLE_GRAPH_HEADER : Int32 = 96
+const WHOLE_GRAPH_HEADER : Int32 = 112
 
 ///|
 const WHOLE_GRAPH_RESULT_BUDGET : Int64 = 512L * 1024L * 1024L
@@ -50,7 +50,7 @@ fn whole_graph_work_keys() -> Array[String] {
   [
     "priority_nodes", "priority_calculations", "priority_arc_relaxations", "independent_nodes",
     "independent_rejected", "witness_edges", "witness_arc_relaxations", "cache_edges",
-    "spmd_fallback_rounds", "group_workers",
+    "spmd_fallback_rounds", "group_workers", "priority_block_rounds", "parallel_witness_rounds",
   ]
 }
 
