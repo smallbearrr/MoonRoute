@@ -10,6 +10,8 @@ pub fn[H : Handler] apply(Buffer, H) -> Unit raise
 
 pub fn detect_format(String, BytesView) -> Format raise OsmError
 
+pub fn for_each_pbf_transformed(&ByteSource, workers~ : UInt32, read_meta~ : Bool, result_capacity~ : Int32, (Buffer) -> Bytes? raise, (Bytes) -> Bool raise, (Buffer) -> Unit raise) -> PbfTransformStats raise
+
 pub fn for_each_relation_buffer(&ByteSource, workers~ : UInt32, read_meta~ : Bool, (Buffer) -> Unit raise) -> Unit raise
 
 pub fn[F : TagFilter] match_any_of(TagList, F) -> Bool
@@ -221,6 +223,17 @@ pub fn NodeRef::positive_ref(Self) -> UInt64
 pub fn NodeRef::set_location(Self, Location) -> Unit
 pub impl Compare for NodeRef
 pub impl Eq for NodeRef
+
+pub(all) struct PbfTransformStats {
+  mut blob_count : Int32
+  mut batch_count : Int32
+  mut worker_attempts : Int32
+  mut worker_results : Int32
+  mut parent_fallbacks : Int32
+  mut serial_blocks : Int32
+  mut empty_blocks : Int32
+  mut capacity_failures : Int32
+}
 
 pub struct Reader {
   // private fields

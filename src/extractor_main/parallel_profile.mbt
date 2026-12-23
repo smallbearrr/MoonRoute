@@ -5,11 +5,16 @@
 /// results (in input order) and obstacle insertions (in callback order).
 /// It runs in a child with a private copy of the initialized scripting state.
 pub struct BlockProfile {
+  priv result_capacity : Int32
+  priv on_stats : (@osmium.PbfTransformStats) -> Unit
   priv evaluate : (@osmium.Buffer) -> (
     Array[@profile_api.ExtractionWay],
     Array[(Int64, @osm_ext.Obstacle)],
   ) raise
 }
+
+///|
+const FUSED_PBF_RESULT_CAPACITY : Int32 = 4 * 1024 * 1024
 
 ///|
 pub fn BlockProfile::new(
@@ -18,7 +23,24 @@ pub fn BlockProfile::new(
     Array[(Int64, @osm_ext.Obstacle)],
   ) raise,
 ) -> Self {
-  { evaluate, }
+  { evaluate, result_capacity: FUSED_PBF_RESULT_CAPACITY, on_stats: _ => (), }
+}
+
+///|
+/// Builds a PBF-safe block evaluator with a fixed bounded result slot.
+pub fn BlockProfile::new_with_result_capacity(
+  evaluate : (@osmium.Buffer) -> (
+    Array[@profile_api.ExtractionWay],
+    Array[(Int64, @osm_ext.Obstacle)],
+  ) raise,
+  result_capacity : Int32,
+  on_stats~ : (@osmium.PbfTransformStats) -> Unit = _ => (),
+) -> Self {
+  {
+    evaluate,
+    result_capacity: result_capacity.min(FUSED_PBF_RESULT_CAPACITY).max(1),
+    on_stats,
+  }
 }
 
 ///|

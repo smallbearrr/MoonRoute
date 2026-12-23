@@ -9,6 +9,7 @@ import {
 }
 
 import {
+  "moonbitlang/core/buffer",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
   "moonbitlang/core/async/process",

@@ -37,7 +37,7 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
     .flush()
     let environment = @native_profile.NativeCarEnvironment::new()
     ignore(
-      extractor.run_with_block_profile(environment, () => {
+      extractor.run_with_pbf_fused_profile(environment, () => {
         Some(environment.block_profile())
       }),
     )
