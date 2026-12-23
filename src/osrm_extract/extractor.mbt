@@ -29,8 +29,13 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
     @extractor_main.Off,
   )
   let extractor = @extractor_main.Extractor::new(config)
-  let native_requested = @env.get_env_var("MOONROUTE_NATIVE_CAR_PROFILE") ==
-    Some("1")
+  let native_selection = match
+    @env.get_env_var("MOONROUTE_NATIVE_CAR_PROFILE") {
+    Some("1") => 1
+    None => 2
+    _ => 0
+  }
+  let native_requested = native_selection != 0
   if use_native_car(native_requested, config, driving_side_mode) {
     @base.Log::new(@base.LogInfo)
     .write("Using native standard car profile")
@@ -42,7 +47,7 @@ pub fn extract(config : ExtractorConfig) -> Unit raise {
       }),
     )
   } else {
-    if native_requested {
+    if native_selection == 1 {
       @base.Log::new(@base.LogInfo)
       .write("Native standard car profile unavailable, using Lua profile")
       .flush()
