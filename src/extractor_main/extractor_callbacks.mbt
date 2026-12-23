@@ -14,6 +14,8 @@ pub struct ExtractorCallbacks {
   priv lane_description_map : @model.LaneDescriptionMap
   priv fallback_to_duration : Bool
   priv force_split_edges : Bool
+  priv mut query_nodes_submitted : Int32
+  priv mut node_wrappers_skipped : Int32
 }
 
 ///|
@@ -31,6 +33,8 @@ pub fn ExtractorCallbacks::new(
     lane_description_map,
     fallback_to_duration: properties.fallback_to_duration,
     force_split_edges: properties.force_split_edges,
+    query_nodes_submitted: 0,
+    node_wrappers_skipped: 0,
   }
 }
 
@@ -48,6 +52,7 @@ pub fn ExtractorCallbacks::process_node(
     @geo.UnsafeFloatLatitude(input_node.location.lat()),
   )
   self.external_memory.all_nodes_list.push(@model.QueryNode::new(lon, lat, id))
+  self.query_nodes_submitted += 1
 }
 
 ///|

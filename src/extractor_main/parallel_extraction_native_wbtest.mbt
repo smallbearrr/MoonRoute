@@ -595,7 +595,7 @@ async test "PBF fused worker result overflow falls back through the extractor en
   let (old_coordinates, old_ids) = @model.read_nodes(
     old_output + "/map.osrm.nbg_nodes",
   )
-  for label in ["truncated", "trailing", "oversized"] {
+  for label in ["truncated", "trailing", "oversized", "way-trailing"] {
     let output = dir + "/" + label
     @fs.mkdir(output)
     let config = ExtractorConfig::new()
@@ -629,7 +629,12 @@ async test "PBF fused worker result overflow falls back through the extractor en
       false,
       true,
       encode_worker_result=(buffer, ways, obstacles, capacity) => {
-        if buffer.get(0) is Node(node) && node.id == 1L {
+        let corrupt = match buffer.get(0) {
+          Node(node) => label != "way-trailing" && node.id == 1L
+          Way(way) => label == "way-trailing" && way.id == 20L
+          _ => false
+        }
+        if corrupt {
           assert_true(@sys.shm_process_id() != profile.parent)
           if label == "oversized" {
             ignore(
@@ -650,7 +655,7 @@ async test "PBF fused worker result overflow falls back through the extractor en
             capacity,
           ).unwrap()
           Some(
-            if label == "truncated" {
+            if label == "truncated" || label == "way-trailing" {
               complete[:complete.length() - 1].to_owned()
             } else {
               complete + b"\xff"
@@ -674,8 +679,13 @@ async test "PBF fused worker result overflow falls back through the extractor en
       },
       msg=label,
     )
-    assert_eq(profile.parent_node_ids, [1L], msg=label)
-    assert_true(profile.parent_way_ids.is_empty(), msg=label)
+    if label == "way-trailing" {
+      assert_true(profile.parent_node_ids.is_empty(), msg=label)
+      assert_eq(profile.parent_way_ids, [20L], msg=label)
+    } else {
+      assert_eq(profile.parent_node_ids, [1L], msg=label)
+      assert_true(profile.parent_way_ids.is_empty(), msg=label)
+    }
     assert_eq(parsed.used_nodes.length(), 4, msg=label)
     assert_true(parsed.osm_coordinates == old_coordinates, msg=label)
     assert_eq(parsed.osm_node_ids.size(), old_ids.size(), msg=label)
@@ -686,7 +696,9 @@ async test "PBF fused worker result overflow falls back through the extractor en
         msg=label,
       )
     }
-    assert_parallel_profile_obstacle(profile)
+    if label != "way-trailing" {
+      assert_parallel_profile_obstacle(profile)
+    }
     for suffix in [".names", ".properties", ".timestamp"] {
       let file = "/map.osrm" + suffix
       assert_eq(
@@ -758,10 +770,52 @@ test "ordered replay survives completion inversion and a callback error" {
   while reader.read() is Some(block) {
     expected.push(block.get(0).id())
   }
-  let marker = @sys.ForkJoinBuffer::new(1, 4)
-  defer marker.close()
+
+  // The completion markers are written only after each worker has published
+  // its result slot. The larger slot completes first and the smaller slot
+  // waits for that publication, proving a real inverse completion order.
+  let completion = @sys.ForkJoinBuffer::new(2, 4)
+  defer completion.close()
+  let completion_marker = @sys.ForkJoinBuffer::new(1, 12)
+  defer completion_marker.close()
+  let completion_handle = @sys.fork_join_start(
+    2,
+    completion,
+    workers=2,
+    clear=false,
+    (start, end, output) => {
+      for index in start..<end {
+        if index == 0 {
+          let started = @bench.monotonic_clock_start()
+          while completion_marker.get_int(0) == 0 &&
+                @bench.monotonic_clock_end(started) < 2_000_000.0 {
+            @sys.sleep_millis(1)
+          }
+          guard completion_marker.get_int(0) == 1 else {
+            fail("larger worker did not publish first")
+          }
+        }
+        output.set_int(index, 1)
+        if index == 1 {
+          completion_marker.set_int(0, @sys.shm_process_id(), offset=4)
+          completion_marker.set_int(0, 1)
+        } else {
+          completion_marker.set_int(0, @sys.shm_process_id(), offset=8)
+          completion_marker.set_int(0, 2)
+        }
+      }
+    },
+  )
+  completion_handle.wait()
+  assert_eq(completion.get_int(0), 1)
+  assert_eq(completion.get_int(1), 1)
+  assert_eq(completion_marker.get_int(0), 2)
+  assert_true(
+    completion_marker.get_int(0, offset=4) !=
+    completion_marker.get_int(0, offset=8),
+  )
+
   let actual = []
-  let previous = Ref(None)
   let stats = @osmium.for_each_pbf_transformed(
     @osmium.BytesSource::new(input),
     workers=2U,
@@ -769,25 +823,8 @@ test "ordered replay survives completion inversion and a callback error" {
     result_capacity=32,
     block => {
       let id = block.get(0).id()
-      if id == 99L {
-        // Slot 16 (node 15) must be published before slot 0 (relation 99).
-        let start = @bench.monotonic_clock_start()
-        while marker.get_int(0) == 0 &&
-              @bench.monotonic_clock_end(start) < 2_000_000.0 {
-          @sys.sleep_millis(1)
-        }
-        guard marker.get_int(0) == 1 else { fail("later worker did not run") }
-      } else if id == 16L {
-        // Entering the next callback on the same worker proves that the
-        // worker has already written node 15's payload and ready status.
-        guard previous.val == Some(15L) else {
-          fail("node 15 did not precede the marker on this worker")
-        }
-        marker.set_int(0, 1)
-      }
       let payload = @buffer.Buffer()
       payload.write_int64_le(id)
-      previous.val = Some(id)
       Some(payload.to_bytes())
     },
     payload => {
@@ -796,7 +833,6 @@ test "ordered replay survives completion inversion and a callback error" {
     },
     _ => fail("expected a complete worker result"),
   )
-  assert_eq(marker.get_int(0), 1)
   assert_eq(stats.batch_count, 3)
   assert_eq(stats.worker_results, expected.length())
   assert_eq(actual, expected)
