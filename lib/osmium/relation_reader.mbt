@@ -155,6 +155,7 @@ pub fn for_each_pbf_transformed(
     read_meta,
   )
   let worker_count = workers.min(8U).reinterpret_as_int()
+  let diagnose = @sys.fs_getenv("MOONROUTE_PBF_TIMING") is Some("1")
   let batch_limit = (PBF_TRANSFORM_OUTPUT_BUDGET / (result_capacity + 12)).min(
     PBF_TRANSFORM_BATCH_BLOBS,
   )
@@ -172,6 +173,19 @@ pub fn for_each_pbf_transformed(
   let mut bytes = 0
   fn flush() -> Unit raise {
     if !batch.is_empty() {
+      let timing = if diagnose { Some(PbfBatchTiming::new()) } else { None }
+      let before = if diagnose {
+        (
+          stats.worker_attempts,
+          stats.worker_results,
+          stats.parent_fallbacks,
+          stats.serial_blocks,
+          stats.empty_blocks,
+          stats.capacity_failures,
+        )
+      } else {
+        (0, 0, 0, 0, 0, 0)
+      }
       stream.consume_transformed_batch(
         batch[:],
         worker_count,
@@ -180,7 +194,14 @@ pub fn for_each_pbf_transformed(
         consume,
         fallback,
         stats,
+        timing,
       )
+      if timing is Some(timing) {
+        let (attempts, results, fallback_count, serial, empty, capacity) = before
+        pbf_timing_line(
+          "PBF batch timing batch=\{stats.batch_count} blobs=\{batch.length()} input_bytes=\{bytes} output_bytes=\{timing.output_bytes} alloc_us=\{timing.allocate_us} launch_us=\{timing.start_us} wait_us=\{timing.wait_us} slot_read_us=\{timing.read_us} replay_us=\{timing.replay_us} fallback_us=\{timing.fallback_us} attempts=\{stats.worker_attempts - attempts} results=\{stats.worker_results - results} fallbacks=\{stats.parent_fallbacks - fallback_count} serial=\{stats.serial_blocks - serial} empty=\{stats.empty_blocks - empty} capacity=\{stats.capacity_failures - capacity}",
+        )
+      }
       batch = []
       bytes = 0
     }
@@ -230,6 +251,7 @@ fn PbfStream::consume_transformed_batch(
   consume : (Bytes) -> Bool raise,
   fallback : (Buffer) -> Unit raise,
   stats : PbfTransformStats,
+  timing : PbfBatchTiming?,
 ) -> Unit raise {
   stats.blob_count += batch.length()
   stats.batch_count += 1
@@ -237,6 +259,7 @@ fn PbfStream::consume_transformed_batch(
     batch[index].decode(self.entities, self.read_meta)
   }
   fn replay_original(index : Int32, parallel : Bool) -> Unit raise {
+    let clock = timing.map(_ => @bench.monotonic_clock_start())
     let block = decode(index)
     if block.len() == 0 {
       stats.empty_blocks += 1
@@ -248,6 +271,9 @@ fn PbfStream::consume_transformed_batch(
         stats.serial_blocks += 1
       }
     }
+    if timing is Some(timing) && clock is Some(clock) {
+      timing.fallback_us += @bench.monotonic_clock_end(clock)
+    }
   }
   let parent = @sys.shm_process_id()
   if workers <= 1 || batch.length() == 1 || parent <= 0 {
@@ -256,6 +282,7 @@ fn PbfStream::consume_transformed_batch(
     }
     return
   }
+  let allocation = timing.map(_ => @bench.monotonic_clock_start())
   let shared = @sys.ForkJoinBuffer::new(batch.length(), result_capacity + 8) catch {
     _ => {
       for index in 0..<batch.length() {
@@ -276,35 +303,108 @@ fn PbfStream::consume_transformed_batch(
     }
   }
   defer attempts.close()
+  let worker_timing = if timing is Some(_) &&
+    batch.length() <=
+    PBF_TRANSFORM_OUTPUT_BUDGET /
+    (result_capacity + 12 + PBF_WORKER_TIMING_STRIDE) {
+    Some(@sys.ForkJoinBuffer::new(batch.length(), PBF_WORKER_TIMING_STRIDE)) catch {
+      _ => None
+    }
+  } else {
+    None
+  }
+  defer (if worker_timing is Some(metrics) {
+    metrics.close() catch {
+      _ => ()
+    }
+  })
+  if timing is Some(timing) && allocation is Some(clock) {
+    timing.allocate_us = @bench.monotonic_clock_end(clock)
+  }
   let worker_results_available = try {
-    @sys.fork_join_start(batch.length(), shared, workers~, clear=false, (
-      start,
-      end,
-      output,
-    ) => {
-      if @sys.shm_process_id() != parent {
-        for index in start..<end {
-          let block = decode(index) catch { _ => continue }
-          if block.len() == 0 {
-            output.set_int(index, PBF_RESULT_EMPTY)
-            continue
-          }
-          attempts.set_int(index, 1)
-          let encoded = transform(block) catch { _ => continue }
-          match encoded {
-            Some(payload) if payload.length() <= result_capacity => {
-              output.set_bytes(index, 8, payload)
-              output.set_int(index, payload.length(), offset=4)
-              output.set_int(index, PBF_RESULT_WRITTEN)
+    let launch = timing.map(_ => @bench.monotonic_clock_start())
+    let handle = @sys.fork_join_start(
+      batch.length(),
+      shared,
+      workers~,
+      clear=false,
+      (start, end, output) => {
+        if @sys.shm_process_id() != parent {
+          let metrics = worker_timing.map(_ => PbfWorkerTiming::new())
+          for index in start..<end {
+            let decode_start = metrics.map(_ => @bench.monotonic_clock_start())
+            let block = decode(index) catch {
+              _ => {
+                if metrics is Some(metrics) && decode_start is Some(clock) {
+                  metrics.decode_us += @bench.monotonic_clock_end(clock)
+                  metrics.input_bytes += batch[index].bytes.length().to_int64()
+                  metrics.failed_decodes += 1
+                }
+                continue
+              }
             }
-            _ => attempts.set_int(index, 2)
+            if metrics is Some(metrics) && decode_start is Some(clock) {
+              metrics.decode_us += @bench.monotonic_clock_end(clock)
+              metrics.input_bytes += batch[index].bytes.length().to_int64()
+              metrics.entities += block.len().to_int64()
+            }
+            if block.len() == 0 {
+              output.set_int(index, PBF_RESULT_EMPTY)
+              continue
+            }
+            attempts.set_int(index, 1)
+            let profile_start = metrics.map(_ => @bench.monotonic_clock_start())
+            let encoded = transform(block) catch {
+              _ => {
+                if metrics is Some(metrics) && profile_start is Some(clock) {
+                  metrics.transform_us += @bench.monotonic_clock_end(clock)
+                }
+                continue
+              }
+            }
+            if metrics is Some(metrics) && profile_start is Some(clock) {
+              metrics.transform_us += @bench.monotonic_clock_end(clock)
+            }
+            match encoded {
+              Some(payload) if payload.length() <= result_capacity => {
+                let write_start = metrics.map(_ => {
+                  @bench.monotonic_clock_start()
+                })
+                output.set_bytes(index, 8, payload)
+                output.set_int(index, payload.length(), offset=4)
+                output.set_int(index, PBF_RESULT_WRITTEN)
+                if metrics is Some(metrics) && write_start is Some(clock) {
+                  metrics.write_us += @bench.monotonic_clock_end(clock)
+                  metrics.output_bytes += payload.length().to_int64()
+                }
+              }
+              _ => attempts.set_int(index, 2)
+            }
+          }
+          if worker_timing is Some(output) && metrics is Some(metrics) {
+            metrics.publish(output, start, end) catch {
+              _ => ()
+            }
           }
         }
-      }
-    }).wait()
+      },
+    )
+    if timing is Some(timing) && launch is Some(clock) {
+      timing.start_us = @bench.monotonic_clock_end(clock)
+    }
+    let wait = timing.map(_ => @bench.monotonic_clock_start())
+    defer (if timing is Some(timing) && wait is Some(clock) {
+      timing.wait_us = @bench.monotonic_clock_end(clock)
+    })
+    handle.wait()
     true
   } catch {
     _ => false
+  }
+  if worker_timing is Some(output) {
+    report_pbf_workers(stats.batch_count, batch.length(), output) catch {
+      _ => ()
+    }
   }
   for index in 0..<batch.length() {
     let attempt = attempts.get_int(index)
@@ -322,11 +422,23 @@ fn PbfStream::consume_transformed_batch(
     match status {
       PBF_RESULT_EMPTY => stats.empty_blocks += 1
       PBF_RESULT_WRITTEN => {
+        let read = timing.map(_ => @bench.monotonic_clock_start())
         let length = shared.get_int(index, offset=4)
         let payload = Some(shared.get_bytes(index, 8, length)) catch {
           _ => None
         }
-        if payload is Some(payload) && consume(payload) {
+        if timing is Some(timing) && read is Some(clock) {
+          timing.read_us += @bench.monotonic_clock_end(clock)
+          if payload is Some(payload) {
+            timing.output_bytes += payload.length().to_int64()
+          }
+        }
+        let replay = timing.map(_ => @bench.monotonic_clock_start())
+        let consumed = payload is Some(payload) && consume(payload)
+        if timing is Some(timing) && replay is Some(clock) {
+          timing.replay_us += @bench.monotonic_clock_end(clock)
+        }
+        if consumed {
           stats.worker_results += 1
         } else {
           replay_original(index, true)

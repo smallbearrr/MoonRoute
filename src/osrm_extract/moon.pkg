@@ -30,6 +30,8 @@ options(
     "extract_native_test.mbt": [ "native" ],
     "extract_output_native_test.mbt": [ "native" ],
     "parallel_extract_native_test.mbt": [ "native" ],
+    "pbf_batches_native_test.mbt": [ "native" ],
+    "car_profile_portable_wbtest.mbt": [ "wasm-gc" ],
   },
 )
 

@@ -431,6 +431,14 @@ fn Extractor::parse_osm_data(
   block_profile : () -> BlockProfile? raise,
   stage_timing : Bool,
   pbf_fused_capability : Bool,
+  encode_worker_result~ : (
+    @osmium.Buffer,
+    Array[@profile_api.ExtractionWay],
+    Array[(Int64, @osm_ext.Obstacle)],
+    Int32,
+  ) -> Bytes? raise = (buffer, ways, obstacles, capacity) => {
+    encode_fused_block_results(buffer, ways, obstacles, capacity)
+  },
 ) -> ParsedOSMData raise {
   let profile_properties = @profile_api.ScriptingEnvironment::get_profile_properties(
     scripting_environment,
@@ -641,6 +649,10 @@ fn Extractor::parse_osm_data(
     }
   }
   if fused_profile is Some(profile) {
+    let diagnose = @sys.fs_getenv("MOONROUTE_PBF_TIMING") is Some("1")
+    let mut decode_us = 0.0
+    let mut ordered_us = 0.0
+    let mut wrapped_nodes = 0
     let timer = if stage_timing {
       Some(@bench.monotonic_clock_start())
     } else {
@@ -653,20 +665,28 @@ fn Extractor::parse_osm_data(
       result_capacity=profile.result_capacity,
       buffer => {
         let (ways, obstacles) = (profile.evaluate)(buffer)
-        encode_fused_block_results(
-          buffer,
-          ways,
-          obstacles,
-          profile.result_capacity,
-        )
+        encode_worker_result(buffer, ways, obstacles, profile.result_capacity)
       },
       payload => {
+        let decode_start = if diagnose {
+          Some(@bench.monotonic_clock_start())
+        } else {
+          None
+        }
         let decoded = Some(decode_fused_block_results(payload)) catch {
           _ => None
+        }
+        if decode_start is Some(start) {
+          decode_us += @bench.monotonic_clock_end(start)
         }
         match decoded {
           None => false
           Some(block) => {
+            let ordered_start = if diagnose {
+              Some(@bench.monotonic_clock_start())
+            } else {
+              None
+            }
             for (id, obstacle) in block.obstacles {
               state.obstacle_map.emplace_osm(
                 @base.to_alias(id.reinterpret_as_uint64()),
@@ -675,6 +695,10 @@ fn Extractor::parse_osm_data(
             }
             process_block(block.callbacks)
             consume_block(block.callbacks)
+            if ordered_start is Some(start) {
+              ordered_us += @bench.monotonic_clock_end(start)
+              wrapped_nodes += block.callbacks.resulting_nodes.length()
+            }
             true
           }
         }
@@ -689,6 +713,14 @@ fn Extractor::parse_osm_data(
     (profile.on_stats)(stats)
     if timer is Some(start) {
       fused_profile_microseconds += @bench.monotonic_clock_end(start)
+    }
+    if diagnose {
+      let rss = @sys.peak_resident_memory_bytes().unwrap_or(0UL)
+      @base.Log::new(@base.LogInfo)
+      .write(
+        "PBF parent timing decode_us=\{decode_us} ordered_us=\{ordered_us} peak_rss_bytes=\{rss} wrapped_nodes=\{wrapped_nodes}",
+      )
+      .flush()
     }
     @base.Log::new(@base.LogDebug)
     .write(
