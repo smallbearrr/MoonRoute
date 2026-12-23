@@ -2,8 +2,62 @@
 
 ///|
 priv struct FusedBlockResults {
+  nodes : FusedNodeRecords?
   callbacks : @profile_api.ScriptingResults
   obstacles : Array[(Int64, @osm_ext.Obstacle)]
+  way_wrappers : Int32
+  way_refs : Int32
+  way_tail_copy_us : Double
+  way_wrapper_us : Double
+  way_ref_rebuild_us : Double
+  way_rebuild_us : Double
+}
+
+///|
+const FUSED_NODE_START : Int32 = 4
+
+///|
+const FUSED_NODE_WIDTH : Int32 = 16
+
+///|
+priv struct FusedNodeRecords {
+  bytes : Bytes
+  count : Int32
+}
+
+///|
+fn FusedNodeRecords::location_at(
+  self : Self,
+  offset : Int32,
+) -> @osmium.Location {
+  {
+    x: self.bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int(),
+    y: self.bytes.unsafe_read_uint32_le(offset + 12).reinterpret_as_int(),
+  }
+}
+
+///|
+fn ExtractorCallbacks::replay_fused_nodes(
+  self : Self,
+  nodes : FusedNodeRecords,
+) -> Unit {
+  let output = self.external_memory.all_nodes_list
+  for index in 0..<nodes.count {
+    let offset = FUSED_NODE_START + index * FUSED_NODE_WIDTH
+    let location = nodes.location_at(offset)
+    let id = @base.to_alias(nodes.bytes.unsafe_read_uint64_le(offset))
+    // Coordinates were validated during decode. Keep conversion identical to
+    // process_node while avoiding construction of an intermediate Node.
+    let lon = @geo.to_fixed_longitude(
+      @geo.FloatLongitude(location.lon_without_check()),
+    )
+    let lat = @geo.to_fixed_latitude(
+      @geo.FloatLatitude(location.lat_without_check()),
+    )
+    output.push(@model.QueryNode::new(lon, lat, id))
+    self.query_nodes_submitted += 1
+    self.node_wrappers_skipped += 1
+  }
 }
 
 ///|
@@ -269,52 +323,94 @@ fn @buffer.Buffer::write_fused_way_result(
 }
 
 ///|
-fn decode_fused_block_results(bytes : Bytes) -> FusedBlockResults raise {
+fn decode_fused_block_results(
+  bytes : Bytes,
+  direct_nodes~ : Bool = false,
+  measure_way_timing~ : Bool = false,
+) -> FusedBlockResults raise {
   let callbacks = @profile_api.ScriptingResults::new()
   let empty_tags = @osmium.TagList::new()
-  let empty_node = @profile_api.ExtractionNode::new()
-  let start = 4
-  guard bytes.length() >= start else {
+  guard bytes.length() >= FUSED_NODE_START else {
     raise @base.exception("missing fused node count")
   }
   let node_count = bytes.unsafe_read_uint32_le(0).reinterpret_as_int()
-  let node_width = 16
-  guard node_count >= 0 && node_count <= (bytes.length() - start) / node_width else {
+  guard node_count >= 0 &&
+    node_count <= (bytes.length() - FUSED_NODE_START) / FUSED_NODE_WIDTH else {
     raise @base.exception("invalid fused node count")
   }
-  callbacks.resulting_nodes = Array::makei(node_count, index => {
-    let offset = start + index * node_width
-    let id = bytes.unsafe_read_uint64_le(offset).reinterpret_as_int64()
-    let x = bytes.unsafe_read_uint32_le(offset + 8).reinterpret_as_int()
-    let y = bytes.unsafe_read_uint32_le(offset + 12).reinterpret_as_int()
-    let node : @osmium.Node = {
-      id,
-      version: 0U,
-      visible: true,
-      timestamp: 0L,
-      uid: 0,
-      changeset: 0L,
-      user: "",
-      tags: empty_tags,
-      location: { x, y, },
+  let records = { bytes, count: node_count, }
+  let nodes = if direct_nodes {
+    // Validate every compact node before any decoded payload is exposed.
+    for index in 0..<node_count {
+      guard records
+        .location_at(FUSED_NODE_START + index * FUSED_NODE_WIDTH)
+        .valid() else {
+        raise @base.exception("invalid fused node location")
+      }
     }
-    (node, empty_node)
-  })
-  let reader = @io.BufferReader::new(
-    bytes[start + node_count * node_width:].to_owned(),
-  )
+    Some(records)
+  } else {
+    let empty_node = @profile_api.ExtractionNode::new()
+    callbacks.resulting_nodes = Array::makei(node_count, index => {
+      let offset = FUSED_NODE_START + index * FUSED_NODE_WIDTH
+      let id = bytes.unsafe_read_uint64_le(offset).reinterpret_as_int64()
+      let node : @osmium.Node = {
+        id,
+        version: 0U,
+        visible: true,
+        timestamp: 0L,
+        uid: 0,
+        changeset: 0L,
+        user: "",
+        tags: empty_tags,
+        location: records.location_at(offset),
+      }
+      (node, empty_node)
+    })
+    None
+  }
+  let tail = FUSED_NODE_START + node_count * FUSED_NODE_WIDTH
+  let tail_copy_start = if measure_way_timing {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
+  let tail_bytes = bytes[tail:].to_owned()
+  let way_tail_copy_us = if tail_copy_start is Some(start) {
+    @bench.monotonic_clock_end(start)
+  } else {
+    0.0
+  }
+  let reader = @io.BufferReader::new(tail_bytes)
   let way_count : Int32 = reader.read_into()
   guard way_count >= 0 else { raise @base.exception("invalid way count") }
+  let mut way_refs = 0
+  let mut way_wrapper_us = 0.0
+  let mut way_ref_rebuild_us = 0.0
   for _ in 0..<way_count {
+    let wrapper_start = if measure_way_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     let id : Int64 = reader.read_into()
     let node_count : Int32 = reader.read_into()
     guard node_count >= 0 else {
       raise @base.exception("invalid way node count")
     }
     let nodes = []
+    let refs_start = if measure_way_timing {
+      Some(@bench.monotonic_clock_start())
+    } else {
+      None
+    }
     for _ in 0..<node_count {
       let ref : Int64 = reader.read_into()
       nodes.push(@osmium.NodeRef::new(ref~))
+      way_refs += 1
+    }
+    if refs_start is Some(start) {
+      way_ref_rebuild_us += @bench.monotonic_clock_end(start)
     }
     let way : @osmium.Way = {
       id,
@@ -328,7 +424,11 @@ fn decode_fused_block_results(bytes : Bytes) -> FusedBlockResults raise {
       nodes,
     }
     callbacks.resulting_ways.push((way, reader.read_way_result()))
+    if wrapper_start is Some(start) {
+      way_wrapper_us += @bench.monotonic_clock_end(start)
+    }
   }
+  let way_rebuild_us = way_wrapper_us
   let relation_count : Int32 = reader.read_into()
   guard relation_count >= 0 else {
     raise @base.exception("invalid relation count")
@@ -402,10 +502,19 @@ fn decode_fused_block_results(bytes : Bytes) -> FusedBlockResults raise {
       (id, @osm_ext.Obstacle::new(kind, direction~, duration~, weight~)),
     )
   }
-  guard reader.get_position() ==
-    bytes.length() - start - node_count * node_width else {
+  guard reader.get_position() == bytes.length() - tail else {
     raise @base.exception("unexpected fused block result size")
   }
   callbacks.osmium_buffer = Some(relations)
-  { callbacks, obstacles, }
+  {
+    nodes,
+    callbacks,
+    obstacles,
+    way_wrappers: way_count,
+    way_refs,
+    way_tail_copy_us,
+    way_wrapper_us,
+    way_ref_rebuild_us,
+    way_rebuild_us,
+  }
 }

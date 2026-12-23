@@ -1,6 +1,104 @@
 // MoonRoute infrastructure, no OSRM source.
 
 ///|
+test "compact node replay matches the reader callback in file order" {
+  let actual_memory = @ebg.ExtractionContainers::new()
+  let expected_memory = @ebg.ExtractionContainers::new()
+  let actual = ExtractorCallbacks::new(
+    actual_memory,
+    Map([]),
+    @ds.ConcurrentIDMap::new(),
+    @model.ProfileProperties::new(),
+  )
+  let expected = ExtractorCallbacks::new(
+    expected_memory,
+    Map([]),
+    @ds.ConcurrentIDMap::new(),
+    @model.ProfileProperties::new(),
+  )
+  let input = @osmium.Buffer::new()
+  let source : Array[(Int64, Int32, Int32)] = [
+    (17L, -1800000000, 900000000),
+    (-9L, 1800000000, -900000000),
+    (3L, 5, -5),
+    (14L, -15, 15),
+    (100L, -123456785, 876543215),
+  ]
+  let payload = @buffer.Buffer()
+  payload.write_int_le(source.length())
+  for (id, x, y) in source {
+    ignore(input.add_node(id~, location={ x, y, }))
+    payload.write_int64_le(id)
+    payload.write_int_le(x)
+    payload.write_int_le(y)
+  }
+  payload.write_int_le(0)
+  payload.write_int_le(0)
+  payload.write_int_le(0)
+  for node in input.nodes() {
+    expected.process_node(node, @profile_api.ExtractionNode::new())
+  }
+  let compact = decode_fused_block_results(
+    payload.to_bytes(),
+    direct_nodes=true,
+  )
+  assert_eq(compact.callbacks.resulting_nodes.length(), 0)
+  let records = compact.nodes.unwrap()
+  assert_eq(records.count, source.length())
+  actual.replay_fused_nodes(records)
+  assert_true(actual_memory.all_nodes_list == expected_memory.all_nodes_list)
+  assert_eq(
+    actual_memory.all_nodes_list.map(node => node.node_id.value()),
+    source.map(node => node.0.reinterpret_as_uint64()),
+  )
+}
+
+///|
+test "compact node replay validates all coordinates before exposing records" {
+  let payload = @buffer.Buffer()
+  payload.write_int_le(2)
+  for (id, x, y) in [(1L, 0, 0), (2L, 1800000001, 0)] {
+    payload.write_int64_le(id)
+    payload.write_int_le(x)
+    payload.write_int_le(y)
+  }
+  payload.write_int_le(0)
+  payload.write_int_le(0)
+  payload.write_int_le(0)
+  try {
+    ignore(decode_fused_block_results(payload.to_bytes(), direct_nodes=true))
+    fail("invalid location must reject the whole block")
+  } catch {
+    @base.Exception(message) =>
+      assert_eq(message, "invalid fused node location")
+    other => raise other
+  }
+}
+
+///|
+test "compact decode rejects a valid node block with a damaged tail" {
+  let input = @osmium.Buffer::new()
+  ignore(input.add_node(id=7L, location={ x: 0, y: 0, }))
+  ignore(input.add_way(id=8L, nodes=[@osmium.NodeRef::new(ref=7L)]))
+  let way_result = @profile_api.ExtractionWay::new()
+  let encoded = encode_fused_block_results(
+    input,
+    [way_result],
+    [(7L, @osm_ext.Obstacle::new(@osm_ext.Type::Gate))],
+    FUSED_PBF_RESULT_CAPACITY,
+  ).unwrap()
+  let damaged = encoded[:encoded.length() - 1].to_owned()
+  try {
+    ignore(decode_fused_block_results(damaged, direct_nodes=true))
+    fail("damaged tail must reject the entire payload")
+  } catch {
+    @base.RuntimeError(code, _) =>
+      assert_eq(code.value(), @base.ErrorCode::UnexpectedEndOfFile.value())
+    other => raise other
+  }
+}
+
+///|
 test "fused PBF result codec preserves callback inputs and profile outputs" {
   let input = @osmium.Buffer::new()
   ignore(

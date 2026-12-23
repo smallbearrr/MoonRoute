@@ -650,9 +650,16 @@ fn Extractor::parse_osm_data(
   }
   if fused_profile is Some(profile) {
     let diagnose = @sys.fs_getenv("MOONROUTE_PBF_TIMING") is Some("1")
+    let direct_node_replay = !(@sys.fs_getenv("MOONROUTE_PBF_WRAPPED_NODES")
+      is Some("1"))
     let mut decode_us = 0.0
     let mut ordered_us = 0.0
-    let mut wrapped_nodes = 0
+    let mut way_wrappers = 0
+    let mut way_refs = 0
+    let mut way_tail_copy_us = 0.0
+    let mut way_wrapper_us = 0.0
+    let mut way_ref_rebuild_us = 0.0
+    let mut way_rebuild_us = 0.0
     let timer = if stage_timing {
       Some(@bench.monotonic_clock_start())
     } else {
@@ -673,7 +680,13 @@ fn Extractor::parse_osm_data(
         } else {
           None
         }
-        let decoded = Some(decode_fused_block_results(payload)) catch {
+        let decoded = Some(
+          decode_fused_block_results(
+            payload,
+            direct_nodes=direct_node_replay,
+            measure_way_timing=diagnose,
+          ),
+        ) catch {
           _ => None
         }
         if decode_start is Some(start) {
@@ -694,10 +707,19 @@ fn Extractor::parse_osm_data(
               )
             }
             process_block(block.callbacks)
+            way_wrappers += block.way_wrappers
+            way_refs += block.way_refs
+            way_tail_copy_us += block.way_tail_copy_us
+            way_wrapper_us += block.way_wrapper_us
+            way_ref_rebuild_us += block.way_ref_rebuild_us
+            way_rebuild_us += block.way_rebuild_us
+            if block.nodes is Some(nodes) {
+              callbacks.replay_fused_nodes(nodes)
+              node_count += nodes.count
+            }
             consume_block(block.callbacks)
             if ordered_start is Some(start) {
               ordered_us += @bench.monotonic_clock_end(start)
-              wrapped_nodes += block.callbacks.resulting_nodes.length()
             }
             true
           }
@@ -718,7 +740,7 @@ fn Extractor::parse_osm_data(
       let rss = @sys.peak_resident_memory_bytes().unwrap_or(0UL)
       @base.Log::new(@base.LogInfo)
       .write(
-        "PBF parent timing decode_us=\{decode_us} ordered_us=\{ordered_us} peak_rss_bytes=\{rss} wrapped_nodes=\{wrapped_nodes}",
+        "PBF parent timing decode_us=\{decode_us} ordered_us=\{ordered_us} peak_rss_bytes=\{rss} node_wrappers_skipped=\{callbacks.node_wrappers_skipped} query_nodes_submitted=\{callbacks.query_nodes_submitted} way_wrappers=\{way_wrappers} way_refs=\{way_refs} way_tail_copy_us=\{way_tail_copy_us} way_wrapper_us=\{way_wrapper_us} way_ref_rebuild_us=\{way_ref_rebuild_us} way_rebuild_us=\{way_rebuild_us}",
       )
       .flush()
     }

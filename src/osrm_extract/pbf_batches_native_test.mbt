@@ -88,7 +88,11 @@ fn pbf_grid_fixture(scale : Int32) -> Bytes {
       )
       let refs = @buffer.Buffer()
       if index < horizontal_count {
-        let first = index / (width - 1) * width + index % (width - 1) + 1
+        let first = if index == 0 {
+          2
+        } else {
+          index / (width - 1) * width + index % (width - 1) + 1
+        }
         refs.write_single_blob_varint((2 * first).to_uint64())
         refs.write_single_blob_varint(2UL)
       } else {
@@ -158,7 +162,8 @@ async fn check_multi_batch_car_extraction(
       assert_eq(log_count_after(log, "serial_blocks="), 1)
       assert_eq(log_count_after(log, "empty_blocks="), 1)
       assert_eq(log_count_after(log, "parent_fallbacks="), 0)
-      assert_eq(log_count_after(log, "wrapped_nodes="), 16384)
+      assert_eq(log_count_after(log, "node_wrappers_skipped="), 16384)
+      assert_eq(log_count_after(log, "query_nodes_submitted="), 16384)
     }
   }
   assert_eq(@fs.readdir(oracle).length(), 21)
@@ -201,17 +206,17 @@ async test "native car multi-batch phase measurements" {
   for round in 1..<=3 {
     let runs = []
     if round == 1 {
-      runs.push(("reader", 1, "0"))
+      runs.push(("reader", 1, "0", "wrapped"))
     }
     runs.append(
       if round % 2 == 1 {
-        [("baseline", 8, "0"), ("diagnostics", 8, "1")]
+        [("baseline", 8, "1", "wrapped"), ("candidate", 8, "1", "direct")]
       } else {
-        [("diagnostics", 8, "1"), ("baseline", 8, "0")]
+        [("candidate", 8, "1", "direct"), ("baseline", 8, "1", "wrapped")]
       },
     )
-    for (arm, workers, diagnostic) in runs {
-      let output = dir + "/\{round}-\{arm}-\{diagnostic}"
+    for (arm, workers, diagnostic, replay) in runs {
+      let output = dir + "/\{round}-\{arm}-\{diagnostic}-\{replay}"
       @fs.mkdir(output)
       let args = [
         "-f", "wall_s=%e user_s=%U sys_s=%S rss_kib=%M", "taskset", "-c", cpus, extract,
@@ -223,6 +228,11 @@ async test "native car multi-batch phase measurements" {
         extra_env={
           "MOONROUTE_NATIVE_CAR_PROFILE": "1",
           "MOONROUTE_PBF_TIMING": diagnostic,
+          "MOONROUTE_PBF_WRAPPED_NODES": if replay == "wrapped" {
+            "1"
+          } else {
+            "0"
+          },
           "OSRM_EXTRACT_STAGE_TIMING": diagnostic,
         },
         stdout=Collect,
@@ -231,7 +241,7 @@ async test "native car multi-batch phase measurements" {
       let log = result.stdout_text()
       assert_eq(result.exit_code, 0, msg=log + result.stderr_text())
       println(
-        "Grid benchmark round=\{round} arm=\{arm} diagnostic=\{diagnostic} workers=\{workers}",
+        "Grid benchmark round=\{round} arm=\{arm} replay=\{replay} diagnostic=\{diagnostic} workers=\{workers}",
       )
       println(result.stderr_text())
       for line in log.split("\n") {
@@ -255,7 +265,21 @@ async test "native car multi-batch phase measurements" {
         assert_eq(log_count_after(log, "batches="), 5)
       }
       if diagnostic == "1" {
-        assert_eq(log_count_after(log, "wrapped_nodes="), 16384)
+        assert_eq(
+          log_count_after(log, "node_wrappers_skipped="),
+          if replay == "direct" {
+            16384
+          } else {
+            0
+          },
+        )
+        assert_eq(log_count_after(log, "query_nodes_submitted="), 16384)
+        assert_true(log_count_after(log, "way_wrappers=") > 0)
+        assert_true(log_count_after(log, "way_refs=") > 0)
+        assert_true(log.contains("way_tail_copy_us="))
+        assert_true(log.contains("way_wrapper_us="))
+        assert_true(log.contains("way_ref_rebuild_us="))
+        assert_true(log.contains("way_rebuild_us="))
       }
       let files = @fs.readdir(output, sort=true)
       assert_eq(files.length(), 21)
