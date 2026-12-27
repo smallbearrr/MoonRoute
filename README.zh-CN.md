@@ -28,13 +28,13 @@ MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenSt
 
 ## 安装
 
-环境：Linux 或 macOS；MoonBit 工具链 `1.0.0-rc2+ca74ebe6d`（其中 moonc 为 v1.0.0-rc2）；使用 JavaScript SDK 时需要 Node.js 24 或更新版本。
+环境要求为 Linux 或 macOS、`moonc >= 1.0.0-rc3` 的 MoonBit 工具链，以及 Node.js 24 或更新版本（仅 JavaScript SDK 需要）。下面的命令安装官方工具链，检查编译器版本下限，并编译 native 命令行工具。
 
 ```bash
-# 1. 安装固定版本的 MoonBit 工具链
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+# 1. 安装 MoonBit 1.0.0-rc3 或更新版本
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3
 export PATH="$HOME/.moon/bin:$PATH"
-moon version --all        # moonc v1.0.0-rc2+ca74ebe6d
+moon version --all        # 确认 moonc 为 v1.0.0-rc3 或更新版本
 
 # 2. 获取源码并编译命令行工具
 git clone https://github.com/smallbearrr/MoonRoute.git
@@ -42,6 +42,8 @@ cd MoonRoute
 moon update
 moon build --target native --release
 ```
+
+仓库按职责组织。`src/` 存放路径规划引擎和运行时 API，`lib/` 存放可复用的解析和序列化组件，`cmd/` 存放可执行工具，`profiles/` 存放车辆配置，`sdk/` 存放 JavaScript SDK，`demo/` 存放浏览器示例，`test/` 存放单元测试和集成测试，`.github/workflows/ci.yml` 定义持续集成检查。
 
 编译产物在 `_build/native/release/build/cmd/<工具名>/<工具名>.exe`：
 
@@ -179,14 +181,19 @@ curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160
 
 换成 MLD（`osrm-partition` + `osrm-customize`，`osrm-routed --algorithm MLD`）后，上面各查询结果完全相同。JavaScript SDK 在同一份数据上返回 `Ok 1321.3 134.1`。
 
-## 测试
+## 测试与持续集成
+
+可以在两个支持的运行目标上运行核心测试套件：
 
 ```bash
-moon test --target native      # 1340 个测试
+moon fmt --check
+moon check --target native
+moon test --target native
+moon check --target wasm-gc
 moon test --target wasm-gc
 ```
 
-每次提交，[CI](.github/workflows/ci.yml) 都会在固定版本的工具链上做格式检查、`moon check`、native 与 wasm-gc 两个后端的构建和测试、JavaScript SDK 冒烟测试，并在 CH 和 MLD 上各跑一遍 OSRM 的 Cucumber 行为测试（`scripts/ci-cucumber.sh`）。
+每次 push 和 pull request，[CI](.github/workflows/ci.yml) 都会执行格式检查、生成接口检查、native 与 wasm-gc 的检查和测试、JavaScript SDK 冒烟测试、浏览器 WebAssembly 冒烟测试、FlatBuffers 生成绑定检查，并通过 `scripts/ci-cucumber.sh` 在 CH 和 MLD 上各跑一遍 OSRM Cucumber 行为测试。
 
 ## 致谢与许可
 

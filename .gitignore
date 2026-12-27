@@ -17,16 +17,6 @@
 
 # 构建产物
 _build/
-*.test.tar
-cmd/osrm-routed/.test-mld-snapping-*/
-src/osrm_api/testdata/
 target/
 .mooncakes/
 node_modules/
-/_build/
-/target/
-/.mooncakes/
-/node_modules/
-/features/generated/
-/test/logs/
-/test/cache/
