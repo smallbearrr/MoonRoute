@@ -34,7 +34,7 @@ Requirements are Linux or macOS, a MoonBit toolchain with `moonc >= 1.0.0-rc3`, 
 # 1. Install MoonBit 1.0.0-rc3 or a newer toolchain
 curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3+59b6157b9
 export PATH="$HOME/.moon/bin:$PATH"
-moon version --all        # confirm moonc is v1.0.0-rc3 or newer or newer
+moon version --all        # confirm moonc is v1.0.0-rc3 or newer
 
 # 2. Get the source and build the command-line tools
 git clone https://github.com/smallbearrr/MoonRoute.git
