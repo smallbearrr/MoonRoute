@@ -32,7 +32,7 @@ MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenSt
 
 ```bash
 # 1. 安装 MoonBit 1.0.0-rc3 或更新版本
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- latest
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3+59b6157b9
 export PATH="$HOME/.moon/bin:$PATH"
 moon version --all        # 确认 moonc 为 v1.0.0-rc3 或更新版本
 
@@ -193,7 +193,7 @@ moon check --target wasm-gc
 moon test --target wasm-gc
 ```
 
-每次 push 和 pull request，[CI](.github/workflows/ci.yml) 都会执行格式检查、生成接口检查、native 与 wasm-gc 的检查和测试、JavaScript SDK 冒烟测试、浏览器 WebAssembly 冒烟测试、FlatBuffers 生成绑定检查，并通过 `scripts/ci-cucumber.sh` 在 CH 和 MLD 上各跑一遍 OSRM Cucumber 行为测试。
+每次 push 和 pull request，[CI](.github/workflows/ci.yml) 都会执行格式检查、接口生成、native 与 wasm-gc 的检查和测试、JavaScript SDK 冒烟测试、浏览器 WebAssembly 冒烟测试、FlatBuffers 绑定生成，并通过 `scripts/ci-cucumber.sh` 在 CH 和 MLD 上各跑一遍 OSRM Cucumber 行为测试。
 
 ## 致谢与许可
 
