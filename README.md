@@ -32,7 +32,7 @@ Requirements are Linux or macOS, a MoonBit toolchain with `moonc >= 1.0.0-rc3`, 
 
 ```bash
 # 1. Install MoonBit 1.0.0-rc3 or a newer toolchain
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- latest
 export PATH="$HOME/.moon/bin:$PATH"
 moon version --all        # confirm moonc is v1.0.0-rc3 or newer
 

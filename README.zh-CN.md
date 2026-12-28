@@ -32,7 +32,7 @@ MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenSt
 
 ```bash
 # 1. 安装 MoonBit 1.0.0-rc3 或更新版本
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- latest
 export PATH="$HOME/.moon/bin:$PATH"
 moon version --all        # 确认 moonc 为 v1.0.0-rc3 或更新版本
 
