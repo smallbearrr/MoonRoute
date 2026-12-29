@@ -20,7 +20,9 @@ impl @profile_api.ScriptingEnvironment for ParallelTestProfile with fn state(
 impl @profile_api.ScriptingEnvironment for ParallelTestProfile with fn get_profile_properties(
   _,
 ) {
-  @model.ProfileProperties::new()
+  let properties = @model.ProfileProperties::new()
+  properties.use_turn_restrictions = true
+  properties
 }
 
 ///|
@@ -327,6 +329,26 @@ fn parallel_test_map(side~ : Int32 = 20) -> Bytes {
 }
 
 ///|
+fn assert_parallel_profile_routes(base : String) -> Unit raise {
+  let (_, osm_ids) = @model.read_nodes(base + ".osrm.nbg_nodes")
+  let turns : Array[@ebg.TurnIndexBlock] = @model.read_turn_penalties_index(
+    base + ".osrm.turn_penalties_index",
+  )
+  let paths = turns.map(turn => {
+    (
+      osm_ids[turn.from_id.reinterpret_as_int()].value(),
+      osm_ids[turn.via_id.reinterpret_as_int()].value(),
+      osm_ids[turn.to_id.reinterpret_as_int()].value(),
+    )
+  })
+  // The restriction blocks east-to-south at node 1. Reverse traversal and
+  // the first two turns of the detour around the adjacent square remain open.
+  assert_false(paths.contains((2UL, 1UL, 21UL)))
+  assert_true(paths.contains((21UL, 1UL, 2UL)))
+  assert_true(paths.contains((2UL, 22UL, 21UL)))
+}
+
+///|
 async test "PBF extraction preserves every output byte across worker counts" {
   @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", Some("1"))
   defer @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", None)
@@ -376,7 +398,9 @@ async test "PBF extraction preserves every output byte across worker counts" {
     )
     assert_eq(profile.parent_node_ids.length(), 400)
     assert_parallel_profile_obstacle(profile)
+    assert_parallel_profile_routes(output + "/map")
     let files = @fs.readdir(output, sort=true)
+    assert_eq(files.filter(file => file != "map.osrm.nbg").length(), 21)
     if workers == 1U {
       assert_eq(profile.parent_way_ids.length(), 760)
       assert_true(files.contains("map.osrm.ebg"))

@@ -187,6 +187,101 @@ async fn grid_benchmark_cpus() -> String {
 }
 
 ///|
+async test "standard car on serial and PBF block worker release measurements" {
+  guard @sys.fileio_platform() == @sys.Linux else { return }
+  let available : Array[String] = []
+  for span in grid_benchmark_cpus().split(",") {
+    let endpoints = span.split("-").collect()
+    let first = log_count_after("cpu=" + endpoints[0].to_owned(), "cpu=")
+    let last = log_count_after(
+      "cpu=" + endpoints[endpoints.length() - 1].to_owned(),
+      "cpu=",
+    )
+    assert_true(first >= 0 && first <= last)
+    for cpu in first..<=last {
+      available.push(cpu.to_string())
+      if available.length() == 12 {
+        break
+      }
+    }
+    if available.length() == 12 {
+      break
+    }
+  }
+  guard available.length() == 12 else { return }
+  let cpus = available.join(",")
+  let dir = @sys.fs_absolute(
+    "src/osrm_extract/testdata/.block-bench-\{@sys.shm_process_id()}",
+  )
+  @fs.mkdir(dir)
+  defer @fs.remove(dir, recursive=true)
+  let input = @sys.fs_absolute("src/osrm_extract/testdata/monaco.osm.pbf")
+  let test_build_dir = @path.Path(@env.args()[0]).dirname().to_string()
+  let build_dir = test_build_dir + "/block-bench-\{@sys.shm_process_id()}"
+  defer @fs.remove(build_dir, recursive=true, allow_missing=true)
+  let moon = @env.get_env_var("MOON_HOME")
+    .map(home => home + "/bin/moon")
+    .unwrap_or("moon")
+  let args = [
+    "-c", cpus, moon, "test", "--target", "native", "--release", "-j", "1", "--target-dir",
+    build_dir, "src/osrm_extract/car_profile_native_wbtest.mbt", "--index", "5",
+  ]
+  let arms = ["serial", "single", "multi", "legacy"]
+  let oracle = dir + "/0-serial"
+  println("PBF block benchmark cpus=\{cpus}")
+  for round in 0..<3 {
+    for offset in 0..<arms.length() {
+      let arm = arms[(offset + round) % arms.length()]
+      let output = dir + "/\{round}-\{arm}"
+      @fs.mkdir(output)
+      let result = @process.run(
+        "taskset",
+        args[:],
+        extra_env={
+          "MOONROUTE_BLOCK_BENCH_ARM": arm,
+          "MOONROUTE_BLOCK_BENCH_INPUT": input,
+          "MOONROUTE_BLOCK_BENCH_OUTPUT": output,
+        },
+        stdout=Collect,
+        stderr=Collect,
+      )
+      let log = result.stdout_text()
+      assert_eq(result.exit_code, 0, msg=log + result.stderr_text())
+      assert_true(log.contains("PBF block bench arm=" + arm), msg=log)
+      println("PBF block benchmark round=\{round} arm=\{arm}")
+      for line in log.split("\n") {
+        if line.contains("PBF") ||
+          line.contains("Raw input contains") ||
+          line.contains("Lua evaluation") ||
+          line.contains("Node location updates") ||
+          line.contains("Extraction callbacks") {
+          println(line)
+        }
+      }
+      if arm == "single" {
+        assert_eq(log_count_after(log, "completed_workers="), 1)
+      } else if arm != "serial" {
+        assert_true(log_count_after(log, "completed_workers=") >= 2)
+      }
+      if arm != "serial" {
+        assert_eq(log_count_after(log, "worker_results="), 2)
+        assert_eq(log_count_after(log, "parent_fallbacks="), 0)
+      }
+      let files = @fs.readdir(output, sort=true)
+      assert_eq(files.length(), 21)
+      assert_eq(@fs.readdir(oracle, sort=true), files)
+      for file in files {
+        assert_eq(
+          @fs.read_binary(output + "/" + file),
+          @fs.read_binary(oracle + "/" + file),
+          msg=arm + "/" + file,
+        )
+      }
+    }
+  }
+}
+
+///|
 async test "native car multi-batch phase measurements" {
   guard @sys.fileio_platform() == @sys.Linux else { return }
   let cpus = grid_benchmark_cpus()

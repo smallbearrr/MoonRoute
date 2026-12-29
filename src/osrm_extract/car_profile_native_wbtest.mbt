@@ -1031,18 +1031,33 @@ fn run_native_standard_car_block_profile(
   input : String,
   output : String,
   workers : UInt32,
-  worker_markers : @sys.ForkJoinBuffer,
+  worker_markers : @sys.ForkJoinBuffer?,
+  serial~ : Bool = false,
 ) -> Unit raise {
   let config = @extractor_main.ExtractorConfig::new()
   config.input_path = input
   config.use_default_output_names(output + "/map")
   config.requested_num_threads = workers
-  config.dump_nbg_graph = true
+  config.dump_nbg_graph = worker_markers is Some(_)
   let environment = @native_profile.NativeCarEnvironment::new(
     driving_side_index=@lua_runtime.new_driving_side_index(
       @extractor_main.Always,
     ),
   )
+  let extractor = @extractor_main.Extractor::new(config)
+  if serial {
+    assert_eq(extractor.run(environment), 0)
+    return
+  }
+  guard worker_markers is Some(worker_markers) else {
+    assert_eq(
+      extractor.run_with_block_profile(environment, () => {
+        Some(environment.block_profile())
+      }),
+      0,
+    )
+    return
+  }
   let restrictions = @profile_api.RestrictionParser::new(
     true,
     false,
@@ -1052,7 +1067,6 @@ fn run_native_standard_car_block_profile(
   let state = @profile_api.ScriptingEnvironment::state(environment)
   let profile = @extractor_main.BlockProfile::new(buffer => {
     let pid = @sys.shm_process_id()
-    worker_markers.set_int(pid % 256, pid)
     let results = @profile_api.ScriptingResults::new(osmium_buffer=buffer)
     environment.process_elements(results, restrictions, maneuvers)
     let ways = []
@@ -1071,12 +1085,48 @@ fn run_native_standard_car_block_profile(
         obstacles.push((node_id.value().reinterpret_as_int64(), obstacle))
       }
     }
+    worker_markers.set_int(pid % 256, pid)
     (ways, obstacles)
   })
-  let extractor = @extractor_main.Extractor::new(config)
   assert_eq(
     extractor.run_with_block_profile(environment, () => Some(profile)),
     0,
+  )
+}
+
+///|
+// Run one arm per process so external CPU affinity and resource accounting
+// can be applied to the same release test executable.
+test "measure standard car on PBF block replay" {
+  guard @sys.fs_getenv("MOONROUTE_BLOCK_BENCH_ARM") is Some(arm) else { return }
+  let serial = match arm {
+    "serial" => true
+    "single" | "multi" | "legacy" => false
+    _ => fail("unknown PBF block benchmark arm")
+  }
+  guard @sys.fs_getenv("MOONROUTE_BLOCK_BENCH_INPUT") is Some(input) &&
+    @sys.fs_getenv("MOONROUTE_BLOCK_BENCH_OUTPUT") is Some(output) else {
+    fail("the PBF block benchmark needs input and output paths")
+  }
+  @sys.fs_setenv("MOONROUTE_PBF_TIMING", Some("1"))
+  @sys.fs_setenv(
+    "MOONROUTE_PBF_SINGLE_WORKER",
+    Some(if arm == "single" { "1" } else { "0" }),
+  )
+  @sys.fs_setenv(
+    "MOONROUTE_PBF_LEGACY_BLOCK_DECODE",
+    Some(if arm == "legacy" { "1" } else { "0" }),
+  )
+  @sys.fs_setenv("OSRM_EXTRACT_STAGE_TIMING", Some("1"))
+  let cpu_start = @sys.spmd_cpu_time_microseconds().unwrap_or(0L)
+  let start = @bench.monotonic_clock_start()
+  run_native_standard_car_block_profile(input, output, 12U, None, serial~)
+  let wall_us = @bench.monotonic_clock_end(start)
+  let cpu_us = @sys.spmd_cpu_time_microseconds().unwrap_or(cpu_start) -
+    cpu_start
+  let parent_rss_bytes = @sys.peak_resident_memory_bytes().unwrap_or(0UL)
+  println(
+    "PBF block bench arm=\{arm} wall_us=\{wall_us} cpu_us=\{cpu_us} parent_rss_bytes=\{parent_rss_bytes}",
   )
 }
 
@@ -1094,8 +1144,13 @@ async test "native standard car on block workers complete and replay in input or
   defer serial_markers.close()
   let parallel_markers = @sys.ForkJoinBuffer::new(256, 4)
   defer parallel_markers.close()
-  run_native_standard_car_block_profile(input, serial, 1U, serial_markers)
-  run_native_standard_car_block_profile(input, parallel, 4U, parallel_markers)
+  run_native_standard_car_block_profile(input, serial, 1U, Some(serial_markers))
+  run_native_standard_car_block_profile(
+    input,
+    parallel,
+    4U,
+    Some(parallel_markers),
+  )
   let mut completed_workers = 0
   for index in 0..<256 {
     if parallel_markers.get_int(index) != 0 {
@@ -1104,6 +1159,7 @@ async test "native standard car on block workers complete and replay in input or
   }
   assert_true(completed_workers >= 2)
   let files = @fs.readdir(serial, sort=true)
+  assert_eq(files.filter(file => file != "map.osrm.nbg").length(), 21)
   assert_eq(@fs.readdir(parallel, sort=true), files)
   for file in files {
     assert_eq(
