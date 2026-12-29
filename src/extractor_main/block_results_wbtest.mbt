@@ -49,4 +49,45 @@ test "block results preserve ramp flags, class order, string bytes and obstacle 
   )
   assert_eq(result.duration, obstacle.duration)
   assert_eq(result.weight, obstacle.weight)
+  let (view_ways, view_obstacles) = decode_block_result_view(bytes)
+  assert_eq(encode_block_results(view_ways, view_obstacles, 4096), Some(bytes))
+}
+
+///|
+test "block result view rejects invalid lengths, counts and trailing bytes" {
+  let way = @profile_api.ExtractionWay::new()
+  way.name = "Étage"
+  let obstacle = @osm_ext.Obstacle::new(Stop, direction=Both)
+  let bytes = encode_block_results([way], [(25L, obstacle)], 4096).unwrap()
+  for length in 0..<bytes.length() {
+    try {
+      ignore(decode_block_result_view(bytes[:length].to_owned()))
+      fail("accepted a truncated block result at \{length}")
+    } catch {
+      @base.RuntimeError::_ | @base.Exception::_ => ()
+      other => raise other
+    }
+  }
+  for
+    (offset, value) in [
+      (0, b'\xff'),
+      (4 + 12, b'\xff'),
+      (4 + 21, b'\xff'),
+      (4 + 21 + 4 + 48 + 3, b'\xff'),
+      (bytes.length(), b'\x00'),
+    ] {
+    let damaged = @buffer.Buffer()
+    damaged.write_bytesview(bytes[:offset])
+    damaged.write_byte(value)
+    if offset < bytes.length() {
+      damaged.write_bytesview(bytes[offset + 1:])
+    }
+    try {
+      ignore(decode_block_result_view(damaged.to_bytes()))
+      fail("accepted a damaged block result at \{offset}")
+    } catch {
+      @base.RuntimeError::_ | @base.Exception::_ => ()
+      other => raise other
+    }
+  }
 }
