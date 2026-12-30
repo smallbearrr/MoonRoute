@@ -223,16 +223,76 @@ pub fn[
   waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
   continue_straight_at_waypoint : Bool?,
 ) -> @engine_types.InternalRouteResult raise @base.Exception {
+  if shortest_path_search_observation.val is Some(probe) {
+    return shortest_path_search_mld_observed(
+      engine_working_data, facade, waypoint_candidates, continue_straight_at_waypoint,
+      probe,
+    )
+  }
+  shortest_path_search_mld_observed(
+    engine_working_data,
+    facade,
+    waypoint_candidates,
+    continue_straight_at_waypoint,
+    (),
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Probe : ShortestPathSearchProbe,
+] shortest_path_search_mld_observed(
+  engine_working_data : @engine_types.MLDSearchEngineData,
+  facade : Facade,
+  waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
+  continue_straight_at_waypoint : Bool?,
+  probe : Probe,
+) -> @engine_types.InternalRouteResult raise @base.Exception {
+  let default = facade.get_continue_straight_default()
+  if waypoint_candidates.length() >= 3 &&
+    continue_straight_at_waypoint.unwrap_or(default) &&
+    shortest_path_search_mld_continue(
+      engine_working_data, facade, waypoint_candidates, probe,
+    )
+    is Some(route) {
+    return route
+  }
+  shortest_path_search_mld_pairwise(
+    engine_working_data, facade, waypoint_candidates, continue_straight_at_waypoint,
+    probe,
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Probe : ShortestPathSearchProbe,
+] shortest_path_search_mld_pairwise(
+  engine_working_data : @engine_types.MLDSearchEngineData,
+  facade : Facade,
+  waypoint_candidates : ArrayView[@engine_types.PhantomNodeCandidates],
+  continue_straight_at_waypoint : Bool?,
+  probe : Probe,
+) -> @engine_types.InternalRouteResult raise @base.Exception {
   shortest_path_search(
     waypoint_candidates,
     continue_straight_at_waypoint,
     @engine_datafacade.BaseDataFacade::get_continue_straight_default(facade),
     (source, target) => {
-      direct_shortest_path_search_mld_with_node_count(
+      probe.search(1)
+      let (route, count) = direct_shortest_path_search_mld_with_node_count(
         engine_working_data,
         facade,
         { source_phantoms: [source], target_phantoms: [target], },
+        on_recursive_search=() => probe.recursive_search(),
+        on_step=direction => probe.step(direction),
       )
+      if route.is_valid() {
+        probe.unpack()
+        probe.annotation()
+      }
+      (route, count)
     },
   )
 }

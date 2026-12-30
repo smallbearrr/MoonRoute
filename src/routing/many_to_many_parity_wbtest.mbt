@@ -25,6 +25,7 @@ fn mld_table_test_facade(
   ring_size~ : Int32 = 0,
   isolated_nodes~ : Int32 = 0,
   excluded? : UInt32,
+  block_overrides~ : Array[(String, UInt64, Bytes)] = [],
 ) -> @engine_datafacade.ContiguousInternalMemoryDataFacade[
   @engine_datafacade.ContiguousInternalMemoryMLDAlgorithmDataFacade,
 ] raise {
@@ -134,6 +135,14 @@ fn mld_table_test_facade(
     mld_table_test_block("/common/segment_data/index", [
       0U, 2U, 4U, 6U, 8U, 10U, 12U,
     ]),
+    mld_table_test_block(
+      "/common/segment_data/forward_data_sources",
+      Array::make(12, (0 : Byte)),
+    ),
+    mld_table_test_block(
+      "/common/segment_data/reverse_data_sources",
+      Array::make(12, (0 : Byte)),
+    ),
     mld_table_test_block("/common/segment_data/nodes", [
       0U, 1U, 1U, 2U, 2U, 3U, 3U, 4U, 4U, 5U, 5U, 6U,
     ]),
@@ -193,8 +202,7 @@ fn mld_table_test_facade(
   ]
   for
     name in [
-      "/common/timestamp", "/common/segment_data/forward_data_sources", "/common/segment_data/reverse_data_sources",
-      "/common/maneuver_overrides/overrides", "/common/maneuver_overrides/node_sequences",
+      "/common/timestamp", "/common/maneuver_overrides/overrides", "/common/maneuver_overrides/node_sequences",
       "/mld/multilevelpartition/cell_to_children",
     ] {
     blocks.push((name, 0UL, b""))
@@ -223,6 +231,10 @@ fn mld_table_test_facade(
   } else {
     blocks
   }
+  let blocks = blocks.filter(block => {
+    !block_overrides.any(override => override.0 == block.0)
+  })
+  blocks.append(block_overrides[:])
   let layout = @io.ContiguousDataLayout::new()
   for (name, count, bytes) in blocks {
     layout.set_block(

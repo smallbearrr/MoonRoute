@@ -68,6 +68,8 @@ fn[
   engine_working_data : @engine_types.MLDSearchEngineData,
   facade : Facade,
   endpoint_candidates : @engine_types.PhantomEndpointCandidates,
+  on_recursive_search~ : () -> Unit = () => (),
+  on_step~ : (Bool) -> Unit = _ => (),
 ) -> (@engine_types.InternalRouteResult, Int32) raise @base.Exception {
   let nodes_number = @engine_datafacade.AlgorithmDataFacade::get_number_of_nodes(
     facade,
@@ -89,7 +91,7 @@ fn[
   insert_candidate_nodes_in_heaps(
     forward_heap, reverse_heap, endpoint_candidates,
   )
-  let path = search_mld(
+  let path = search_mld_with_recursive_observer(
     engine_working_data,
     facade,
     forward_heap,
@@ -97,6 +99,8 @@ fn[
     get_force_step_nodes(endpoint_candidates)[:],
     @base.invalid_edge_weight,
     EndpointCandidates(endpoint_candidates),
+    on_recursive_search,
+    on_step~,
   )
   (
     extract_route_mld(

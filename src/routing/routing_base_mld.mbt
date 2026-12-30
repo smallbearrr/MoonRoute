@@ -451,6 +451,7 @@ fn[
   query : MLDQuery,
   direction~ : Bool,
   endpoint_partitions~ : MLDQueryEndpointPartitions? = None,
+  weighted_trace~ : MLDWeightedTrace? = None,
 ) -> Unit {
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
@@ -484,6 +485,18 @@ fn[
       if shortcut_weight != @base.invalid_edge_weight.value() && node != to {
         let to_weight = weight + shortcut_weight
         let slot = heap.index_if_was_inserted(to)
+        if weighted_trace is Some(trace) {
+          trace.arc(
+            heap,
+            node,
+            to,
+            slot,
+            weight,
+            shortcut_weight.to_int64(),
+            direction,
+            true,
+          )
+        }
         if !can_relax_mld(heap, slot, to_weight) {
           continue
         }
@@ -532,6 +545,18 @@ fn[
       .to_int()
     let to_weight = weight + node_weight + turn_penalty
     let slot = heap.index_if_was_inserted(to)
+    if weighted_trace is Some(trace) {
+      trace.arc(
+        heap,
+        node,
+        to,
+        slot,
+        weight,
+        node_weight.to_int64() + turn_penalty.to_int64(),
+        direction,
+        false,
+      )
+    }
     if !can_relax_mld(heap, slot, to_weight) {
       continue
     }
@@ -654,18 +679,14 @@ fn[
   let node = heap.node_at(slot)
   let node_weight = heap.weight_at(slot).value()
   let data = heap.data_at(slot)
-  let opposite = opposite_heap.index_if_was_inserted(node)
-  if opposite != @ds.INVALID_HANDLE {
-    let weight = node_weight + opposite_heap.weight_at(opposite).value()
-    if weight >= 0 &&
-      weight < meeting.weight &&
-      !(HeapParent::parent(data) == node &&
-      HeapParent::parent(opposite_heap.data_at(opposite)) == node &&
-      contains_force_step_node(force_step_nodes, node)) {
-      meeting.node = node
-      meeting.weight = weight
-    }
-  }
+  update_mld_meeting(
+    opposite_heap,
+    meeting,
+    force_step_nodes,
+    node,
+    node_weight,
+    HeapParent::parent(data),
+  )
   relax_mld_node(
     facade,
     heap,
@@ -679,6 +700,29 @@ fn[
 }
 
 ///|
+fn[Data : HeapParent] update_mld_meeting(
+  opposite_heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  meeting : SearchMeeting,
+  force_step_nodes : ArrayView[@base.NodeID],
+  node : @base.NodeID,
+  node_weight : Int32,
+  parent : @base.NodeID,
+) -> Unit {
+  let opposite = opposite_heap.index_if_was_inserted(node)
+  if opposite != @ds.INVALID_HANDLE {
+    let weight = node_weight + opposite_heap.weight_at(opposite).value()
+    if weight >= 0 &&
+      weight < meeting.weight &&
+      !(parent == node &&
+      HeapParent::parent(opposite_heap.data_at(opposite)) == node &&
+      contains_force_step_node(force_step_nodes, node)) {
+      meeting.node = node
+      meeting.weight = weight
+    }
+  }
+}
+
+///|
 pub fn[
   Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
   Data : MLDHeapData,
@@ -689,6 +733,30 @@ pub fn[
   force_step_nodes : ArrayView[@base.NodeID],
   weight_upper_bound : @base.EdgeWeight,
   query : MLDQuery,
+) -> (@base.NodeID, @base.EdgeWeight)? {
+  run_search_mld_observed(
+    facade,
+    forward_heap,
+    reverse_heap,
+    force_step_nodes,
+    weight_upper_bound,
+    query,
+    _ => (),
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+  Data : MLDHeapData,
+] run_search_mld_observed(
+  facade : Facade,
+  forward_heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  reverse_heap : @ds.QueryHeap[@base.NodeID, @base.EdgeWeight, Data],
+  force_step_nodes : ArrayView[@base.NodeID],
+  weight_upper_bound : @base.EdgeWeight,
+  query : MLDQuery,
+  on_step : (Bool) -> Unit,
 ) -> (@base.NodeID, @base.EdgeWeight)? {
   if forward_heap.empty() || reverse_heap.empty() {
     return None
@@ -715,6 +783,7 @@ pub fn[
   while (!forward_heap.empty() || !reverse_heap.empty()) &&
         forward_min + reverse_min < meeting.weight {
     if !forward_heap.empty() {
+      on_step(FORWARD_DIRECTION)
       routing_step_mld_into(
         facade,
         forward_heap,
@@ -730,6 +799,7 @@ pub fn[
       }
     }
     if !reverse_heap.empty() {
+      on_step(REVERSE_DIRECTION)
       routing_step_mld_into(
         facade,
         reverse_heap,
@@ -765,8 +835,35 @@ pub fn[
   weight_upper_bound : @base.EdgeWeight,
   query : MLDQuery,
 ) -> UnpackedPath {
-  guard run_search_mld(
+  search_mld_with_recursive_observer(
+    engine_working_data,
+    facade,
+    forward_heap,
+    reverse_heap,
+    force_step_nodes,
+    weight_upper_bound,
+    query,
+    () => (),
+  )
+}
+
+///|
+fn[
+  Facade : @engine_datafacade.BaseDataFacade + @engine_datafacade.MLDAlgorithmDataFacade,
+] search_mld_with_recursive_observer(
+  engine_working_data : @engine_types.MLDSearchEngineData,
+  facade : Facade,
+  forward_heap : @engine_types.MLDQueryHeap,
+  reverse_heap : @engine_types.MLDQueryHeap,
+  force_step_nodes : ArrayView[@base.NodeID],
+  weight_upper_bound : @base.EdgeWeight,
+  query : MLDQuery,
+  on_recursive_search : () -> Unit,
+  on_step~ : (Bool) -> Unit = _ => (),
+) -> UnpackedPath {
+  guard run_search_mld_observed(
       facade, forward_heap, reverse_heap, force_step_nodes, weight_upper_bound, query,
+      on_step,
     )
     is Some((middle, weight)) else {
     return { weight: @base.invalid_edge_weight, nodes: [], edges: [], }
@@ -775,8 +872,16 @@ pub fn[
     forward_heap, reverse_heap, middle,
   )
   unpack_packed_path_mld(
-    engine_working_data, facade, forward_heap, reverse_heap, force_step_nodes, query,
-    middle, weight, packed_path,
+    engine_working_data,
+    facade,
+    forward_heap,
+    reverse_heap,
+    force_step_nodes,
+    query,
+    middle,
+    weight,
+    packed_path,
+    on_recursive_search~,
   )
 }
 
@@ -793,6 +898,7 @@ fn[
   middle : @base.NodeID,
   weight : @base.EdgeWeight,
   packed_path : PackedPath,
+  on_recursive_search~ : () -> Unit = () => (),
 ) -> UnpackedPath {
   let partition = @engine_datafacade.MLDAlgorithmDataFacade::get_multi_level_partition(
     facade,
@@ -848,7 +954,8 @@ fn[
       @base.to_alias(0),
       @engine_types.MultiLayerDijkstraHeapData::new_from_parent(target),
     )
-    let subpath = search_mld(
+    on_recursive_search()
+    let subpath = search_mld_with_recursive_observer(
       engine_working_data,
       facade,
       forward_heap,
@@ -856,6 +963,7 @@ fn[
       force_step_nodes,
       @base.invalid_edge_weight,
       Restricted(sublevel, cell_id),
+      on_recursive_search,
     )
     // The source is already present at the end of the accumulated path.
     nodes.append(subpath.nodes[1:])
