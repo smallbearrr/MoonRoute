@@ -22,6 +22,88 @@ fn[T : @io.Bytewise] mld_test_block(
 }
 
 ///|
+fn mld_search_test_phantom(
+  node : @base.NodeID,
+  source : Bool,
+  target : Bool,
+) -> @engine_types.PhantomNode {
+  let phantom = @engine_types.PhantomNode::new()
+  phantom.forward_segment_id = @base.SegmentID::new(node, true)
+  phantom.is_valid_forward_source = source
+  phantom.is_valid_forward_target = target
+  phantom.forward_weight = @base.to_alias(0)
+  phantom.forward_distance = @base.to_alias(0.0F)
+  phantom.forward_duration = @base.to_alias(0)
+  phantom.approach_weight = @base.to_alias(0)
+  phantom
+}
+
+///|
+fn mld_assert_path_data_equal(
+  actual : @engine_types.PathData,
+  expected : @engine_types.PathData,
+) -> Unit raise {
+  assert_eq(actual.from_edge_based_node, expected.from_edge_based_node)
+  assert_eq(actual.turn_via_node, expected.turn_via_node)
+  assert_eq(
+    actual.weight_until_turn.value(),
+    expected.weight_until_turn.value(),
+  )
+  assert_eq(actual.weight_of_turn.value(), expected.weight_of_turn.value())
+  assert_eq(
+    actual.duration_until_turn.value(),
+    expected.duration_until_turn.value(),
+  )
+  assert_eq(actual.duration_of_turn.value(), expected.duration_of_turn.value())
+  assert_eq(actual.datasource_id, expected.datasource_id)
+  assert_eq(actual.turn_edge, expected.turn_edge)
+  assert_eq(actual.coordinate, expected.coordinate)
+}
+
+///|
+fn mld_assert_route_equal(
+  actual : @engine_types.InternalRouteResult,
+  expected : @engine_types.InternalRouteResult,
+) -> Unit raise {
+  assert_eq(
+    actual.shortest_path_weight.value(),
+    expected.shortest_path_weight.value(),
+  )
+  assert_eq(
+    actual.unpacked_path_segments.length(),
+    expected.unpacked_path_segments.length(),
+  )
+  assert_eq(actual.leg_endpoints.length(), expected.leg_endpoints.length())
+  assert_eq(
+    actual.source_traversed_in_reverse,
+    expected.source_traversed_in_reverse,
+  )
+  assert_eq(
+    actual.target_traversed_in_reverse,
+    expected.target_traversed_in_reverse,
+  )
+  for leg_index in 0..<expected.unpacked_path_segments.length() {
+    let actual_leg = actual.unpacked_path_segments[leg_index]
+    let expected_leg = expected.unpacked_path_segments[leg_index]
+    assert_eq(actual_leg.length(), expected_leg.length())
+    for step_index in 0..<expected_leg.length() {
+      mld_assert_path_data_equal(
+        actual_leg[step_index],
+        expected_leg[step_index],
+      )
+    }
+    let actual_endpoints = actual.leg_endpoints[leg_index]
+    let expected_endpoints = expected.leg_endpoints[leg_index]
+    assert_true(
+      actual_endpoints.source_phantom == expected_endpoints.source_phantom,
+    )
+    assert_true(
+      actual_endpoints.target_phantom == expected_endpoints.target_phantom,
+    )
+  }
+}
+
+///|
 test "MLD expands a clique arc, reuses its cached path, and accumulates distance" {
   let path = "src/routing/.mld-search-\{@sys.shm_process_id()}.leaf"
   let file = @sys.fileio_open(path, true, true, true, false, false)
@@ -33,6 +115,7 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
 
   let properties = @model.ProfileProperties::new()
   properties.set_excludable_classes(0, 0)
+  properties.set_excludable_classes(1, 1)
   let tree_node : @ds.TreeNode = {
     minimum_bounding_rectangle: @geo.RectangleInt2D::new(
       @geo.FixedLongitude(0),
@@ -81,10 +164,50 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
       path.length().to_uint64(),
       Bytes::from_array([ for ch in path => ch.to_int().to_byte() ]),
     ),
-    mld_test_block("/common/ebg_node_data/nodes", Array::make(6, node)),
-    mld_test_block("/common/ebg_node_data/annotations", [annotation]),
+    mld_test_block(
+      "/common/ebg_node_data/nodes",
+      [
+        for node_id in 0U..<6U => {
+          { ..node, annotation_id: if node_id == 4U { 1 } else { 0 }, }
+        }
+      ],
+    ),
+    mld_test_block("/common/ebg_node_data/annotations", [
+      annotation,
+      { ..annotation, classes: 1, },
+    ]),
     mld_test_block("/common/data_sources_names", [@model.Datasources::new()]),
+    mld_test_block("/common/segment_data/index", [0U, 20U]),
+    mld_test_block("/common/segment_data/nodes", Array::make(20, 0U)),
+    mld_test_block(
+      "/common/segment_data/forward_weights/packed",
+      Array::make(8, 0UL),
+    ),
+    mld_test_block(
+      "/common/segment_data/reverse_weights/packed",
+      Array::make(8, 0UL),
+    ),
+    mld_test_block(
+      "/common/segment_data/forward_durations/packed",
+      Array::make(8, 0UL),
+    ),
+    mld_test_block(
+      "/common/segment_data/reverse_durations/packed",
+      Array::make(8, 0UL),
+    ),
+    mld_test_block(
+      "/common/segment_data/forward_data_sources",
+      Array::make(20, (0 : Byte)),
+    ),
+    mld_test_block(
+      "/common/segment_data/reverse_data_sources",
+      Array::make(20, (0 : Byte)),
+    ),
     mld_test_block("/common/turn_penalty/weight", [(0 : Int16), -2, 0, 0, 0]),
+    mld_test_block(
+      "/common/turn_penalty/duration",
+      Array::make(10, (0 : Int16)),
+    ),
     ("/mld/multilevelpartition/level_data", 1UL, Bytes::from_array(levels[:])),
     mld_test_block("/mld/multilevelpartition/partition", [
       0UL, 1UL, 1UL, 1UL, 2UL, 2UL,
@@ -96,6 +219,9 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
     mld_test_block("/mld/metrics/duration/exclude/0/weights", [18]),
     mld_test_block("/mld/metrics/duration/exclude/0/durations", [20]),
     mld_test_block("/mld/metrics/duration/exclude/0/distances", [50.0F]),
+    mld_test_block("/mld/metrics/duration/exclude/1/weights", [18]),
+    mld_test_block("/mld/metrics/duration/exclude/1/durations", [20]),
+    mld_test_block("/mld/metrics/duration/exclude/1/distances", [50.0F]),
     mld_test_block("/mld/multilevelgraph/node_array", [
       0U, 1U, 3U, 5U, 7U, 9U, 10U,
     ]),
@@ -128,12 +254,8 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
   ]
   for
     name in [
-      "/common/timestamp", "/common/turn_penalty/duration", "/common/segment_data/index",
-      "/common/segment_data/nodes", "/common/segment_data/forward_weights/packed",
-      "/common/segment_data/reverse_weights/packed", "/common/segment_data/forward_durations/packed",
-      "/common/segment_data/reverse_durations/packed", "/common/segment_data/forward_data_sources",
-      "/common/segment_data/reverse_data_sources", "/common/maneuver_overrides/overrides",
-      "/common/maneuver_overrides/node_sequences", "/mld/multilevelpartition/cell_to_children",
+      "/common/timestamp", "/common/maneuver_overrides/overrides", "/common/maneuver_overrides/node_sequences",
+      "/mld/multilevelpartition/cell_to_children",
     ] {
     blocks.push((name, 0UL, b""))
   }
@@ -225,6 +347,197 @@ test "MLD expands a clique arc, reuses its cached path, and accumulates distance
     }
     assert_eq(cached.nodes, [1U, 2U, 3U])
   }
+  let source_a = mld_search_test_phantom(1, true, false)
+  let source_b = mld_search_test_phantom(2, true, false)
+  let via = mld_search_test_phantom(3, true, true)
+  let destination = mld_search_test_phantom(5, false, true)
+  let waypoints : Array[@engine_types.PhantomNodeCandidates] = [
+    [source_a, source_b],
+    [via],
+    [destination],
+  ]
+  let merged = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    waypoints[:],
+    Some(true),
+  )
+  let mut first_leg = @engine_types.InternalRouteResult::new()
+  for source_candidate in waypoints[0] {
+    let candidate = @routing.direct_shortest_path_search_mld(engine, facade, {
+      source_phantoms: [source_candidate],
+      target_phantoms: [via],
+    })
+    if candidate.is_valid() &&
+      (
+        !first_leg.is_valid() ||
+        candidate.shortest_path_weight < first_leg.shortest_path_weight
+      ) {
+      first_leg = candidate
+    }
+  }
+  let second_leg = @routing.direct_shortest_path_search_mld(engine, facade, {
+    source_phantoms: [via],
+    target_phantoms: [destination],
+  })
+  let oracle = @engine_types.InternalRouteResult::new()
+  oracle.shortest_path_weight = first_leg.shortest_path_weight +
+    second_leg.shortest_path_weight
+  for leg in first_leg.unpacked_path_segments {
+    oracle.unpacked_path_segments.push(leg)
+  }
+  for endpoints in first_leg.leg_endpoints {
+    oracle.leg_endpoints.push(endpoints)
+  }
+  for reverse in first_leg.source_traversed_in_reverse {
+    oracle.source_traversed_in_reverse.push(reverse)
+  }
+  for reverse in first_leg.target_traversed_in_reverse {
+    oracle.target_traversed_in_reverse.push(reverse)
+  }
+  for leg in second_leg.unpacked_path_segments {
+    oracle.unpacked_path_segments.push(leg)
+  }
+  for endpoints in second_leg.leg_endpoints {
+    oracle.leg_endpoints.push(endpoints)
+  }
+  for reverse in second_leg.source_traversed_in_reverse {
+    oracle.source_traversed_in_reverse.push(reverse)
+  }
+  for reverse in second_leg.target_traversed_in_reverse {
+    oracle.target_traversed_in_reverse.push(reverse)
+  }
+  assert_true(merged.is_valid())
+  mld_assert_route_equal(merged, oracle)
+  let default_continue = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    waypoints[:],
+    None,
+  )
+  mld_assert_route_equal(default_continue, oracle)
+  let allow_uturn = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    waypoints[:],
+    Some(false),
+  )
+  mld_assert_route_equal(allow_uturn, oracle)
+  let tied_source = { ..source_b, forward_weight: @base.to_alias(-8), }
+  let tie_waypoints : Array[@engine_types.PhantomNodeCandidates] = [
+    [source_a, tied_source],
+    [via],
+  ]
+  let tie_actual = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    tie_waypoints[:],
+    Some(true),
+  )
+  let first_tie = @routing.direct_shortest_path_search_mld(engine, facade, {
+    source_phantoms: [source_a],
+    target_phantoms: [via],
+  })
+  let second_tie = @routing.direct_shortest_path_search_mld(engine, facade, {
+    source_phantoms: [tied_source],
+    target_phantoms: [via],
+  })
+  assert_eq(
+    first_tie.shortest_path_weight.value(),
+    second_tie.shortest_path_weight.value(),
+  )
+  let tie_oracle = if first_tie.unpacked_path_segments[0].length() <=
+    second_tie.unpacked_path_segments[0].length() {
+    first_tie
+  } else {
+    second_tie
+  }
+  assert_eq(
+    tie_actual.leg_endpoints[0].source_phantom.forward_segment_id.id,
+    tied_source.forward_segment_id.id,
+  )
+  mld_assert_route_equal(tie_actual, tie_oracle)
+  let other_cell_source = mld_search_test_phantom(0, true, false)
+  let partition_waypoints : Array[@engine_types.PhantomNodeCandidates] = [
+    [other_cell_source, source_a],
+    [via],
+  ]
+  let partition_actual = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    partition_waypoints[:],
+    Some(true),
+  )
+  let partition_first = @routing.direct_shortest_path_search_mld(
+    engine,
+    facade,
+    { source_phantoms: [other_cell_source], target_phantoms: [via], },
+  )
+  let partition_second = @routing.direct_shortest_path_search_mld(
+    engine,
+    facade,
+    { source_phantoms: [source_a], target_phantoms: [via], },
+  )
+  let partition_oracle = if partition_first.is_valid() &&
+    (
+      !partition_second.is_valid() ||
+      partition_first.shortest_path_weight <
+      partition_second.shortest_path_weight
+    ) {
+    partition_first
+  } else {
+    partition_second
+  }
+  assert_true(partition_actual.is_valid())
+  mld_assert_route_equal(partition_actual, partition_oracle)
+  let unreachable_source = mld_search_test_phantom(5, true, false)
+  let unreachable_target = mld_search_test_phantom(0, false, true)
+  let unreachable_waypoints : Array[@engine_types.PhantomNodeCandidates] = [
+    [unreachable_source],
+    [unreachable_target],
+  ]
+  let no_route = @routing.shortest_path_search_mld(
+    engine,
+    facade,
+    unreachable_waypoints[:],
+    Some(true),
+  )
+  let unreachable_oracle = @routing.direct_shortest_path_search_mld(
+    engine,
+    facade,
+    {
+      source_phantoms: [unreachable_source],
+      target_phantoms: [unreachable_target],
+    },
+  )
+  assert_false(no_route.is_valid())
+  assert_false(unreachable_oracle.is_valid())
+  let excluded_facade = @engine_datafacade.ContiguousInternalMemoryDataFacade::new_mld(
+    allocator, "duration", 1,
+  )
+  assert_true(
+    @engine_datafacade.BaseDataFacade::exclude_node(excluded_facade, 4U),
+  )
+  let excluded_engine = @engine_types.MLDSearchEngineData::new()
+  let excluded_source = mld_search_test_phantom(0, true, false)
+  let excluded_target = mld_search_test_phantom(5, false, true)
+  let excluded_waypoints : Array[@engine_types.PhantomNodeCandidates] = [
+    [excluded_source],
+    [excluded_target],
+  ]
+  let excluded_route = @routing.shortest_path_search_mld(
+    excluded_engine,
+    excluded_facade,
+    excluded_waypoints[:],
+    Some(true),
+  )
+  let excluded_oracle = @routing.direct_shortest_path_search_mld(
+    excluded_engine,
+    excluded_facade,
+    { source_phantoms: [excluded_source], target_phantoms: [excluded_target], },
+  )
+  assert_false(excluded_route.is_valid())
+  assert_false(excluded_oracle.is_valid())
   let map_forward : @ds.UnorderedMapStorage[@base.NodeID] = @ds.UnorderedMapStorage::new(
     0,
   )
