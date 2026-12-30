@@ -9,7 +9,14 @@ fn PrimitiveBlock::read_dense(
   bytes : BytesView,
   read_meta : Bool,
   buffer : Buffer,
+  stats~ : PbfPhaseStats? = None,
+  timed~ : Bool = false,
 ) -> Unit raise OsmError {
+  let packed_start = if timed && stats is Some(_) {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   let proto = Proto::new(bytes)
   let ids = []
   let lats = []
@@ -46,6 +53,15 @@ fn PrimitiveBlock::read_dense(
       raise OsmError("DenseInfo length differs from the number of nodes")
     }
   }
+  if timed {
+    match stats {
+      Some(stats) =>
+        stats.dense_packed_us += @bench.monotonic_clock_end(
+          packed_start.unwrap(),
+        )
+      None => ()
+    }
+  }
   let mut id = 0L
   let mut lat = 0L
   let mut lon = 0L
@@ -55,6 +71,11 @@ fn PrimitiveBlock::read_dense(
   let mut user_sid = 0L
   let mut tag_index = 0
   let has_tags = !flat_tags.is_empty()
+  let materialize_start = if timed && stats is Some(_) {
+    Some(@bench.monotonic_clock_start())
+  } else {
+    None
+  }
   for i in 0..<count {
     id = checked_add(id, zigzag(ids[i]))
     lat = checked_add(lat, zigzag(lats[i]))
@@ -118,5 +139,14 @@ fn PrimitiveBlock::read_dense(
   }
   if tag_index != flat_tags.length() {
     raise OsmError("extra DenseNodes tag data")
+  }
+  if timed {
+    match stats {
+      Some(stats) =>
+        stats.dense_delta_materialize_us += @bench.monotonic_clock_end(
+          materialize_start.unwrap(),
+        )
+      None => ()
+    }
   }
 }

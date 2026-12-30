@@ -72,6 +72,8 @@ fn parse_primitive_block(
   bytes : BytesView,
   entities : EntityBits,
   read_meta : Bool,
+  stats~ : PbfPhaseStats? = None,
+  timed~ : Bool = false,
 ) -> Buffer raise OsmError {
   let proto = Proto::new(bytes)
   let block : PrimitiveBlock = {
@@ -109,25 +111,153 @@ fn parse_primitive_block(
   if !has_table || block.strings.get(0) != Some("") {
     raise OsmError("missing empty first entry in string table")
   }
+  if stats is Some(stats) && timed {
+    return parse_primitive_block_diagnostic(
+      block, entities, read_meta, stats, timed,
+    )
+  }
   let buffer = Buffer::new()
   for group in block.groups {
     let proto = Proto::new(group)
     while proto.has_next() {
       let (field, wire) = proto.field()
       match field {
-        1 if entities.contains(Node) =>
-          block.read_entity(proto.message(wire), Node, read_meta, buffer)
-        2 if entities.contains(Node) =>
-          block.read_dense(proto.message(wire), read_meta, buffer)
-        3 if entities.contains(Way) =>
-          block.read_entity(proto.message(wire), Way, read_meta, buffer)
-        4 if entities.contains(Relation) =>
-          block.read_entity(proto.message(wire), Relation, read_meta, buffer)
+        1 if entities.contains(Node) => {
+          let payload = proto.message(wire)
+          let before = buffer.len()
+          block.read_entity(payload, Node, read_meta, buffer)
+          match stats {
+            Some(stats) => {
+              stats.node_input_bytes += payload.length().to_int64()
+              stats.node_count += (buffer.len() - before).to_int64()
+            }
+            None => ()
+          }
+        }
+        2 if entities.contains(Node) => {
+          let payload = proto.message(wire)
+          let before = buffer.len()
+          block.read_dense(payload, read_meta, buffer)
+          match stats {
+            Some(stats) => {
+              stats.dense_input_bytes += payload.length().to_int64()
+              stats.dense_count += (buffer.len() - before).to_int64()
+            }
+            None => ()
+          }
+        }
+        3 if entities.contains(Way) => {
+          let payload = proto.message(wire)
+          let before = buffer.len()
+          block.read_entity(payload, Way, read_meta, buffer)
+          match stats {
+            Some(stats) => {
+              stats.way_input_bytes += payload.length().to_int64()
+              stats.way_count += (buffer.len() - before).to_int64()
+            }
+            None => ()
+          }
+        }
+        4 if entities.contains(Relation) => {
+          let payload = proto.message(wire)
+          let before = buffer.len()
+          block.read_entity(payload, Relation, read_meta, buffer)
+          match stats {
+            Some(stats) => {
+              stats.relation_input_bytes += payload.length().to_int64()
+              stats.relation_count += (buffer.len() - before).to_int64()
+            }
+            None => ()
+          }
+        }
         _ => proto.skip(field, wire)
       }
     }
   }
   buffer
+}
+
+///|
+// Timed diagnostics retain the PrimitiveBlock field order. Entity payloads
+// are decoded at the point where production sees them, so malformed later
+// fields keep the same first-error behavior as Reader::read.
+fn parse_primitive_block_diagnostic(
+  block : PrimitiveBlock,
+  entities : EntityBits,
+  read_meta : Bool,
+  stats : PbfPhaseStats,
+  timed : Bool,
+) -> Buffer raise OsmError {
+  let output = Buffer::new()
+  let mut stage_kind = 0
+  let mut stage_start = @bench.monotonic_clock_start()
+  for group in block.groups {
+    let proto = Proto::new(group)
+    while proto.has_next() {
+      let (field, wire) = proto.field()
+      let next_stage = match field {
+        1 if entities.contains(Node) => 1
+        2 if entities.contains(Node) => 2
+        3 if entities.contains(Way) => 3
+        4 if entities.contains(Relation) => 4
+        _ => 0
+      }
+      if next_stage != stage_kind {
+        if stage_kind != 0 {
+          pbf_record_stage(
+            stats,
+            stage_kind,
+            @bench.monotonic_clock_end(stage_start),
+          )
+        }
+        stage_kind = next_stage
+        if stage_kind != 0 {
+          stage_start = @bench.monotonic_clock_start()
+        }
+      }
+      match field {
+        1 if entities.contains(Node) => {
+          let payload = proto.message(wire)
+          stats.node_input_bytes += payload.length().to_int64()
+          let before = output.len()
+          block.read_entity(payload, Node, read_meta, output)
+          stats.node_count += (output.len() - before).to_int64()
+        }
+        2 if entities.contains(Node) => {
+          let payload = proto.message(wire)
+          stats.dense_input_bytes += payload.length().to_int64()
+          let before = output.len()
+          block.read_dense(
+            payload,
+            read_meta,
+            output,
+            stats=Some(stats),
+            timed~,
+          )
+          stats.dense_count += (output.len() - before).to_int64()
+        }
+        3 if entities.contains(Way) => {
+          let payload = proto.message(wire)
+          stats.way_input_bytes += payload.length().to_int64()
+          let before = output.len()
+          block.read_entity(payload, Way, read_meta, output)
+          stats.way_count += (output.len() - before).to_int64()
+        }
+        4 if entities.contains(Relation) => {
+          let payload = proto.message(wire)
+          stats.relation_input_bytes += payload.length().to_int64()
+          let before = output.len()
+          block.read_entity(payload, Relation, read_meta, output)
+          stats.relation_count += (output.len() - before).to_int64()
+        }
+        _ => proto.skip(field, wire)
+      }
+    }
+  }
+  if stage_kind != 0 {
+    pbf_record_stage(stats, stage_kind, @bench.monotonic_clock_end(stage_start))
+  }
+  output
 }
 
 ///|
@@ -255,6 +385,22 @@ fn PrimitiveBlock::read_entity(
       }
       push_relation(buffer, raw_id.reinterpret_as_int64(), meta, tags, members)
     }
+    _ => ()
+  }
+}
+
+///|
+fn pbf_record_stage(
+  stats : PbfPhaseStats,
+  kind : Int32,
+  elapsed : Double,
+) -> Unit {
+  stats.materialize_us += elapsed
+  match kind {
+    1 => stats.node_us += elapsed
+    2 => stats.dense_us += elapsed
+    3 => stats.way_us += elapsed
+    4 => stats.relation_us += elapsed
     _ => ()
   }
 }
