@@ -12,6 +12,103 @@ priv struct PbfStream {
   entities : EntityBits
   read_meta : Bool
   mut block : Int64
+  mut diagnostic : PbfPhaseStats?
+}
+
+///|
+// This is only populated by the whitebox diagnostic. The regular reader keeps
+// the field empty and does not pay for phase counters or clocks.
+priv struct PbfPhaseStats {
+  mut frame_us : Double
+  mut header_us : Double
+  mut read_us : Double
+  mut decode_us : Double
+  mut content_us : Double
+  mut materialize_us : Double
+  mut input_bytes : Int64
+  mut compressed_bytes : Int64
+  mut decompressed_bytes : Int64
+  mut dense_count : Int64
+  mut dense_input_bytes : Int64
+  mut dense_us : Double
+  mut dense_packed_us : Double
+  mut dense_delta_materialize_us : Double
+  mut node_count : Int64
+  mut node_input_bytes : Int64
+  mut node_us : Double
+  mut way_count : Int64
+  mut way_input_bytes : Int64
+  mut way_us : Double
+  mut relation_count : Int64
+  mut relation_input_bytes : Int64
+  mut relation_us : Double
+}
+
+///|
+fn PbfPhaseStats::new() -> PbfPhaseStats {
+  let stats : PbfPhaseStats = {
+    frame_us: 0.0,
+    header_us: 0.0,
+    read_us: 0.0,
+    decode_us: 0.0,
+    content_us: 0.0,
+    materialize_us: 0.0,
+    input_bytes: 0L,
+    compressed_bytes: 0L,
+    decompressed_bytes: 0L,
+    dense_count: 0L,
+    dense_input_bytes: 0L,
+    dense_us: 0.0,
+    dense_packed_us: 0.0,
+    dense_delta_materialize_us: 0.0,
+    node_count: 0L,
+    node_input_bytes: 0L,
+    node_us: 0.0,
+    way_count: 0L,
+    way_input_bytes: 0L,
+    way_us: 0.0,
+    relation_count: 0L,
+    relation_input_bytes: 0L,
+    relation_us: 0.0,
+  }
+  // Whitebox-only reporting reads these fields. Touching them here keeps the
+  // production package warning-free when the whitebox file is excluded.
+  ignore(stats.frame_us)
+  ignore(stats.header_us)
+  ignore(stats.read_us)
+  ignore(stats.decode_us)
+  ignore(stats.content_us)
+  ignore(stats.materialize_us)
+  ignore(stats.input_bytes)
+  ignore(stats.compressed_bytes)
+  ignore(stats.decompressed_bytes)
+  ignore(stats.dense_count)
+  ignore(stats.dense_input_bytes)
+  ignore(stats.dense_us)
+  ignore(stats.dense_packed_us)
+  ignore(stats.dense_delta_materialize_us)
+  ignore(stats.node_count)
+  ignore(stats.node_input_bytes)
+  ignore(stats.node_us)
+  ignore(stats.way_count)
+  ignore(stats.way_input_bytes)
+  ignore(stats.way_us)
+  ignore(stats.relation_count)
+  ignore(stats.relation_input_bytes)
+  ignore(stats.relation_us)
+  stats.mark_reported()
+  stats
+}
+
+///|
+fn PbfPhaseStats::mark_reported(self : PbfPhaseStats) -> Unit {
+  self.read_us += 0.0
+  self.content_us += 0.0
+  self.input_bytes += 0L
+  self.dense_us += 0.0
+  self.node_us += 0.0
+  self.way_us += 0.0
+  self.relation_us += 0.0
 }
 
 ///|
@@ -23,6 +120,11 @@ priv struct PbfBlob {
 ///|
 fn PbfStream::error(self : PbfStream, message : String) -> OsmError {
   OsmError("PBF block \{self.block}: \{message}")
+}
+
+///|
+fn PbfStream::set_diagnostic(self : PbfStream, stats : PbfPhaseStats) -> Unit {
+  self.diagnostic = Some(stats)
 }
 
 ///|
@@ -63,8 +165,17 @@ fn PbfStream::read_blob(self : PbfStream, expected : String) -> PbfBlob? raise {
     raise self.error("BlobHeader size outside 1..65536")
   }
   let header = self.read_exact(length).unwrap()
+  let frame_start = match self.diagnostic {
+    Some(_) => Some(@bench.monotonic_clock_start())
+    None => None
+  }
   let size = parse_blob_header(header, expected) catch {
     OsmError(message) => raise self.error(message)
+  }
+  match (self.diagnostic, frame_start) {
+    (Some(stats), Some(start)) =>
+      stats.frame_us += @bench.monotonic_clock_end(start)
+    _ => ()
   }
   Some({ number: self.block, bytes: self.read_exact(size).unwrap(), })
 }
@@ -74,10 +185,58 @@ fn PbfBlob::decode(
   self : PbfBlob,
   entities : EntityBits,
   read_meta : Bool,
+  stats~ : PbfPhaseStats? = None,
+  timed~ : Bool = false,
 ) -> Buffer raise OsmError {
-  parse_primitive_block(parse_blob(self.bytes), entities, read_meta) catch {
+  if stats is Some(stats) {
+    stats.compressed_bytes += self.bytes.length().to_int64()
+  }
+  let raw = parse_blob(self.bytes) catch {
     OsmError(message) => raise OsmError("PBF block \{self.number}: \{message}")
   }
+  match stats {
+    Some(stats) => stats.decompressed_bytes += raw.length().to_int64()
+    None => ()
+  }
+  // The untimed diagnostic deliberately uses this same production decode
+  // entry. Only the explicit timed path enables the diagnostic scanner.
+  parse_primitive_block(raw, entities, read_meta, stats~, timed~) catch {
+    OsmError(message) => raise OsmError("PBF block \{self.number}: \{message}")
+  }
+}
+
+///|
+fn parse_blob_timed(bytes : BytesView) -> (BytesView, Double) raise OsmError {
+  let start = @bench.monotonic_clock_start()
+  let output = parse_blob(bytes)
+  (output, @bench.monotonic_clock_end(start))
+}
+
+///|
+fn PbfBlob::decode_timed(
+  self : PbfBlob,
+  entities : EntityBits,
+  read_meta : Bool,
+  stats : PbfPhaseStats,
+) -> Buffer raise OsmError {
+  stats.compressed_bytes += self.bytes.length().to_int64()
+  let (raw, inflate_us) = parse_blob_timed(self.bytes) catch {
+    OsmError(message) => raise OsmError("PBF block \{self.number}: \{message}")
+  }
+  stats.decompressed_bytes += raw.length().to_int64()
+  stats.decode_us += inflate_us
+  let start = @bench.monotonic_clock_start()
+  let output = parse_primitive_block(
+    raw,
+    entities,
+    read_meta,
+    stats=Some(stats),
+    timed=true,
+  ) catch {
+    OsmError(message) => raise OsmError("PBF block \{self.number}: \{message}")
+  }
+  stats.decode_us += @bench.monotonic_clock_end(start)
+  output
 }
 
 ///|
@@ -147,13 +306,24 @@ fn PbfStream::open(
   input : Input,
   entities : EntityBits,
   read_meta : Bool,
+  diagnostic~ : PbfPhaseStats? = None,
 ) -> (Header, PbfStream) raise {
-  let stream = { input, entities, read_meta, block: 0L, }
+  let stream = { input, entities, read_meta, block: 0L, diagnostic, }
   guard stream.read_blob("OSMHeader") is Some(blob) else {
     raise stream.error("missing OSMHeader")
   }
+  let header_start = match stream.diagnostic {
+    Some(_) => Some(@bench.monotonic_clock_start())
+    None => None
+  }
   let header = parse_pbf_header(parse_blob(blob.bytes)) catch {
     OsmError(message) => raise stream.error(message)
+  }
+  match (stream.diagnostic, header_start) {
+    (Some(stats), Some(start)) =>
+      stats.header_us += @bench.monotonic_clock_end(start)
+    (None, _) => ()
+    _ => ()
   }
   (header, stream)
 }
@@ -161,7 +331,24 @@ fn PbfStream::open(
 ///|
 fn PbfStream::read(self : PbfStream) -> Buffer? raise {
   while self.read_blob("OSMData") is Some(blob) {
-    let output = blob.decode(self.entities, self.read_meta)
+    let output = blob.decode(
+      self.entities,
+      self.read_meta,
+      stats=self.diagnostic,
+      timed=false,
+    )
+    if output.len() != 0 {
+      return Some(output)
+    }
+  }
+  None
+}
+
+///|
+fn PbfStream::read_timed(self : PbfStream) -> Buffer? raise {
+  while self.read_blob("OSMData") is Some(blob) {
+    let stats = self.diagnostic.unwrap()
+    let output = blob.decode_timed(self.entities, self.read_meta, stats)
     if output.len() != 0 {
       return Some(output)
     }
