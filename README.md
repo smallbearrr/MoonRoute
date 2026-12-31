@@ -28,13 +28,13 @@ Core features:
 
 ## Installation
 
-Requirements: Linux or macOS; MoonBit toolchain `1.0.0-rc2+ca74ebe6d` (moonc v1.0.0-rc2); Node.js 24 or newer for the JavaScript SDK.
+Requirements are Linux or macOS, a MoonBit toolchain with `moonc >= 1.0.0-rc3`, and Node.js 24 or newer for the JavaScript SDK. The commands below install the official toolchain, verify the compiler floor, and build the native command-line tools.
 
 ```bash
-# 1. Install the pinned MoonBit toolchain
-curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc2+ca74ebe6d
+# 1. Install MoonBit 1.0.0-rc3 or a newer toolchain
+curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash -s -- 1.0.0-rc3+59b6157b9
 export PATH="$HOME/.moon/bin:$PATH"
-moon version --all        # moonc v1.0.0-rc2+ca74ebe6d
+moon version --all        # confirm moonc is v1.0.0-rc3 or newer
 
 # 2. Get the source and build the command-line tools
 git clone https://github.com/smallbearrr/MoonRoute.git
@@ -42,6 +42,8 @@ cd MoonRoute
 moon update
 moon build --target native --release
 ```
+
+The repository is organized by responsibility. `src/` contains the routing engine and public runtime APIs, `lib/` contains reusable parsing and serialization components, `cmd/` contains the executable tools, `profiles/` contains vehicle profiles, `sdk/` contains the JavaScript SDK, `demo/` contains the browser sample, `test/` contains unit and integration tests, and `.github/workflows/ci.yml` defines the continuous integration checks.
 
 Binaries are written to `_build/native/release/build/cmd/<tool>/<tool>.exe`:
 
@@ -179,14 +181,19 @@ curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160
 
 With MLD (`osrm-partition` + `osrm-customize`, `osrm-routed --algorithm MLD`) every query above returns identical results. The JavaScript SDK returns `Ok 1321.3 134.1` on the same data.
 
-## Tests
+## Tests and continuous integration
+
+Run the core test suite for both supported runtime targets:
 
 ```bash
-moon test --target native      # 1340 tests
+moon fmt --check
+moon check --target native
+moon test --target native
+moon check --target wasm-gc
 moon test --target wasm-gc
 ```
 
-On every commit, [CI](.github/workflows/ci.yml) runs on the pinned toolchain: format check, `moon check`, build and tests on both native and wasm-gc, a JavaScript SDK smoke test, and OSRM's Cucumber behaviour suites on both CH and MLD (`scripts/ci-cucumber.sh`).
+On every push and pull request, [CI](.github/workflows/ci.yml) runs the format check, interface generation, native and wasm-gc checks and tests, the JavaScript SDK smoke test, the browser WebAssembly smoke test, FlatBuffers binding generation, and OSRM's Cucumber behaviour suites for both CH and MLD through `scripts/ci-cucumber.sh`.
 
 ## Acknowledgements and license
 

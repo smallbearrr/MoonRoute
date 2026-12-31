@@ -19,8 +19,14 @@
 </head>
 <body>
   <header class="masthead">
-    <h1>MoonRoute <span>离线路网</span></h1>
-    <p id="dataset" role="status">等待载入数据</p>
+    <div>
+      <h1>MoonRoute <span>离线路网</span></h1>
+      <div class="runtime-status" aria-label="运行状态">
+        <span id="dataset" role="status">等待载入数据</span>
+        <span id="engine-status">Local WebAssembly · 待加载</span>
+      </div>
+    </div>
+    <p class="masthead-note">月光下的路线探索</p>
   </header>
   <main id="workspace">
     <aside class="panel">
@@ -36,17 +42,27 @@
 
       <section aria-labelledby="query-title">
         <h2 id="query-title">查询模式</h2>
-        <label class="visually-hidden" for="mode">查询模式</label>
-        <select id="mode">
-          <option value="route">路线</option>
-          <option value="table">矩阵</option>
-          <option value="nearest">最近道路</option>
-          <option value="match">轨迹匹配</option>
-          <option value="trip">行程</option>
-        </select>
+        <div id="mode-switcher" class="mode-switcher" role="group" aria-label="查询模式">
+          <button type="button" data-mode="route" aria-pressed="true">路线</button>
+          <button type="button" data-mode="table" aria-pressed="false">矩阵</button>
+          <button type="button" data-mode="nearest" aria-pressed="false">最近道路</button>
+          <button type="button" data-mode="match" aria-pressed="false">轨迹匹配</button>
+          <button type="button" data-mode="trip" aria-pressed="false">行程</button>
+        </div>
         <p id="instruction"></p>
         <label id="roundtrip-option" hidden>
           <input id="roundtrip" type="checkbox" checked> 返回起点
+        </label>
+        <label id="steps-option" hidden>
+          <input id="steps" type="checkbox"> 显示逐路口导航
+        </label>
+        <label id="nearest-count-option" hidden>
+          候选数量
+          <select id="nearest-count">
+            <option value="1">1 个</option>
+            <option value="2">2 个</option>
+            <option value="3">3 个</option>
+          </select>
         </label>
         <div class="point-actions">
           <button id="undo" type="button" disabled>撤销末点</button>
@@ -73,6 +89,12 @@
         <button id="zoom-out" type="button" aria-label="缩小">−</button>
         <button id="fit" type="button">全图</button>
       </div>
+      <ul class="map-legend" aria-label="地图图例">
+        <li><span class="legend-swatch network"></span>普通路网</li>
+        <li><span class="legend-swatch route"></span>当前路线</li>
+        <li><span class="legend-swatch point"></span>用户点</li>
+        <li><span class="legend-swatch snapped"></span>吸附点</li>
+      </ul>
       <div class="map-empty" id="map-empty">
         <strong>加载本地路网</strong>
         <p>载入后点击地图选点。</p>
