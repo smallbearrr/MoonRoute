@@ -2,7 +2,7 @@
 
 # MoonRoute
 
-**用 MoonBit 编写的 OpenStreetMap 路径规划引擎，一份代码同时运行在 native 与 WebAssembly。**
+**以 MoonBit 为主要实现语言的 OpenStreetMap 路径规划引擎，支持原生和 WebAssembly 构建。**
 
 [![CI](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml)
 [![License: BSD-2-Clause](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
@@ -16,7 +16,7 @@
 
 ## 项目目标
 
-MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenStreetMap 原始地图出发，经过预处理，最后回答「从 A 到 B 怎么走」这类查询。它和 [OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0 保持兼容，数据文件、HTTP 接口和车辆配置都相同，现有的 OSRM 客户端可以直接接入。
+MoonRoute 将 OpenStreetMap 原始数据预处理为可查询的路网，回答「从 A 到 B 怎么走」这类问题。项目以 [Project OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0 为参考，实现下文列出的 OSRM v5 HTTP 接口，使用 Lua 车辆配置，并生成供本项目查询引擎读取的 `.osrm.*` 数据文件。
 
 核心功能：
 
@@ -24,7 +24,12 @@ MoonRoute 要用 MoonBit 完整实现一套道路路径规划引擎：从 OpenSt
 2. **在路网上做查询。** 路线和逐路口导航、多点时间距离矩阵、最近道路、GPS 轨迹匹配、多点行程规划、矢量瓦片。
 3. **以 HTTP 服务对外提供。** `osrm-routed` 提供 OSRM v5 HTTP 接口。
 4. **能在浏览器和 Node.js 里跑。** 同一份代码编译成 WebAssembly（wasm-gc），配一个 JavaScript SDK，查询在本地完成。
-5. **只用 MoonBit。** 不依赖 C/C++ 库，OSM 解析、解压、序列化和 Lua 解释器都是 MoonBit 写的。
+
+### 实现与语言分工
+
+MoonBit 是主要实现语言，用于路网构建、CH 和 MLD 路径规划、OSM PBF 和 XML 解析、DEFLATE 解压、FlatBuffers 序列化以及 Lua 解释器。原生构建通过 [`lib/sys` 中的 C FFI 代码](lib/sys/moon.pkg) 调用文件读写、内存映射、共享内存和工作进程等系统功能。
+
+仓库还包含用于 SDK 和浏览器示例的 JavaScript、用于车辆配置和解释器测试样例的 Lua，以及端到端测试所用的 Gherkin 和 JavaScript。Python 和 Shell 脚本用于辅助开发和测试。
 
 ## 安装
 
@@ -43,7 +48,7 @@ moon update
 moon build --target native --release
 ```
 
-仓库按职责组织。`src/` 存放路径规划引擎和运行时 API，`lib/` 存放可复用的解析和序列化组件，`cmd/` 存放可执行工具，`profiles/` 存放车辆配置，`sdk/` 存放 JavaScript SDK，`demo/` 存放浏览器示例，`test/` 存放单元测试和集成测试，`.github/workflows/ci.yml` 定义持续集成检查。
+仓库按职责组织。`src/` 存放路径规划引擎和运行时 API，`lib/` 存放可复用组件和原生平台适配层，`cmd/` 存放命令行工具，`profiles/` 存放车辆配置。JavaScript SDK 和浏览器示例分别在 `sdk/` 和 `demo/`。MoonBit 测试分布在各包和 `test/`，Cucumber 测试场景位于 `features/`。
 
 编译产物在 `_build/native/release/build/cmd/<工具名>/<工具名>.exe`：
 
@@ -56,7 +61,7 @@ moon build --target native --release
 | `osrm-datastore` | 把数据载入共享内存，供多个服务进程共用 |
 | `osrm-components` | 输出路网的连通分量 |
 
-作为 MoonBit 库使用时，可以从 [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute) 引入：
+MoonRoute 已发布到 [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute)，包括 [0.1.1 版本](https://mooncakes.io/docs/smallbearrr/moonroute/0.1.1)。作为 MoonBit 库使用时：
 
 ```bash
 moon add smallbearrr/moonroute
@@ -125,14 +130,17 @@ console.log(r.code, r.routes[0].distance, r.routes[0].duration);
 
 ## 示例：摩纳哥
 
-下面每一步的输出都来自实际运行，照做应得到相同结果。
+编译原生命令行工具后，在仓库根目录执行以下命令。示例使用 CI 也会使用的仓内摩纳哥地图，无需下载；预处理产物保存在临时目录。
 
 ```bash
-curl -LO https://download.geofabrik.de/europe/monaco-latest.osm.pbf
-$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf   # 约 1 秒
-$B/osrm-contract/osrm-contract.exe monaco-latest.osrm                         # 约 0.2 秒
-$B/osrm-routed/osrm-routed.exe monaco-latest.osrm &
+B=_build/native/release/build/cmd
+MAP=$(mktemp -d)/map
+"$B/osrm-extract/osrm-extract.exe" -p profiles/car.lua src/osrm_extract/testdata/monaco.osm.pbf -o "$MAP"
+"$B/osrm-contract/osrm-contract.exe" "$MAP"
+"$B/osrm-routed/osrm-routed.exe" "$MAP" -i 127.0.0.1 -p 5000
 ```
+
+保留服务进程，在另一个终端执行以下请求。响应包含 `"code": "Ok"` 且结果非空表示示例跑通；下文数值仅作示例，不作为验收断言。
 
 **路线**
 
@@ -141,8 +149,8 @@ curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overv
 ```
 
 ```json
-{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability", ...}],
- "waypoints":[{"name":"Tunnel Serravalle", ...},{"name":"Place de l'Opéra", ...}]}
+{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability"}],
+ "waypoints":[{"name":"Tunnel Serravalle"},{"name":"Place de l'Opéra"}]}
 ```
 
 加上 `steps=true` 得到逐路口导航：
@@ -179,7 +187,7 @@ curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160
 # "code":"Ok"，trips[0]：distance 5633，duration 631.3
 ```
 
-换成 MLD（`osrm-partition` + `osrm-customize`，`osrm-routed --algorithm MLD`）后，上面各查询结果完全相同。JavaScript SDK 在同一份数据上返回 `Ok 1321.3 134.1`。
+如果改用 MLD（先用 `osrm-partition` 和 `osrm-customize` 预处理，再用 `osrm-routed --algorithm MLD` 启动），可以发送相同的请求。CI 也会通过 [`scripts/ci-wasm-smoke.sh`](scripts/ci-wasm-smoke.sh) 预处理这张地图，并用 JavaScript SDK 和 WebAssembly 模块执行路线查询。
 
 ## 测试与持续集成
 
@@ -193,11 +201,11 @@ moon check --target wasm-gc
 moon test --target wasm-gc
 ```
 
-每次 push 和 pull request，[CI](.github/workflows/ci.yml) 都会执行格式检查、接口生成、native 与 wasm-gc 的检查和测试、JavaScript SDK 冒烟测试、浏览器 WebAssembly 冒烟测试、FlatBuffers 绑定生成，并通过 `scripts/ci-cucumber.sh` 在 CH 和 MLD 上各跑一遍 OSRM Cucumber 行为测试。
+在拉取请求和推送到 `main` 时，[CI](.github/workflows/ci.yml) 会执行格式检查、接口生成、native 与 wasm-gc 的检查和测试、原生 release 构建、JavaScript SDK 和 WebAssembly 冒烟测试、FlatBuffers 绑定生成，并通过 `scripts/ci-cucumber.sh` 在 CH 和 MLD 上各跑一遍 OSRM Cucumber 行为测试。
 
 ## 致谢与许可
 
-MoonRoute 是 [Project OSRM](https://github.com/Project-OSRM/osrm-backend)（v26.11.0）的 MoonBit 实现，沿用其数据格式、HTTP API 和车辆配置。Lua 解释器遵循官方 [Lua 5.4](https://www.lua.org) 的语义。以 [BSD 2-Clause 许可证](LICENSE) 发布，与 OSRM 相同。第三方部分沿用各自的许可，清单见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)：
+MoonRoute 参考 [Project OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0，以 [BSD 2-Clause 许可证](LICENSE) 发布，并保留 Project OSRM 的版权声明。Lua 解释器遵循 [Lua 5.4](https://www.lua.org) 的语义。第三方组件和数据保留各自的许可，见 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)：
 
 - `lib/lua` 中的 Lua 解释器源自 Lua 5.4.7，Copyright (C) 1994-2024 Lua.org, PUC-Rio，采用 MIT 许可（[lib/lua/LICENSE](lib/lua/LICENSE)）。
 - 测试地图 `src/osrm_extract/testdata/monaco.osm.pbf` © [OpenStreetMap 贡献者](https://www.openstreetmap.org/copyright)，按 [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) 提供（[声明](src/osrm_extract/testdata/NOTICE)）。从 OpenStreetMap 下载的地图数据同样适用该许可。

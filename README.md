@@ -2,7 +2,7 @@
 
 # MoonRoute
 
-**An OpenStreetMap routing engine written in MoonBit. One codebase runs natively and as WebAssembly.**
+**An OpenStreetMap routing engine built primarily in MoonBit, with native and WebAssembly targets.**
 
 [![CI](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml/badge.svg)](https://github.com/smallbearrr/MoonRoute/actions/workflows/ci.yml)
 [![License: BSD-2-Clause](https://img.shields.io/badge/license-BSD--2--Clause-blue.svg)](LICENSE)
@@ -16,7 +16,7 @@ English · [简体中文](README.zh-CN.md)
 
 ## Goal
 
-MoonRoute is a complete road routing engine implemented in MoonBit. It starts from raw OpenStreetMap data, preprocesses it, and answers queries such as "how do I get from A to B". It is compatible with [OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0: the data files, HTTP API and vehicle profiles are the same, so existing OSRM clients work unchanged.
+MoonRoute turns raw OpenStreetMap data into a routable graph and answers queries such as “How do I get from A to B?” It is based on [Project OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0 and implements the OSRM v5 HTTP endpoints listed below. It uses Lua vehicle profiles and can produce the `.osrm.*` data files needed by its own query engine.
 
 Core features:
 
@@ -24,7 +24,12 @@ Core features:
 2. **Query the network.** Routes with turn-by-turn instructions, duration/distance matrices, nearest road, GPS trace matching, multi-stop trips, and vector tiles.
 3. **Serve it over HTTP.** `osrm-routed` provides the OSRM v5 HTTP API.
 4. **Run in the browser and Node.js.** The same code compiles to WebAssembly (wasm-gc) with a JavaScript SDK; queries run locally.
-5. **Pure MoonBit.** No C/C++ libraries: OSM parsing, decompression, serialization and the Lua interpreter are all written in MoonBit.
+
+### Implementation and language mix
+
+MoonBit is the primary implementation language. It powers road-network construction, CH and MLD routing, OSM PBF and XML parsing, DEFLATE decompression, FlatBuffers serialization, and the Lua interpreter. On native targets, [C FFI stubs](lib/sys/moon.pkg) connect MoonBit code to operating-system facilities such as file I/O, memory mapping, shared memory, and worker processes.
+
+The repository also contains JavaScript for the SDK and browser demo, Lua for vehicle profiles and interpreter fixtures, and Gherkin and JavaScript for end-to-end tests. Python and shell scripts support development and testing.
 
 ## Installation
 
@@ -43,7 +48,7 @@ moon update
 moon build --target native --release
 ```
 
-The repository is organized by responsibility. `src/` contains the routing engine and public runtime APIs, `lib/` contains reusable parsing and serialization components, `cmd/` contains the executable tools, `profiles/` contains vehicle profiles, `sdk/` contains the JavaScript SDK, `demo/` contains the browser sample, `test/` contains unit and integration tests, and `.github/workflows/ci.yml` defines the continuous integration checks.
+The repository is organized by responsibility. `src/` contains the routing engine and public runtime APIs, `lib/` contains reusable components and the native platform layer, `cmd/` contains the command-line tools, and `profiles/` contains vehicle profiles. The JavaScript SDK and browser demo live in `sdk/` and `demo/`. MoonBit tests live alongside their packages and in `test/`; Cucumber scenarios live in `features/`.
 
 Binaries are written to `_build/native/release/build/cmd/<tool>/<tool>.exe`:
 
@@ -56,7 +61,7 @@ Binaries are written to `_build/native/release/build/cmd/<tool>/<tool>.exe`:
 | `osrm-datastore` | Load data into shared memory for several server processes |
 | `osrm-components` | Export the connected components of the network |
 
-To use MoonRoute as a MoonBit library, add it from [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute):
+MoonRoute is published on [mooncakes.io](https://mooncakes.io/docs/smallbearrr/moonroute), including [version 0.1.1](https://mooncakes.io/docs/smallbearrr/moonroute/0.1.1). To use it as a MoonBit library:
 
 ```bash
 moon add smallbearrr/moonroute
@@ -125,14 +130,17 @@ The browser works the same way, with files read through `<input type="file">`; s
 
 ## Example: Monaco
 
-Every output below comes from an actual run; following the steps should reproduce it.
+After building the native tools, run these commands from the repository root. This uses the checked-in Monaco map that CI also uses; no map download is needed. The output goes into a temporary directory.
 
 ```bash
-curl -LO https://download.geofabrik.de/europe/monaco-latest.osm.pbf
-$B/osrm-extract/osrm-extract.exe -p profiles/car.lua monaco-latest.osm.pbf   # about 1 s
-$B/osrm-contract/osrm-contract.exe monaco-latest.osrm                         # about 0.2 s
-$B/osrm-routed/osrm-routed.exe monaco-latest.osrm &
+B=_build/native/release/build/cmd
+MAP=$(mktemp -d)/map
+"$B/osrm-extract/osrm-extract.exe" -p profiles/car.lua src/osrm_extract/testdata/monaco.osm.pbf -o "$MAP"
+"$B/osrm-contract/osrm-contract.exe" "$MAP"
+"$B/osrm-routed/osrm-routed.exe" "$MAP" -i 127.0.0.1 -p 5000
 ```
+
+Leave the server running and send the requests below from a second terminal. Look for `"code": "Ok"` and a nonempty result; the numerical values shown are examples, not pass/fail criteria.
 
 **Route**
 
@@ -141,8 +149,8 @@ curl "http://localhost:5000/route/v1/driving/7.4197,43.7319;7.4280,43.7385?overv
 ```
 
 ```json
-{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability", ...}],
- "waypoints":[{"name":"Tunnel Serravalle", ...},{"name":"Place de l'Opéra", ...}]}
+{"code":"Ok","routes":[{"distance":1321.3,"duration":134.1,"weight":136.2,"weight_name":"routability"}],
+ "waypoints":[{"name":"Tunnel Serravalle"},{"name":"Place de l'Opéra"}]}
 ```
 
 With `steps=true` you get turn-by-turn instructions:
@@ -179,7 +187,7 @@ curl "http://localhost:5000/trip/v1/driving/7.4197,43.7319;7.4280,43.7385;7.4160
 # "code":"Ok", trips[0]: distance 5633, duration 631.3
 ```
 
-With MLD (`osrm-partition` + `osrm-customize`, `osrm-routed --algorithm MLD`) every query above returns identical results. The JavaScript SDK returns `Ok 1321.3 134.1` on the same data.
+The same requests can be used with an MLD-preprocessed graph (`osrm-partition` + `osrm-customize`, then `osrm-routed --algorithm MLD`). CI also preprocesses this map and runs a route query through the JavaScript SDK and WebAssembly module using [`scripts/ci-wasm-smoke.sh`](scripts/ci-wasm-smoke.sh).
 
 ## Tests and continuous integration
 
@@ -193,11 +201,11 @@ moon check --target wasm-gc
 moon test --target wasm-gc
 ```
 
-On every push and pull request, [CI](.github/workflows/ci.yml) runs the format check, interface generation, native and wasm-gc checks and tests, the JavaScript SDK smoke test, the browser WebAssembly smoke test, FlatBuffers binding generation, and OSRM's Cucumber behaviour suites for both CH and MLD through `scripts/ci-cucumber.sh`.
+On pull requests and pushes to `main`, [CI](.github/workflows/ci.yml) runs format checks, interface generation, native and wasm-gc checks and tests, native release builds, SDK and WebAssembly smoke tests, FlatBuffers binding generation, and OSRM's Cucumber behaviour suites for both CH and MLD through `scripts/ci-cucumber.sh`.
 
 ## Acknowledgements and license
 
-MoonRoute is a MoonBit implementation of [Project OSRM](https://github.com/Project-OSRM/osrm-backend) (v26.11.0) and keeps its data formats, HTTP API and vehicle profiles. The Lua interpreter follows the semantics of the official [Lua 5.4](https://www.lua.org). Released under the [BSD 2-Clause License](LICENSE), the same license as OSRM. Third-party parts keep their own licenses, listed in [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES):
+MoonRoute draws on [Project OSRM](https://github.com/Project-OSRM/osrm-backend) v26.11.0 and is released under the [BSD 2-Clause License](LICENSE), which retains the Project OSRM copyright notice. The Lua interpreter follows [Lua 5.4](https://www.lua.org). Third-party components and data retain their own licenses; see [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES):
 
 - The Lua interpreter in `lib/lua` is derived from Lua 5.4.7, Copyright (C) 1994-2024 Lua.org, PUC-Rio, under the MIT license ([lib/lua/LICENSE](lib/lua/LICENSE)).
 - The test map `src/osrm_extract/testdata/monaco.osm.pbf` is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and available under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/) ([notice](src/osrm_extract/testdata/NOTICE)). Map data you download from OpenStreetMap is under the same license.
